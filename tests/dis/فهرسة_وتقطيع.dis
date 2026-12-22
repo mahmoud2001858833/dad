@@ -1,0 +1,48 @@
+== فهرسة_وتقطيع ==  معاملات 0، خانات 0، مكدس 6
+   1 | متغير ق = [١، ٢، ٣]
+       0  LOAD_CONST           0 (١)
+       3  LOAD_CONST           1 (٢)
+       6  LOAD_CONST           2 (٣)
+       9  BUILD_LIST           3
+      12  STORE_GLOBAL         0 (ق)
+   2 | ق[٠] += ١٠
+      15  LOAD_GLOBAL          0 (ق)
+      18  LOAD_CONST           3 (٠)
+      21  DUP_TWO
+      22  GET_INDEX
+      23  LOAD_CONST           4 (١٠)
+      26  ADD
+      27  ROT_THREE
+      28  SET_INDEX
+   3 | ق[١:] = [٤، ٥]
+      29  LOAD_CONST           5 (٤)
+      32  LOAD_CONST           6 (٥)
+      35  BUILD_LIST           2
+      38  LOAD_GLOBAL          0 (ق)
+      41  LOAD_CONST           0 (١)
+      44  CHECK_BOUND
+      45  LOAD_NULL
+      46  LOAD_NULL
+      47  SET_SLICE
+   4 | احذف ق[-١]
+      48  LOAD_GLOBAL          0 (ق)
+      51  LOAD_CONST           7 (-١)
+      54  DEL_INDEX
+   5 | اطبع(ق[::-١]، {"أ": ١}["أ"])
+      55  LOAD_BUILTIN         0 (اطبع)
+      58  LOAD_GLOBAL          0 (ق)
+      61  LOAD_NULL
+      62  LOAD_NULL
+      63  LOAD_CONST           7 (-١)
+      66  CHECK_BOUND
+      67  GET_SLICE
+      68  BUILD_DICT
+      69  LOAD_CONST           8 ("أ")
+      72  DICT_KEY
+      73  LOAD_CONST           0 (١)
+      76  DICT_INSERT          0
+      79  LOAD_CONST           8 ("أ")
+      82  GET_INDEX
+      83  CALL                 0 (قيم 2)
+      86  POP
+      87  RETURN_NULL

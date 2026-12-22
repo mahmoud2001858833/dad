@@ -1,11 +1,11 @@
 //! الطرفية التفاعلية: يكتب المستخدم جملة فيرى نتيجتها، وتبقى متغيراته بين الجمل.
 
 use crate::session::{watch_interrupt, Session};
-use crate::Format;
+use crate::Options;
 use dad_ast::ModuleId;
 use dad_diagnostics::Diagnostic;
-use dad_interp::Stop;
 use dad_lexer::{keyword_text, normalize_ident, strip_marks, tokenize, TokenKind, KEYWORDS};
+use dad_runtime::Stop;
 use dad_span::{FileId, Interner};
 use rustyline::completion::{Completer, Pair};
 use rustyline::error::ReadlineError;
@@ -51,8 +51,8 @@ enum Next {
     Exit(ExitCode),
 }
 
-pub fn repl_command(format: Format) -> ExitCode {
-    let mut session = Session::new(format, vec![]);
+pub fn repl_command(opts: Options) -> ExitCode {
+    let mut session = Session::new(opts, vec![]);
     let file = session.interp.sm.add(NAME, String::new());
     let id = session.load(file, None).id;
     session.interp.take_modules(&session.loader.modules);

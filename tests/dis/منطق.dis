@@ -1,0 +1,26 @@
+== منطق ==  معاملات 0، خانات 0، مكدس 2
+   1 | متغير أ = صح
+       0  LOAD_TRUE
+       1  STORE_GLOBAL         0 (أ)
+   2 | متغير ب = خطأ
+       4  LOAD_FALSE
+       5  STORE_GLOBAL         1 (ب)
+   3 | متغير ج = أ و (ب أو ليس أ)
+       8  LOAD_GLOBAL          0 (أ)
+      11  JUMP_IF_FALSE_OR_POP 10 (إلى 24)
+      14  LOAD_GLOBAL          1 (ب)
+      17  JUMP_IF_TRUE_OR_POP  4 (إلى 24)
+      20  LOAD_GLOBAL          0 (أ)
+      23  NOT
+      24  STORE_GLOBAL         2 (ج)
+   4 | إذا أ و ليس ب
+      27  LOAD_GLOBAL          0 (أ)
+      30  JUMP_IF_FALSE        16 (إلى 49)
+      33  LOAD_GLOBAL          1 (ب)
+      36  JUMP_IF_TRUE         10 (إلى 49)
+   5 | اطبع(ج)
+      39  LOAD_BUILTIN         0 (اطبع)
+      42  LOAD_GLOBAL          2 (ج)
+      45  CALL                 0 (قيم 1)
+      48  POP
+      49  RETURN_NULL

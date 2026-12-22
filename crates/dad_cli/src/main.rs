@@ -9,8 +9,8 @@ mod tokens;
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use dad_diagnostics::{explain, find_code, Diagnostic};
-use dad_interp::STACK_SIZE;
 use dad_lexer::tokenize;
+use dad_runtime::STACK_SIZE;
 use session::{watch_interrupt, Session};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -54,6 +54,16 @@ struct Cli {
     )]
     #[arg(hide_possible_values = true, help_heading = "الخيارات")]
     error_format: Option<Format>,
+
+    /// ما ينفذ البرنامج: vm الآلة الافتراضية، أو tree المفسّر الشجري الأبطأ
+    #[arg(long, global = true, value_name = "محرك", default_value = "vm")]
+    #[arg(hide_default_value = true, hide_possible_values = true)]
+    #[arg(help_heading = "الخيارات")]
+    interp: EngineKind,
+
+    /// أقصى عدد من استدعاءات الدوال المتداخلة
+    #[arg(long, global = true, value_name = "عدد", help_heading = "الخيارات")]
+    max_depth: Option<usize>,
 
     /// عرض هذه المساعدة
     #[arg(short, long, global = true, action = clap::ArgAction::Help, help_heading = "الخيارات")]
@@ -110,6 +120,9 @@ enum Command {
     /// طباعة شجرة البرنامج (للمطورين)
     #[command(help_template = SUB_HELP, override_usage = "dad ast [خيارات] <ملف>")]
     Ast(Input),
+    /// طباعة تعليمات الآلة الافتراضية مع المصدر بجانبها (للمطورين)
+    #[command(help_template = SUB_HELP, override_usage = "dad dis [خيارات] <ملف>")]
+    Dis(Input),
 }
 
 #[derive(Args)]
@@ -179,6 +192,20 @@ enum Format {
     Json,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum EngineKind {
+    Vm,
+    Tree,
+}
+
+/// خيارات كل الأوامر.
+#[derive(Clone, Copy)]
+struct Options {
+    format: Format,
+    engine: EngineKind,
+    max_depth: Option<usize>,
+}
+
 fn main() -> ExitCode {
     // المحلل النحوي والمفسّر تكراريان، ومكدس الخيط الرئيسي صغير على ويندوز.
     let worker = std::thread::Builder::new()
@@ -211,23 +238,28 @@ fn real_main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) => return usage_error(&e),
     };
-    let format = cli.error_format.unwrap_or(Format::Full);
+    let opts = Options {
+        format: cli.error_format.unwrap_or(Format::Full),
+        engine: cli.interp,
+        max_depth: cli.max_depth,
+    };
     let Some(command) = cli.command else {
-        return repl::repl_command(format);
+        return repl::repl_command(opts);
     };
     match command {
         Command::Explain { code } => explain_command(&code),
-        Command::Run(i) => run_command(i, format),
-        Command::Check(p) => files::check_command(p, format),
+        Command::Run(i) => run_command(i, opts),
+        Command::Check(p) => files::check_command(p, opts),
         Command::Fmt {
             paths,
             check,
             digits,
-        } => files::fmt_command(paths, check, digits, format),
-        Command::Lint(p) => files::lint_command(p, format),
-        Command::Test(p) => test::test_command(p, format),
-        Command::Tokens(i) => tokens_command(i, format),
-        Command::Ast(i) => ast_command(i, format),
+        } => files::fmt_command(paths, check, digits, opts),
+        Command::Lint(p) => files::lint_command(p, opts),
+        Command::Test(p) => test::test_command(p, opts),
+        Command::Tokens(i) => tokens_command(i, opts),
+        Command::Ast(i) => ast_command(i, opts),
+        Command::Dis(i) => dis_command(i, opts),
     }
 }
 
@@ -285,8 +317,8 @@ fn print_out(text: &str) {
     let _ = io::stdout().write_all(text.as_bytes());
 }
 
-fn tokens_command(input: Input, format: Format) -> ExitCode {
-    let mut s = Session::new(format, vec![]);
+fn tokens_command(input: Input, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
     let (file, _) = match s.open(input) {
         Ok(f) => f,
         Err(code) => return code,
@@ -297,8 +329,8 @@ fn tokens_command(input: Input, format: Format) -> ExitCode {
     s.finish(&diags)
 }
 
-fn ast_command(input: Input, format: Format) -> ExitCode {
-    let mut s = Session::new(format, vec![]);
+fn ast_command(input: Input, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
     let (file, _) = match s.open(input) {
         Ok(f) => f,
         Err(code) => return code,
@@ -315,8 +347,41 @@ fn ast_command(input: Input, format: Format) -> ExitCode {
     s.finish(&diags)
 }
 
-fn run_command(input: RunInput, format: Format) -> ExitCode {
-    let mut s = Session::new(format, input.args);
+fn dis_command(input: Input, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
+    let (file, path) = match s.open(input) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let loaded = s.load(file, path.as_deref());
+    if loaded.diags.iter().any(Diagnostic::is_error) {
+        return s.finish(&loaded.diags);
+    }
+    let module = &s.loader.modules[loaded.id.0 as usize];
+    let code = dad_compiler::compile(
+        &module.program,
+        &module.name,
+        dad_span::Span::new(file, 0, 0),
+        &s.interp.names,
+        dad_runtime::MAX_DEPTH,
+        false,
+    );
+    if let Err(why) = dad_bytecode::verify(&code) {
+        eprintln!("خلل داخلي في المترجم: {why}");
+        return ExitCode::from(101);
+    }
+    let builtins = s.interp.builtin_names();
+    print_out(&dad_bytecode::disassemble(
+        &code,
+        &s.interp.sm,
+        &s.interp.names,
+        &builtins,
+    ));
+    s.finish(&loaded.diags)
+}
+
+fn run_command(input: RunInput, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, input.args);
     let (file, path) = match s.open(input.source) {
         Ok(f) => f,
         Err(code) => return code,
@@ -329,8 +394,5 @@ fn run_command(input: RunInput, format: Format) -> ExitCode {
     s.interp.take_modules(&s.loader.modules);
     watch_interrupt();
     let result = s.interp.run(loaded.id);
-    let code = s.stopped(result);
-    // نظام التشغيل يستعيد الذاكرة أسرع منا.
-    std::mem::forget(s);
-    code
+    s.stopped(result)
 }

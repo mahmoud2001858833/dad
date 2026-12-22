@@ -1,0 +1,52 @@
+== استيعاب ==  معاملات 0، خانات 2، مكدس 7
+   1 | اطبع([س * ص لكل س في مدى(٣) إذا س > ٠ لكل ص في مدى(س)])
+       0  LOAD_BUILTIN         0 (اطبع)
+       3  BUILD_LIST           0
+       6  LOAD_BUILTIN         31 (مدى)
+       9  LOAD_CONST           0 (٣)
+      12  CALL                 0 (قيم 1)
+      15  GET_ITER
+      16  FOR_ITER             46 (إلى 65)
+      19  STORE_LOCAL          0 (س)
+      22  LOAD_LOCAL           0 (س)
+      25  LOAD_CONST           1 (٠)
+      28  GT
+      29  JUMP_IF_FALSE        30 (إلى 62)
+      32  LOAD_BUILTIN         31 (مدى)
+      35  LOAD_LOCAL           0 (س)
+      38  CALL                 1 (قيم 1)
+      41  GET_ITER
+      42  FOR_ITER             16 (إلى 61)
+      45  STORE_LOCAL          1 (ص)
+      48  LOAD_LOCAL           0 (س)
+      51  LOAD_LOCAL           1 (ص)
+      54  MUL
+      55  LIST_APPEND          2
+      58  LOOP                 19 (إلى 42)
+      61  END_ITER
+      62  LOOP                 49 (إلى 16)
+      65  END_ITER
+      66  CLEAR_LOCALS         0 (س)
+      69  CALL                 2 (قيم 1)
+      72  POP
+   2 | اطبع({س: س ** ٢ لكل س في مدى(٣)})
+      73  LOAD_BUILTIN         0 (اطبع)
+      76  BUILD_DICT
+      77  LOAD_BUILTIN         31 (مدى)
+      80  LOAD_CONST           0 (٣)
+      83  CALL                 3 (قيم 1)
+      86  GET_ITER
+      87  FOR_ITER             20 (إلى 110)
+      90  STORE_LOCAL          0 (س)
+      93  LOAD_LOCAL           0 (س)
+      96  DICT_KEY
+      97  LOAD_LOCAL           0 (س)
+     100  LOAD_CONST           2 (٢)
+     103  POW
+     104  DICT_INSERT          1
+     107  LOOP                 23 (إلى 87)
+     110  END_ITER
+     111  CLEAR_LOCALS         0 (س)
+     114  CALL                 4 (قيم 1)
+     117  POP
+     118  RETURN_NULL

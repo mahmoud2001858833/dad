@@ -46,6 +46,10 @@ pub(crate) fn walk_stmt<V: Visitor + ?Sized>(v: &mut V, s: &Stmt) {
             v.expr(iter);
             v.block(body);
         }
+        StmtKind::With { context, body, .. } => {
+            v.expr(context);
+            v.block(body);
+        }
         StmtKind::Return(e) => e.iter().for_each(|e| v.expr(e)),
         StmtKind::FuncDecl(f) => walk_func(v, f),
         StmtKind::ClassDecl(c) => {

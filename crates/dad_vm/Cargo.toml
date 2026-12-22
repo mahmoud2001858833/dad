@@ -1,0 +1,25 @@
+[package]
+name = "dad_vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_ast.workspace = true
+dad_bytecode.workspace = true
+dad_compiler.workspace = true
+dad_runtime.workspace = true
+dad_span.workspace = true
+num-bigint.workspace = true
+
+[dev-dependencies]
+dad_diagnostics.workspace = true
+dad_interp.workspace = true
+dad_loader.workspace = true
+
+[features]
+gc-stress = ["dad_runtime/gc-stress"]

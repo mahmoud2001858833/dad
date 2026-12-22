@@ -1,0 +1,45 @@
+== حاول_التقط ==  معاملات 0، خانات 1، مكدس 3
+   2 | اطبع(١ // ٠)
+       0  LOAD_BUILTIN         0 (اطبع)
+       3  LOAD_CONST           0 (١)
+       6  LOAD_CONST           1 (٠)
+       9  FLOOR_DIV
+      10  CALL                 0 (قيم 1)
+      13  POP
+      14  JUMP                 62 (إلى 79)
+   3 | التقط خطأ_قسمة_على_صفر باسم خ
+      17  LOAD_BUILTIN         42 (خطأ_قسمة_على_صفر)
+      20  MATCH_ERROR          0
+      23  JUMP_IF_FALSE        21 (إلى 47)
+      26  ENTER_HANDLER
+      27  STORE_LOCAL          0 (خ)
+   4 | اطبع(خ)
+      30  LOAD_BUILTIN         0 (اطبع)
+      33  LOAD_LOCAL           0 (خ)
+      36  CALL                 1 (قيم 1)
+      39  POP
+      40  CLEAR_LOCALS         0 (خ)
+      43  EXIT_HANDLER
+      44  JUMP                 32 (إلى 79)
+   5 | التقط (خطأ_نوع، خطأ_قيمة)
+      47  LOAD_BUILTIN         44 (خطأ_نوع)
+      50  LOAD_BUILTIN         45 (خطأ_قيمة)
+      53  BUILD_TUPLE          2
+      56  MATCH_ERROR          2
+      59  JUMP_IF_FALSE        16 (إلى 78)
+      62  ENTER_HANDLER
+      63  POP
+   6 | اطبع("غيرها")
+      64  LOAD_BUILTIN         0 (اطبع)
+      67  LOAD_CONST           2 ("غيرها")
+      70  CALL                 2 (قيم 1)
+      73  POP
+      74  EXIT_HANDLER
+      75  JUMP                 1 (إلى 79)
+      78  RERAISE
+      79  RETURN_NULL
+   محمي 0 .. 14: إلى 17، العمق 0
+   محمي 17 .. 26: مطابقة التقط، العمق 0
+   محمي 27 .. 43: جسم التقط، العمق 0
+   محمي 47 .. 62: مطابقة التقط، العمق 0
+   محمي 63 .. 74: جسم التقط، العمق 0

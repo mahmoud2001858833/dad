@@ -117,6 +117,12 @@ pub enum StmtKind {
         handlers: Vec<CatchClause>,
         finally: Option<Block>,
     },
+    /// مع المورد [باسم الاسم]
+    With {
+        context: Expr,
+        name: Option<Ident>,
+        body: Block,
+    },
     Raise {
         value: Option<Expr>,
         /// ارفع ... بسبب خ
@@ -186,7 +192,7 @@ pub enum ImportStmt {
 }
 
 /// رقم وحدة محمّلة.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ModuleId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq)]

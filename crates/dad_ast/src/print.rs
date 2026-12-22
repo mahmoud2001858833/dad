@@ -229,6 +229,18 @@ impl Printer<'_> {
                     }
                 });
             }
+            StmtKind::With {
+                context,
+                name,
+                body,
+            } => {
+                let name = name.map_or(String::new(), |n| format!(" باسم {}", self.name(n)));
+                self.node(&format!("مع{name}"), at);
+                self.nest(|p| {
+                    p.part("المورد", |p| p.expr(context));
+                    p.block("الجسم", body);
+                });
+            }
             StmtKind::Import(ImportStmt::Module { path, alias, .. }) => {
                 let alias = alias.map_or(String::new(), |a| format!(" باسم {}", self.name(a)));
                 self.node(

@@ -1,0 +1,23 @@
+== استيراد ==  معاملات 0، خانات 0، مكدس 4
+   1 | استورد رياضيات باسم ر
+       0  IMPORT               0
+       3  STORE_GLOBAL         0 (ر)
+   2 | من رياضيات استورد ط، جذر
+       6  IMPORT               1
+       9  POP
+      10  IMPORT_FROM          0 (ط)
+      13  STORE_GLOBAL         1 (ط)
+      16  IMPORT_FROM          1 (جذر)
+      19  STORE_GLOBAL         2 (جذر)
+   3 | اطبع(ر.ط == ط، جذر(٩))
+      22  LOAD_BUILTIN         0 (اطبع)
+      25  LOAD_GLOBAL          0 (ر)
+      28  GET_ATTR             0 (ط)
+      31  LOAD_GLOBAL          1 (ط)
+      34  EQ
+      35  LOAD_GLOBAL          2 (جذر)
+      38  LOAD_CONST           0 (٩)
+      41  CALL                 0 (قيم 1)
+      44  CALL                 1 (قيم 2)
+      47  POP
+      48  RETURN_NULL

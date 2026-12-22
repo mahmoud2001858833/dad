@@ -1,0 +1,23 @@
+== مقارنة_متسلسلة ==  معاملات 0، خانات 0، مكدس 4
+   1 | متغير س = ٥
+       0  LOAD_CONST           0 (٥)
+       3  STORE_GLOBAL         0 (س)
+   2 | اطبع(١ < س < ١٠، س != ٥)
+       6  LOAD_BUILTIN         0 (اطبع)
+       9  LOAD_CONST           1 (١)
+      12  LOAD_GLOBAL          0 (س)
+      15  DUP
+      16  ROT_THREE
+      17  LT
+      18  JUMP_IF_FALSE        7 (إلى 28)
+      21  LOAD_CONST           2 (١٠)
+      24  LT
+      25  JUMP                 2 (إلى 30)
+      28  POP
+      29  LOAD_FALSE
+      30  LOAD_GLOBAL          0 (س)
+      33  LOAD_CONST           0 (٥)
+      36  NOT_EQ
+      37  CALL                 0 (قيم 2)
+      40  POP
+      41  RETURN_NULL

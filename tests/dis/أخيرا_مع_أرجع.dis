@@ -1,0 +1,38 @@
+== أخيرا_مع_أرجع ==  معاملات 0، خانات 0، مكدس 1
+   1 | دالة ف(ق)
+       0  MAKE_CLOSURE         0 (ف)
+       3  STORE_GLOBAL         0 (ف)
+       6  MAKE_CLOSURE         0 (ف)
+       9  STORE_GLOBAL         0 (ف)
+      12  RETURN_NULL
+
+== ف ==  معاملات 1، خانات 2، مكدس 5
+   2 | لكل س في ق
+       0  LOAD_LOCAL           0 (ق)
+       3  GET_ITER
+       4  FOR_ITER             39 (إلى 46)
+       7  STORE_LOCAL          1 (س)
+   4 | أرجع س
+      10  LOAD_LOCAL           1 (س)
+      13  LOAD_CONST           0 (٢)
+      16  JUMP                 4 (إلى 23)
+      19  LOAD_NULL
+      20  LOAD_CONST           2 (١)
+   6 | اطبع("انتهى")
+      23  LOAD_BUILTIN         0 (اطبع)
+      26  LOAD_CONST           3 ("انتهى")
+      29  CALL                 0 (قيم 1)
+      32  POP
+      33  END_FINALLY_OR       3 (إلى 39)
+      36  JUMP                 4 (إلى 43)
+      39  POP
+      40  SWAP
+      41  END_ITER
+      42  RETURN
+   2 | لكل س في ق
+      43  LOOP                 42 (إلى 4)
+      46  END_ITER
+      47  CLEAR_LOCALS         1 (س)
+      50  RETURN_NULL
+   محمي 10 .. 13: إلى 19، العمق 1
+   محمي 23 .. 33: جسم أخيراً، العمق 1

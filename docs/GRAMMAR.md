@@ -11,7 +11,7 @@ program     = { NEWLINE } { statement ( NEWLINE { NEWLINE } | EOF ) } ;
 block       = { NEWLINE } { statement NEWLINE { NEWLINE } } ;
 
 statement   = var_decl | assign | expr | if | while | for
-            | func_decl | class_decl | try | return | raise
+            | func_decl | class_decl | try | with | return | raise
             | import | scope | assert | del
             | "توقف" | "تابع" | "تجاوز" ;
 
@@ -50,6 +50,7 @@ try         = "حاول" NEWLINE block
               { "التقط" expr [ "باسم" IDENT ] NEWLINE block }
               [ "اخيرا" NEWLINE block ]
               "انتهي" ;            (* يلزم «التقط» أو «أخيراً» واحد على الأقل *)
+with        = "مع" expr [ "باسم" IDENT ] NEWLINE block "انتهي" ;
 raise       = "ارفع" [ expr [ "بسبب" expr ] ] ;   (* «ارفع» وحدها داخل «التقط» فقط *)
 
 import      = "استورد" dotted [ "باسم" IDENT ]
@@ -102,7 +103,7 @@ comp_clauses = "لكل" pattern "في" or { "لكل" pattern "في" or | "اذا
 
 ## محجوزة لإصدار لاحق
 
-الكلمات `طابق` و`حالة` و`مع` و`غير_متزامن` و`انتظر` و`أنتج` محجوزة، واستخدامها يعطي الخطأ ض٠٢١٥.
+الكلمات `طابق` و`حالة` و`غير_متزامن` و`انتظر` و`أنتج` محجوزة، واستخدامها يعطي الخطأ ض٠٢١٥.
 
 `عامل` و`بسبب` ليستا محجوزتين: لهما معنى في مكانهما وحده، وتصلحان اسمين في غيره. و`NAME` اسم بعد النقطة، ويجوز أن يكون كلمة مفتاحية.
 

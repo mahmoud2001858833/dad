@@ -1,12 +1,12 @@
 //! جلسة عمل واحدة: مصادر، ووحدات محمّلة، ومفسّر، وعرض أخطاء.
 
-use crate::{Format, Input, COMMAND_LINE};
+use crate::{EngineKind, Format, Input, Options, COMMAND_LINE};
 use dad_ast::ModuleId;
 use dad_diagnostics::{
     render_all, Diagnostic, FullRenderer, JsonRenderer, Renderer, SimpleRenderer,
 };
-use dad_interp::{Interp, Stop, NATIVE_MODULES};
 use dad_loader::{read_source, Loaded, Loader, Shared};
+use dad_runtime::{Engine, Runtime, Stop, NATIVE_MODULES};
 use dad_span::FileId;
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -15,31 +15,38 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 pub struct Session {
-    pub interp: Interp,
+    pub interp: Runtime,
     pub loader: Loader,
     pub format: Format,
 }
 
 impl Session {
-    pub fn new(format: Format, args: Vec<String>) -> Self {
+    pub fn new(opts: Options, args: Vec<String>) -> Self {
         // في الطرفية يظهر كل سطر فوراً، وفي الملفات والأنابيب نجمع الكتابة لتكون أسرع.
         let out: Box<dyn Write> = if io::stdout().is_terminal() {
             Box::new(io::stdout())
         } else {
             Box::new(BufWriter::new(io::stdout()))
         };
-        Self::with_output(format, args, out)
+        Self::with_output(opts, args, out)
     }
 
-    pub fn with_output(format: Format, args: Vec<String>, out: Box<dyn Write>) -> Self {
+    pub fn with_output(opts: Options, args: Vec<String>, out: Box<dyn Write>) -> Self {
         // القراءة المباشرة من stdin تشارك الطرفية التفاعلية مخزنها المؤقت.
         let input = Box::new(|line: &mut String| io::stdin().read_line(line));
-        let interp = Interp::new(out, input, interrupted(), args);
+        let engine: &'static dyn Engine = match opts.engine {
+            EngineKind::Vm => &dad_vm::VmEngine,
+            EngineKind::Tree => &dad_interp::TreeEngine,
+        };
+        let mut interp = Runtime::new(out, input, interrupted(), args, engine);
+        if let Some(n) = opts.max_depth {
+            interp.max_calls = n;
+        }
         let loader = Loader::new(interp.builtin_ids(), NATIVE_MODULES);
         Session {
             interp,
             loader,
-            format,
+            format: opts.format,
         }
     }
 
@@ -131,7 +138,7 @@ fn interrupted() -> Arc<AtomicBool> {
 pub fn watch_interrupt() {
     let flag = interrupted();
     let _ = ctrlc::set_handler(move || {
-        if flag.swap(true, Ordering::Relaxed) || dad_interp::reading_input() {
+        if flag.swap(true, Ordering::Relaxed) || dad_runtime::reading_input() {
             eprintln!("\nتوقف البرنامج بطلب منك.");
             std::process::exit(130);
         }

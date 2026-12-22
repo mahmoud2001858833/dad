@@ -16,6 +16,10 @@ dad_ast = { path = "crates/dad_ast" }
 dad_parser = { path = "crates/dad_parser" }
 dad_resolver = { path = "crates/dad_resolver" }
 dad_interp = { path = "crates/dad_interp" }
+dad_bytecode = { path = "crates/dad_bytecode" }
+dad_compiler = { path = "crates/dad_compiler" }
+dad_runtime = { path = "crates/dad_runtime" }
+dad_vm = { path = "crates/dad_vm" }
 dad_loader = { path = "crates/dad_loader" }
 dad_fmt = { path = "crates/dad_fmt" }
 dad_lint = { path = "crates/dad_lint" }
@@ -34,3 +38,8 @@ unicode-width = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# الآلة الافتراضية ووقت التشغيل في مكتبتين، والدمج بينهما عند الربط يسرّعها كثيراً.
+[profile.release]
+lto = "fat"
+codegen-units = 1

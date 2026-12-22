@@ -581,6 +581,15 @@ impl Resolver<'_> {
                     self.block(b);
                 }
             }
+            StmtKind::With {
+                context,
+                name,
+                body,
+            } => {
+                self.expr(context);
+                let mut given: Vec<_> = name.iter_mut().map(|n| (n, Kind::Loop)).collect();
+                self.block_with(&mut given, body);
+            }
             StmtKind::Import(i) => match i {
                 ImportStmt::Module { path, alias, .. } => {
                     if let Some(n) = alias.as_mut().or(path.first_mut()) {

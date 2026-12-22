@@ -1,0 +1,16 @@
+== تفكيك_وتبديل ==  معاملات 0، خانات 0، مكدس 2
+   1 | متغير أ، ب = (١، ٢)
+       0  LOAD_CONST           0 (١)
+       3  LOAD_CONST           1 (٢)
+       6  BUILD_TUPLE          2
+       9  UNPACK               2
+      12  STORE_GLOBAL         0 (أ)
+      15  STORE_GLOBAL         1 (ب)
+   2 | أ، ب = ب، أ
+      18  LOAD_GLOBAL          1 (ب)
+      21  LOAD_GLOBAL          0 (أ)
+      24  BUILD_TUPLE          2
+      27  UNPACK               2
+      30  STORE_GLOBAL         0 (أ)
+      33  STORE_GLOBAL         1 (ب)
+      36  RETURN_NULL

@@ -109,6 +109,7 @@ codes! {
     BAD_PARENT = 422, "0422.md";
     INTERRUPTED = 423, "0423.md";
     STOP_ITERATION = 424, "0424.md";
+    NOT_MANAGED = 425, "0425.md";
     // الملفات
     FILE_READ = 501, "0501.md";
     FILE_ENCODING = 502, "0502.md";

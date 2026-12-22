@@ -205,3 +205,48 @@ fn repl_commands_and_exit() {
     assert_eq!(r.code, Some(0));
     assert_eq!(repl("repl4", "اخرج(٥)\n").code, Some(5));
 }
+
+const FACTORIAL: &str = "دالة مضروب(ن)\n    أرجع ١ إذا ن < ٢ وإلا ن * مضروب(ن - ١)\nانتهى\n";
+
+#[test]
+fn deep_recursion_has_its_own_stack() {
+    // أعمق بكثير مما يتحمله مكدس الخيط. الحساب بالباقي لأن الناتج الكامل بطيء في نسخة الفحص.
+    let src = "دالة م(ن)\n    أرجع ١ إذا ن < ٢ وإلا ن * م(ن - ١) % ١٠٠٠٠٠٧\nانتهى\nاطبع(م(٥٠٠٠٠))";
+    let r = dad(&project("deep", &[]), &["run", "-c", src], "");
+    assert_eq!((r.code, r.err.as_str()), (Some(0), ""));
+    let endless = "دالة د(ن)\n    أرجع د(ن + ١)\nانتهى\nد(٠)";
+    let r = dad(&project("deep2", &[]), &["run", "-c", endless], "");
+    assert_eq!(r.code, Some(1));
+    assert!(
+        r.err.contains("ض٠٤١١") && r.err.contains("١٠٠٠٠٠ استدعاء"),
+        "{}",
+        r.err
+    );
+}
+
+#[test]
+fn max_depth_is_adjustable() {
+    let dir = project("depth", &[]);
+    for engine in ["vm", "tree"] {
+        let run = |n: &str| {
+            let src = format!("{FACTORIAL}اطبع(مضروب({n}))");
+            let args = ["run", "--interp", engine, "--max-depth", "20", "-c", &src];
+            dad(&dir, &args, "")
+        };
+        assert_eq!(run("٢٠").out, "٢٤٣٢٩٠٢٠٠٨١٧٦٦٤٠٠٠٠\n");
+        let r = run("٢١");
+        assert!(r.err.contains("٢٠ استدعاء متداخل"), "{}", r.err);
+    }
+}
+
+#[test]
+fn repl_values_survive_collections() {
+    let r = repl(
+        "repl5",
+        "استورد نظام\nمتغير ق = [[ع] لكل ع في مدى(٣)]\nمتغير ض = مرجع_ضعيف(ق)\n\
+         نظام.اجمع()\n١ / ٠\nنظام.اجمع()\nق\nق = عدم\nنظام.اجمع()\nض.احصل() هو عدم\n\
+         صنف م\n    دالة دخول(ذات)\n        أرجع ٧\n    انتهى\n    دالة خروج(ذات، أ، ب، ج)\n    انتهى\nانتهى\n\
+         مع م() باسم س\n    اطبع(س)\nانتهى\n",
+    );
+    assert_eq!(r.out.trim_end(), "[[٠]، [١]، [٢]]\nصح\n٧", "{}", r.err);
+}

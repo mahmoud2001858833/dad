@@ -1,0 +1,18 @@
+== استيفاء ==  معاملات 0، خانات 0، مكدس 6
+   1 | متغير الاسم = "سلمى"
+       0  LOAD_CONST           0 ("سلمى")
+       3  STORE_GLOBAL         0 (الاسم)
+   2 | اطبع("مرحبا {الاسم}، طول اسمك {طول(الاسم)}")
+       6  LOAD_BUILTIN         0 (اطبع)
+       9  LOAD_CONST           1 ("مرحبا ")
+      12  LOAD_GLOBAL          0 (الاسم)
+      15  SHOW
+      16  LOAD_CONST           2 ("، طول اسمك ")
+      19  LOAD_BUILTIN         2 (طول)
+      22  LOAD_GLOBAL          0 (الاسم)
+      25  CALL                 0 (قيم 1)
+      28  SHOW
+      29  BUILD_STRING         4
+      32  CALL                 1 (قيم 1)
+      35  POP
+      36  RETURN_NULL

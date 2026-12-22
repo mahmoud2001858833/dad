@@ -2,6 +2,7 @@
 //!
 //! - tests/lexer    `dad tokens`  والناتج في .tokens
 //! - tests/parser   `dad ast`     والناتج في .ast
+//! - tests/dis      `dad dis`     والتعليمات في .dis
 //! - tests/run      `dad run`     والناتج في .out، والإدخال اختيارياً في .in
 //! - tests/errors   `dad run`     ورسالة الخطأ في .err (ومعها .simple و.json إن وُجدا)
 //! - tests/{functions,data,exceptions,classes}  مجلدا run وerrors لكل موضوع
@@ -26,6 +27,7 @@ struct Ran {
     out: String,
     err: String,
     ok: bool,
+    code: i32,
 }
 
 /// يعمل من مجلد الاختبار نفسه حتى لا تظهر مسارات الجهاز في الرسائل.
@@ -50,6 +52,7 @@ fn dad(dir: &Path, args: &[&str], input: &str) -> Ran {
         out: text(o.stdout),
         err: text(o.stderr),
         ok: o.status.success(),
+        code: o.status.code().unwrap_or(-1),
     }
 }
 
@@ -71,6 +74,27 @@ fn diff(want: &str, got: &str) -> String {
         s.push_str("  (الفرق في المسافات أو نهاية الملف)\n");
     }
     s
+}
+
+/// يشغّل البرنامج بالآلة الافتراضية ثم بالمفسّر الشجري، ويجب ألا يختلفا في حرف.
+///
+/// الحد الأقصى للتداخل واحد للطريقتين، لأن رسالته تذكره.
+fn run_both(dir: &Path, args: &[&str], input: &str, s: &mut Suite) -> Ran {
+    let with = |engine: &str| {
+        let mut all = vec!["run", "--max-depth", "10000", "--interp", engine];
+        all.extend_from_slice(args);
+        dad(dir, &all, input)
+    };
+    let (vm, tree) = (with("vm"), with("tree"));
+    let shown = |r: &Ran| format!("{}--- {}\n{}", r.out, r.code, r.err);
+    if shown(&vm) != shown(&tree) {
+        let why = format!(
+            "  - المفسّر الشجري، + الآلة الافتراضية\n{}",
+            diff(&shown(&tree), &shown(&vm))
+        );
+        s.fail(&args.join(" "), &why);
+    }
+    vm
 }
 
 #[derive(Default)]
@@ -165,11 +189,21 @@ fn parser() {
     s.done(10);
 }
 
+#[test]
+fn dis() {
+    let (dir, mut s) = (root().join("tests/dis"), Suite::default());
+    for (name, path) in programs(&dir) {
+        let r = dad(&dir, &["dis", &file_name(&path)], "");
+        s.compare(&name, &path.with_extension("dis"), &(r.out + &r.err));
+    }
+    s.done(20);
+}
+
 fn run_dir(dir: &Path, expected: &Path, s: &mut Suite) {
     for (name, path) in programs(dir) {
         let input =
             std::fs::read_to_string(expected.join(format!("{name}.in"))).unwrap_or_default();
-        let r = dad(dir, &["run", &file_name(&path)], &input);
+        let r = run_both(dir, &[&file_name(&path)], &input, s);
         if r.ok && r.err.is_empty() {
             s.compare(&name, &expected.join(format!("{name}.out")), &r.out);
         } else {
@@ -195,7 +229,8 @@ fn examples() {
         &mut s,
     );
     for project in ["درجات", "مكتبة"] {
-        let r = dad(&root().join("examples").join(project), &["رئيسي.dad"], "");
+        let dir = root().join("examples").join(project);
+        let r = run_both(&dir, &["رئيسي.dad"], "", &mut s);
         let expected = root().join("tests/examples").join(format!("{project}.out"));
         s.compare(project, &expected, &format!("{}{}", r.out, r.err));
     }
@@ -233,6 +268,16 @@ fn exceptions() {
 }
 
 #[test]
+fn with() {
+    topic("with", 13);
+}
+
+#[test]
+fn memory() {
+    topic("memory", 4);
+}
+
+#[test]
 fn classes() {
     topic("classes", 50);
 }
@@ -249,7 +294,7 @@ fn modules() {
         .collect();
     all.sort();
     for project in all {
-        let r = dad(&project, &["run", "رئيسي.dad", "أ", "٢"], "");
+        let r = run_both(&project, &["رئيسي.dad", "أ", "٢"], "", &mut s);
         let mut shown = format!("{}--- الرسائل ---\n{}", r.out, r.err);
         if cfg!(windows) {
             shown = shown.replace('\\', "/"); // المسارات هناك بشرطة أخرى
@@ -291,7 +336,7 @@ fn errors_dir(dir: &Path, s: &mut Suite) {
     let bless_all = |p: &Path| p.exists();
     for (name, path) in programs(dir) {
         let file = file_name(&path);
-        let r = dad(dir, &["run", &file], "");
+        let r = run_both(dir, &[&file], "", s);
         if r.ok {
             s.count += 1;
             s.fail(&name, "  كان يجب أن يفشل، لكنه نجح");
@@ -306,7 +351,7 @@ fn errors_dir(dir: &Path, s: &mut Suite) {
         for format in ["simple", "json"] {
             let expected = path.with_extension(format);
             if bless_all(&expected) {
-                let r = dad(dir, &["run", "--error-format", format, &file], "");
+                let r = run_both(dir, &["--error-format", format, &file], "", s);
                 if format == "json" {
                     serde_json::from_str::<serde_json::Value>(&r.err).expect("JSON غير صالح");
                 }
@@ -357,7 +402,7 @@ fn explanations_are_true() {
             let lint = code.starts_with('ق');
             let r = match (lint, heading.contains("خاطئ")) {
                 (true, true) => dad(&dir, &["lint", "-c", &src], ""),
-                _ => dad(&dir, &["run", "-c", &src], "٥\n٥\n٥\n"),
+                _ => run_both(&dir, &["-c", &src], "٥\n٥\n٥\n", &mut s),
             };
             s.count += 1;
             if heading.contains("خاطئ") {

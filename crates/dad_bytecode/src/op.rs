@@ -1,0 +1,312 @@
+//! مجموعة التعليمات.
+
+/// ما يعنيه معامل التعليمة.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operand {
+    None,
+    /// رقم في الثوابت.
+    Const,
+    /// خانة متغير محلي.
+    Local,
+    /// رقم متغير ملتقط.
+    Upvalue,
+    /// خانة في متغيرات الوحدة.
+    Global,
+    /// رقم اسم مدمج.
+    Builtin,
+    /// رقم في الأسماء.
+    Name,
+    /// عدد القيم على المكدس.
+    Count,
+    /// بُعد القيمة المقصودة تحت القمة.
+    Distance,
+    /// بايتات تُضاف إلى عنوان التعليمة التالية.
+    Forward,
+    /// بايتات تُطرح من عنوان التعليمة التالية.
+    Back,
+    /// رقم دالة داخلية.
+    Function,
+    /// رقم صنف.
+    Class,
+    /// رقم مكان استدعاء.
+    Site,
+    /// رقم جملة استيراد.
+    Import,
+    /// رقم اسم مستورد.
+    ImportName,
+    /// رقم في [`crate::Failure`].
+    Failure,
+    /// النصف الأعلى من معامل التعليمة التالية.
+    High,
+}
+
+macro_rules! ops {
+    ($($(#[$doc:meta])* $name:ident $text:literal $operand:ident;)*) => {
+        /// تأثير كل تعليمة على المكدس مكتوب بجانبها: `قبل ← بعد`، والقمة على اليسار.
+        #[repr(u8)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Op { $($(#[$doc])* $name),* }
+
+        impl Op {
+            pub const ALL: &'static [Op] = &[$(Op::$name),*];
+
+            pub fn text(self) -> &'static str {
+                match self { $(Op::$name => $text),* }
+            }
+
+            pub fn operand(self) -> Operand {
+                match self { $(Op::$name => Operand::$operand),* }
+            }
+        }
+    };
+}
+
+ops! {
+    // ───── الثوابت والمتغيرات ─────
+    /// `← قيمة`
+    LoadConst "LOAD_CONST" Const;
+    /// `← عدم`
+    LoadNull "LOAD_NULL" None;
+    /// `← صح`
+    LoadTrue "LOAD_TRUE" None;
+    /// `← خطأ`
+    LoadFalse "LOAD_FALSE" None;
+    /// `← (بلا قيمة)`: علامة الخانة الفارغة، لا يراها البرنامج.
+    LoadUnset "LOAD_UNSET" None;
+    /// `← قيمة`. خطأ إن كانت الخانة فارغة، وكذلك أخواتها.
+    LoadLocal "LOAD_LOCAL" Local;
+    /// `قيمة ←`
+    StoreLocal "STORE_LOCAL" Local;
+    /// `← قيمة` بلا فحص، لمعرفة هل أُعطي المعامل.
+    LoadParam "LOAD_PARAM" Local;
+    /// `← قيمة`
+    LoadUpvalue "LOAD_UPVALUE" Upvalue;
+    /// `قيمة ←`
+    StoreUpvalue "STORE_UPVALUE" Upvalue;
+    /// `← قيمة`
+    LoadGlobal "LOAD_GLOBAL" Global;
+    /// `قيمة ←`
+    StoreGlobal "STORE_GLOBAL" Global;
+    /// `← قيمة`
+    LoadBuiltin "LOAD_BUILTIN" Builtin;
+    /// `← منطقي`: قيمة `__رئيسي__`
+    LoadIsMain "LOAD_IS_MAIN" None;
+    /// يغلق المتغيرات الملتقطة من هذه الخانة فما بعدها، ويفرغ الخانات.
+    CloseUpvalue "CLOSE_UPVALUE" Local;
+    /// يفرغ الخانات من هذه فما بعدها.
+    ClearLocals "CLEAR_LOCALS" Local;
+
+    // ───── المكدس ─────
+    /// `أ ←`
+    Pop "POP" None;
+    /// `أ ← أ أ`
+    Dup "DUP" None;
+    /// `أ ب ← أ ب أ ب`
+    DupTwo "DUP_TWO" None;
+    /// `أ ب ← ب أ`
+    Swap "SWAP" None;
+    /// `أ ب ج ← ج أ ب`
+    RotThree "ROT_THREE" None;
+
+    // ───── الحساب والمقارنة ─────
+    /// `أ ب ← ناتج`، وكذلك أخواتها.
+    Add "ADD" None;
+    Sub "SUB" None;
+    Mul "MUL" None;
+    Div "DIV" None;
+    FloorDiv "FLOOR_DIV" None;
+    Mod "MOD" None;
+    Pow "POW" None;
+    Union "UNION" None;
+    Intersect "INTERSECT" None;
+    /// `قديم زيادة ← ناتج`. القائمة تُمدد في مكانها: `قديم زيادة ←` مع قفزة تتجاوز الإسناد.
+    AddInPlace "ADD_IN_PLACE" Forward;
+    /// `أ ← ناتج`
+    Neg "NEG" None;
+    /// `أ ← ناتج`
+    Pos "POS" None;
+    /// `منطقي ← منطقي`
+    Not "NOT" None;
+    /// `أ ب ← منطقي`، وكذلك أخواتها.
+    Eq "EQ" None;
+    NotEq "NOT_EQ" None;
+    Lt "LT" None;
+    Gt "GT" None;
+    LtEq "LT_EQ" None;
+    GtEq "GT_EQ" None;
+    In "IN" None;
+    NotIn "NOT_IN" None;
+    Is "IS" None;
+    IsNot "IS_NOT" None;
+    /// `أ ← أ`، وخطأ إن لم تكن صح أو خطأ.
+    CheckBool "CHECK_BOOL" None;
+
+    // ───── القفزات ─────
+    Jump "JUMP" Forward;
+    /// `منطقي ←`
+    JumpIfFalse "JUMP_IF_FALSE" Forward;
+    /// `منطقي ←`
+    JumpIfTrue "JUMP_IF_TRUE" Forward;
+    /// `منطقي ←`، وتبقى القيمة إن قفزنا.
+    JumpIfFalseOrPop "JUMP_IF_FALSE_OR_POP" Forward;
+    /// `منطقي ←`، وتبقى القيمة إن قفزنا.
+    JumpIfTrueOrPop "JUMP_IF_TRUE_OR_POP" Forward;
+    /// `قيمة ←`، وتقفز إن لم تكن فارغة.
+    JumpIfSet "JUMP_IF_SET" Forward;
+    /// قفزة إلى الخلف، وعندها يُفحص Ctrl+C ويعمل جامع المهملات.
+    Loop "LOOP" Back;
+
+    // ───── الدوال ─────
+    /// `دالة قيم... ← ناتج`
+    Call "CALL" Site;
+    /// `دالة كائن قيم... ← ناتج`، والكائن فارغ إن لم تكن الدالة مربوطة.
+    CallMethod "CALL_METHOD" Site;
+    /// مثل `CallMethod`، وفيها قيم مسماة أو منشورة.
+    CallKw "CALL_KW" Site;
+    /// `قيمة ← قائمة`: لـ `*القيم`.
+    SpreadList "SPREAD_LIST" None;
+    /// `قيمة ← قاموس`: لـ `**القيم`.
+    SpreadDict "SPREAD_DICT" None;
+    /// `ناتج ←`
+    Return "RETURN" None;
+    ReturnNull "RETURN_NULL" None;
+    /// `← دالة`
+    MakeClosure "MAKE_CLOSURE" Function;
+
+    // ───── الكائنات ─────
+    /// `كائن ← قيمة`
+    GetAttr "GET_ATTR" Name;
+    /// `كائن ← دالة كائن`، دون إنشاء دالة مربوطة.
+    GetMethod "GET_METHOD" Name;
+    /// `قيمة كائن ←`
+    SetAttr "SET_ATTR" Name;
+    /// `كائن ←`
+    DelAttr "DEL_ATTR" Name;
+    /// يحفظ أول قيمة أُعطيت للدالة، لتعرف «الأصل» كائنها.
+    SaveThis "SAVE_THIS" Local;
+    /// `ذات ← قيمة`
+    GetSuper "GET_SUPER" Name;
+    /// `ذات ← دالة كائن`
+    GetSuperMethod "GET_SUPER_METHOD" Name;
+    /// `كائن فهرس ← قيمة`
+    GetIndex "GET_INDEX" None;
+    /// `قيمة كائن فهرس ←`
+    SetIndex "SET_INDEX" None;
+    /// `كائن فهرس ←`
+    DelIndex "DEL_INDEX" None;
+    /// `أ ← أ`، وخطأ إن لم تصلح حداً لتقطيع.
+    CheckBound "CHECK_BOUND" None;
+    /// `كائن بداية نهاية خطوة ← قيمة`
+    GetSlice "GET_SLICE" None;
+    /// `قيمة كائن بداية نهاية خطوة ←`
+    SetSlice "SET_SLICE" None;
+    /// `كائن بداية نهاية خطوة ←`
+    DelSlice "DEL_SLICE" None;
+    /// `قيم... ← قائمة`
+    BuildList "BUILD_LIST" Count;
+    /// `قيم... ← صف`
+    BuildTuple "BUILD_TUPLE" Count;
+    /// `← قاموس فارغ`
+    BuildDict "BUILD_DICT" None;
+    /// `مفتاح ← مفتاح تجزئة`
+    DictKey "DICT_KEY" None;
+    /// `مفتاح تجزئة قيمة ←`، إلى القاموس الذي تحتها.
+    DictInsert "DICT_INSERT" Distance;
+    /// `قيمة ←`، إلى القائمة التي تحتها.
+    ListAppend "LIST_APPEND" Distance;
+    /// `قيمة ← نص`: للاستيفاء.
+    Show "SHOW" None;
+    /// `نصوص... ← نص`
+    BuildString "BUILD_STRING" Count;
+    /// `قيمة ← عناصر...`، وأولها عند القمة.
+    Unpack "UNPACK" Count;
+    /// `أب؟ ← صنف`
+    MakeClass "MAKE_CLASS" Class;
+    /// `صنف ← صنف`، بعد إضافة الدالة إليه.
+    MakeMethod "MAKE_METHOD" Function;
+    /// `صنف قيمة ← صنف`
+    SetClassAttr "SET_CLASS_ATTR" Name;
+
+    // ───── التكرار ─────
+    /// `قيمة ← مكرر`
+    GetIter "GET_ITER" None;
+    /// `مكرر ← مكرر عنصر`، وتقفز بلا عنصر عند انتهائه.
+    ForIter "FOR_ITER" Forward;
+    /// `مكرر ←`، ويسمح بتغيير المجموعة من جديد.
+    EndIter "END_ITER" None;
+
+    // ───── الاستثناءات ─────
+    /// `قيمة ← كائن خطأ`
+    MakeError "MAKE_ERROR" None;
+    /// `قيمة ← كائن خطأ أو عدم`
+    MakeCause "MAKE_CAUSE" None;
+    /// `خطأ ←`
+    Raise "RAISE" None;
+    /// `خطأ سبب ←`
+    RaiseFrom "RAISE_FROM" None;
+    /// «ارفع» وحدها.
+    RaiseAgain "RAISE_AGAIN" None;
+    /// يتابع الخطأ المعلق طريقه، إذ لم يلتقطه أحد هنا.
+    Reraise "RERAISE" None;
+    /// `أنواع ← منطقي`: هل الخطأ المعلق منها؟ المعامل عدد الأنواع المكتوبة في صف.
+    MatchError "MATCH_ERROR" Count;
+    /// `← سابق خطأ`: يأخذ الخطأ المعلق ويبدأ معالجته.
+    EnterHandler "ENTER_HANDLER" None;
+    /// `سابق ←`: انتهت المعالجة.
+    ExitHandler "EXIT_HANDLER" None;
+    /// `قيمة سبب ←`: نهاية «أخيراً». يتابع الخطأ المعلق إن كان السبب خطأ.
+    EndFinally "END_FINALLY" None;
+    /// مثلها، لكن إن كان السبب خروجاً (أرجع أو توقف أو تابع) تقفز وتترك القيمتين.
+    EndFinallyOr "END_FINALLY_OR" Forward;
+    /// `قيمة سبب ←`: خروج من داخل «أخيراً» يلغي ما قبله.
+    AbandonFinally "ABANDON_FINALLY" None;
+    /// `كائن ← خروج دخول`: دالتا «مع» مربوطتين بالكائن.
+    WithOpen "WITH_OPEN" None;
+    /// `قيمة سبب خروج ← قيمة سبب خروج نوع خطأ أثر`، وكلها عدم إن لم يكن خطأ معلق.
+    WithArgs "WITH_ARGS" None;
+    /// `قيمة سبب ناتج ← قيمة سبب`. إن كان الناتج صح يُبتلع الخطأ المعلق.
+    WithEnd "WITH_END" None;
+    AssertFail "ASSERT_FAIL" None;
+    /// `نص ←`
+    AssertFailWith "ASSERT_FAIL_WITH" None;
+    /// خطأ عرفه المترجم، لكنه لا يقع إلا إن وصل إليه التنفيذ.
+    Fail "FAIL" Failure;
+
+    // ───── الوحدات والطرفية التفاعلية ─────
+    /// `← وحدة`
+    Import "IMPORT" Import;
+    /// `← قيمة`
+    ImportFrom "IMPORT_FROM" ImportName;
+    /// `قيمة ←`: يطبع تمثيلها إلا «عدم».
+    PrintResult "PRINT_RESULT" None;
+
+    Extended "EXTENDED" High;
+}
+
+impl Op {
+    pub fn from_byte(b: u8) -> Option<Op> {
+        Op::ALL.get(b as usize).copied()
+    }
+
+    /// لا يصل التنفيذ إلى التعليمة التي بعدها.
+    pub fn ends(self) -> bool {
+        matches!(
+            self,
+            Op::Jump
+                | Op::Loop
+                | Op::Return
+                | Op::ReturnNull
+                | Op::Raise
+                | Op::RaiseFrom
+                | Op::RaiseAgain
+                | Op::Reraise
+                | Op::AssertFail
+                | Op::AssertFailWith
+                | Op::Fail
+        )
+    }
+
+    pub fn jumps(self) -> bool {
+        matches!(self.operand(), Operand::Forward | Operand::Back)
+    }
+}

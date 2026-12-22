@@ -1,0 +1,47 @@
+== صنف ==  معاملات 0، خانات 0، مكدس 3
+   1 | صنف حيوان
+       0  MAKE_CLASS           0 (حيوان)
+   2 | متغير العدد = ٠
+       3  LOAD_CONST           0 (٠)
+       6  SET_CLASS_ATTR       0 (العدد)
+   3 | دالة بناء(ذات، الاسم)
+       9  MAKE_METHOD          0 (حيوان.بناء)
+   1 | صنف حيوان
+      12  STORE_GLOBAL         0 (حيوان)
+   8 | صنف قط يرث حيوان
+      15  LOAD_GLOBAL          0 (حيوان)
+      18  MAKE_CLASS           1 (قط)
+   9 | دالة بناء(ذات، الاسم)
+      21  MAKE_METHOD          1 (قط.بناء)
+   8 | صنف قط يرث حيوان
+      24  STORE_GLOBAL         1 (قط)
+  14 | اطبع(قط("مشمش").الأرواح)
+      27  LOAD_BUILTIN         0 (اطبع)
+      30  LOAD_GLOBAL          1 (قط)
+      33  LOAD_CONST           1 ("مشمش")
+      36  CALL                 0 (قيم 1)
+      39  GET_ATTR             1 (الأرواح)
+      42  CALL                 1 (قيم 1)
+      45  POP
+      46  RETURN_NULL
+
+== حيوان.بناء ==  معاملات 2، خانات 3، مكدس 2
+   4 | ذات.الاسم = الاسم
+       0  LOAD_LOCAL           1 (الاسم)
+       3  LOAD_LOCAL           0 (ذات)
+       6  SET_ATTR             0 (الاسم)
+       9  RETURN_NULL
+
+== قط.بناء ==  معاملات 2، خانات 3، مكدس 3
+  10 | الأصل().بناء(الاسم)
+       0  SAVE_THIS            2
+       3  LOAD_PARAM           2
+       6  GET_SUPER_METHOD     0 (بناء)
+       9  LOAD_LOCAL           1 (الاسم)
+      12  CALL_METHOD          0 (قيم 1)
+      15  POP
+  11 | ذات.الأرواح = ٩
+      16  LOAD_CONST           0 (٩)
+      19  LOAD_LOCAL           0 (ذات)
+      22  SET_ATTR             1 (الأرواح)
+      25  RETURN_NULL

@@ -1,0 +1,32 @@
+== شرط ==  معاملات 0، خانات 0، مكدس 2
+   1 | متغير س = ٥
+       0  LOAD_CONST           0 (٥)
+       3  STORE_GLOBAL         0 (س)
+   2 | إذا س > ٣
+       6  LOAD_GLOBAL          0 (س)
+       9  LOAD_CONST           1 (٣)
+      12  GT
+      13  JUMP_IF_FALSE        13 (إلى 29)
+   3 | اطبع("كبير")
+      16  LOAD_BUILTIN         0 (اطبع)
+      19  LOAD_CONST           2 ("كبير")
+      22  CALL                 0 (قيم 1)
+      25  POP
+      26  JUMP                 33 (إلى 62)
+   4 | وإلا إذا س == ٣
+      29  LOAD_GLOBAL          0 (س)
+      32  LOAD_CONST           1 (٣)
+      35  EQ
+      36  JUMP_IF_FALSE        13 (إلى 52)
+   5 | اطبع("ثلاثة")
+      39  LOAD_BUILTIN         0 (اطبع)
+      42  LOAD_CONST           3 ("ثلاثة")
+      45  CALL                 1 (قيم 1)
+      48  POP
+      49  JUMP                 10 (إلى 62)
+   7 | اطبع("صغير")
+      52  LOAD_BUILTIN         0 (اطبع)
+      55  LOAD_CONST           4 ("صغير")
+      58  CALL                 2 (قيم 1)
+      61  POP
+      62  RETURN_NULL

@@ -245,7 +245,7 @@ impl Formatter<'_> {
         self.line(&all[0], &text, closes);
         self.last_end = all[all.len() - 1].span.end as usize;
         let opens = match first {
-            KwIf | KwWhile | KwFor | KwTry | KwClass => true,
+            KwIf | KwWhile | KwFor | KwTry | KwWith | KwClass => true,
             KwFunc => tokens.get(1).is_some_and(|t| t.kind != LParen),
             KwElse | KwCatch | KwFinally => true,
             _ => operator,

@@ -67,18 +67,19 @@ dad examples/٠٢_جدول_الضرب.dad
 | `dad test مسار` | تشغيل دوال `اختبار_*` في ملفات `اختبار_*.dad` |
 | `dad explain ض٠٣٠١` | شرح خطأ |
 | `dad tokens` و`dad ast` | ما يراه المحلل اللفظي والنحوي |
+| `dad dis` | تعليمات الآلة الافتراضية، وبجانبها سطور البرنامج |
 
-في [examples](examples) أربعة عشر برنامجاً قصيراً، ومشروعان من عدة ملفات: [الدرجات](examples/درجات) و[المكتبة](examples/مكتبة) ومعها اختباراتها.
+في [examples](examples) خمسة عشر برنامجاً قصيراً، ومشروعان من عدة ملفات: [الدرجات](examples/درجات) و[المكتبة](examples/مكتبة) ومعها اختباراتها.
 
 إن كانت طرفيتك لا ترتب العربية جيداً، فاستخدم `--error-format=simple`.
 
 ## الوثائق
 
-[المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [التسمية](docs/NAMING.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [القرارات](docs/DECISIONS)
+[المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [التسمية](docs/NAMING.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [الأداء](docs/PERFORMANCE.md) · [القرارات](docs/DECISIONS)
 
 ## English
 
-Dad (ضاد) is a programming language with Arabic keywords and Arabic error messages, written in Rust. It accepts both Arabic-Indic and Western digits, and treats spelling variants of the same Arabic word (diacritics, hamza forms, tatweel) as one name. Version 0.1 is experimental and the syntax may change. It has functions and closures, lists, dictionaries, sets and tuples, exceptions, classes, modules and packages, an interactive prompt, a formatter, a linter and a test runner. It is a tree-walking interpreter, and there is no file or network library yet.
+Dad (ضاد) is a programming language with Arabic keywords and Arabic error messages, written in Rust. It accepts both Arabic-Indic and Western digits, and treats spelling variants of the same Arabic word (diacritics, hamza forms, tatweel) as one name. Version 0.1 is experimental and the syntax may change. It has functions and closures, lists, dictionaries, sets and tuples, exceptions, classes, modules and packages, an interactive prompt, a formatter, a linter and a test runner. Programs are compiled to bytecode and run on a virtual machine with a tracing garbage collector. There is no file or network library yet.
 
 ## الترخيص
 

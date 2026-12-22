@@ -1,0 +1,37 @@
+== مع_المورد ==  معاملات 0، خانات 0، مكدس 1
+   1 | دالة اقرأ_من(مورد)
+       0  MAKE_CLOSURE         0 (اقرأ_من)
+       3  STORE_GLOBAL         0 (اقرأ_من)
+       6  MAKE_CLOSURE         0 (اقرأ_من)
+       9  STORE_GLOBAL         0 (اقرأ_من)
+      12  RETURN_NULL
+
+== اقرأ_من ==  معاملات 1، خانات 3، مكدس 6
+   2 | مع مورد باسم م
+       0  LOAD_LOCAL           0 (مورد)
+       3  WITH_OPEN
+       4  CALL                 0 (قيم 0)
+       7  SWAP
+       8  STORE_LOCAL          1
+      11  STORE_LOCAL          2 (م)
+   3 | أرجع م.اقرأ()
+      14  LOAD_LOCAL           2 (م)
+      17  GET_METHOD           0 (اقرأ)
+      20  CALL_METHOD          1 (قيم 0)
+      23  LOAD_CONST           0 (٢)
+      26  JUMP                 4 (إلى 33)
+      29  LOAD_NULL
+      30  LOAD_CONST           2 (١)
+   2 | مع مورد باسم م
+      33  LOAD_LOCAL           1
+      36  WITH_ARGS
+      37  CALL                 2 (قيم 3)
+      40  WITH_END
+      41  END_FINALLY_OR       3 (إلى 47)
+      44  JUMP                 2 (إلى 49)
+      47  POP
+      48  RETURN
+      49  CLEAR_LOCALS         1
+      52  RETURN_NULL
+   محمي 14 .. 23: إلى 29، العمق 0
+   محمي 33 .. 41: جسم أخيراً، العمق 0

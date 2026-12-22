@@ -218,7 +218,9 @@ impl Loader {
                         self.imports(cx, &mut b.stmts, me, later, out);
                     }
                 }
-                StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
+                StmtKind::While { body, .. }
+                | StmtKind::For { body, .. }
+                | StmtKind::With { body, .. } => {
                     self.imports(cx, &mut body.stmts, me, later, out);
                 }
                 StmtKind::Try {

@@ -140,7 +140,8 @@ impl Parser<'_> {
                 }
                 StmtKind::Del(list)
             }
-            KwMatch | KwWith | KwAsync => self.not_yet_block(),
+            KwWith => self.with_stmt(),
+            KwMatch | KwAsync => self.not_yet_block(),
             At => self.decorated(),
             _ if self.in_class && self.at_operator_decl() => self.operator_decl(),
             KwElse | KwCatch | KwFinally | KwCase => self.misplaced_branch(),
@@ -918,6 +919,32 @@ impl Parser<'_> {
             body,
             handlers,
             finally,
+        }
+    }
+
+    fn with_stmt(&mut self) -> StmtKind {
+        let open = self.open_block("مع");
+        let start = self.pos;
+        self.bump();
+        let context = self.expr();
+        let name = if !self.panic && self.eat(&KwAs) {
+            self.ident("اسم المورد")
+        } else {
+            None
+        };
+        if !self.panic && self.at(&Comma) {
+            let d = Diagnostic::error(ErrorCode::UNEXPECTED, "«مع» تأخذ مورداً واحداً")
+                .label(self.here(), "لا مكان لمورد ثانٍ هنا")
+                .help("ضع «مع» ثانية داخل الأولى، ولكل منهما «انتهى»");
+            self.fail(d);
+        }
+        self.header_end(start, "مع");
+        let body = self.block(&[KwEnd]);
+        self.close_block(open);
+        StmtKind::With {
+            context,
+            name,
+            body,
         }
     }
 

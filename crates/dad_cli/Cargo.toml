@@ -15,7 +15,11 @@ dad_lexer.workspace = true
 dad_ast.workspace = true
 dad_parser.workspace = true
 dad_interp.workspace = true
+dad_runtime.workspace = true
+dad_vm.workspace = true
 dad_loader.workspace = true
+dad_bytecode.workspace = true
+dad_compiler.workspace = true
 dad_fmt.workspace = true
 dad_lint.workspace = true
 rustyline.workspace = true
@@ -24,6 +28,9 @@ clap.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[features]
+gc-stress = ["dad_runtime/gc-stress", "dad_vm/gc-stress", "dad_interp/gc-stress"]
 
 [[bin]]
 name = "dad"

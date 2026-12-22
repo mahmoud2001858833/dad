@@ -1,0 +1,33 @@
+== استدعاء_بنشر ==  معاملات 0، خانات 0، مكدس 10
+   1 | دالة ف(*القيم، **الخيارات)
+       0  MAKE_CLOSURE         0 (ف)
+       3  STORE_GLOBAL         0 (ف)
+       6  MAKE_CLOSURE         0 (ف)
+       9  STORE_GLOBAL         0 (ف)
+   4 | اطبع(*ف(١، *[٢، ٣]، **{"س": ٤})، فاصل = "-")
+      12  LOAD_BUILTIN         0 (اطبع)
+      15  LOAD_UNSET
+      16  LOAD_GLOBAL          0 (ف)
+      19  LOAD_UNSET
+      20  LOAD_CONST           0 (١)
+      23  LOAD_CONST           1 (٢)
+      26  LOAD_CONST           2 (٣)
+      29  BUILD_LIST           2
+      32  SPREAD_LIST
+      33  BUILD_DICT
+      34  LOAD_CONST           3 ("س")
+      37  DICT_KEY
+      38  LOAD_CONST           4 (٤)
+      41  DICT_INSERT          0
+      44  SPREAD_DICT
+      45  CALL_KW              0 (قيم 3)
+      48  SPREAD_LIST
+      49  LOAD_CONST           5 ("-")
+      52  CALL_KW              1 (قيم 2)
+      55  POP
+      56  RETURN_NULL
+
+== ف ==  معاملات 2، خانات 2، مكدس 1
+   2 | أرجع القيم
+       0  LOAD_LOCAL           0 (القيم)
+       3  RETURN

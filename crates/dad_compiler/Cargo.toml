@@ -1,0 +1,20 @@
+[package]
+name = "dad_compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_span.workspace = true
+dad_ast.workspace = true
+dad_bytecode.workspace = true
+
+[dev-dependencies]
+dad_loader.workspace = true
+dad_runtime.workspace = true
+dad_interp.workspace = true
+dad_diagnostics.workspace = true

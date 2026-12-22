@@ -1,0 +1,25 @@
+[package]
+name = "dad_runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_span.workspace = true
+dad_diagnostics.workspace = true
+dad_lexer.workspace = true
+dad_ast.workspace = true
+dad_loader.workspace = true
+dad_bytecode.workspace = true
+indexmap.workspace = true
+num-bigint.workspace = true
+num-integer.workspace = true
+num-traits.workspace = true
+
+[features]
+# يجمع المهملات عند أول نقطة آمنة بعد كل تخصيص، ويفحص كل مقبض عند استعماله.
+gc-stress = []

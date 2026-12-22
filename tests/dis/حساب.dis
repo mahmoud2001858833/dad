@@ -1,0 +1,10 @@
+== حساب ==  معاملات 0، خانات 0، مكدس 2
+   1 | متغير س = ٢ + ٣ * ٤
+       0  LOAD_CONST           0 (١٤)
+       3  STORE_GLOBAL         0 (س)
+   2 | اطبع(س)
+       6  LOAD_BUILTIN         0 (اطبع)
+       9  LOAD_GLOBAL          0 (س)
+      12  CALL                 0 (قيم 1)
+      15  POP
+      16  RETURN_NULL

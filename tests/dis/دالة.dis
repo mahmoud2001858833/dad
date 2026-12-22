@@ -1,0 +1,37 @@
+== دالة ==  معاملات 0، خانات 0، مكدس 6
+   1 | دالة أكبرهما(أ، ب = ٠)
+       0  MAKE_CLOSURE         0 (أكبرهما)
+       3  STORE_GLOBAL         0 (أكبرهما)
+       6  MAKE_CLOSURE         0 (أكبرهما)
+       9  STORE_GLOBAL         0 (أكبرهما)
+   7 | اطبع(أكبرهما(٣)، أكبرهما(ب = ٤، أ = ١))
+      12  LOAD_BUILTIN         0 (اطبع)
+      15  LOAD_GLOBAL          0 (أكبرهما)
+      18  LOAD_CONST           0 (٣)
+      21  CALL                 0 (قيم 1)
+      24  LOAD_GLOBAL          0 (أكبرهما)
+      27  LOAD_UNSET
+      28  LOAD_CONST           1 (٤)
+      31  LOAD_CONST           2 (١)
+      34  CALL_KW              1 (قيم 2)
+      37  CALL                 2 (قيم 2)
+      40  POP
+      41  RETURN_NULL
+
+== أكبرهما ==  معاملات 2، خانات 2، مكدس 2
+   1 | دالة أكبرهما(أ، ب = ٠)
+       0  LOAD_PARAM           1 (ب)
+       3  JUMP_IF_SET          6 (إلى 12)
+       6  LOAD_CONST           0 (٠)
+       9  STORE_LOCAL          1 (ب)
+   2 | إذا أ > ب
+      12  LOAD_LOCAL           0 (أ)
+      15  LOAD_LOCAL           1 (ب)
+      18  GT
+      19  JUMP_IF_FALSE        4 (إلى 26)
+   3 | أرجع أ
+      22  LOAD_LOCAL           0 (أ)
+      25  RETURN
+   5 | أرجع ب
+      26  LOAD_LOCAL           1 (ب)
+      29  RETURN

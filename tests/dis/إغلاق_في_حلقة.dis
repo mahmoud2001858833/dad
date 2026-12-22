@@ -1,0 +1,34 @@
+== إغلاق_في_حلقة ==  معاملات 0، خانات 2، مكدس 4
+   1 | متغير الدوال = []
+       0  BUILD_LIST           0
+       3  STORE_GLOBAL         0 (الدوال)
+   2 | لكل س في مدى(٣)
+       6  LOAD_BUILTIN         31 (مدى)
+       9  LOAD_CONST           0 (٣)
+      12  CALL                 0 (قيم 1)
+      15  GET_ITER
+      16  FOR_ITER             32 (إلى 51)
+      19  STORE_LOCAL          0 (س)
+   3 | متغير ضعف = س * ٢
+      22  LOAD_LOCAL           0 (س)
+      25  LOAD_CONST           1 (٢)
+      28  MUL
+      29  STORE_LOCAL          1 (ضعف)
+   4 | الدوال.أضف(دالة() => ضعف)
+      32  LOAD_GLOBAL          0 (الدوال)
+      35  GET_METHOD           0 (أضف)
+      38  MAKE_CLOSURE         0 (مجهولة)
+      41  CALL_METHOD          1 (قيم 1)
+      44  POP
+      45  CLOSE_UPVALUE        0 (س)
+   2 | لكل س في مدى(٣)
+      48  LOOP                 35 (إلى 16)
+      51  END_ITER
+      52  CLOSE_UPVALUE        0 (س)
+      55  RETURN_NULL
+
+== مجهولة ==  معاملات 0، خانات 0، مكدس 1
+   ملتقط 0: ضعف من خانة 1
+   4 | الدوال.أضف(دالة() => ضعف)
+       0  LOAD_UPVALUE         0 (ضعف)
+       3  RETURN

@@ -1,0 +1,26 @@
+== حلقة_لكل ==  معاملات 0، خانات 2، مكدس 4
+   1 | لكل س، ص في [(١، ٢)، (٣، ٤)]
+       0  LOAD_CONST           0 (١)
+       3  LOAD_CONST           1 (٢)
+       6  BUILD_TUPLE          2
+       9  LOAD_CONST           2 (٣)
+      12  LOAD_CONST           3 (٤)
+      15  BUILD_TUPLE          2
+      18  BUILD_LIST           2
+      21  GET_ITER
+      22  FOR_ITER             26 (إلى 51)
+      25  UNPACK               2
+      28  STORE_LOCAL          0 (س)
+      31  STORE_LOCAL          1 (ص)
+   2 | اطبع(س * ص)
+      34  LOAD_BUILTIN         0 (اطبع)
+      37  LOAD_LOCAL           0 (س)
+      40  LOAD_LOCAL           1 (ص)
+      43  MUL
+      44  CALL                 0 (قيم 1)
+      47  POP
+   1 | لكل س، ص في [(١، ٢)، (٣، ٤)]
+      48  LOOP                 29 (إلى 22)
+      51  END_ITER
+      52  CLEAR_LOCALS         0 (س)
+      55  RETURN_NULL

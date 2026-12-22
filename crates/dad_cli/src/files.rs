@@ -1,9 +1,8 @@
 //! الأوامر التي تعمل على ملفات أو مجلدات كاملة: check وfmt وlint.
 
 use crate::session::Session;
-use crate::{print_out, Digits, Format, Paths, COMMAND_LINE};
+use crate::{print_out, Digits, Format, Options, Paths, COMMAND_LINE};
 use dad_diagnostics::{count_errors, count_warnings, Diagnostic};
-use dad_fmt::Options;
 use dad_lexer::{normalize_ident, DigitSystem};
 use dad_lint::File;
 use dad_span::{eastern, FileId};
@@ -74,8 +73,8 @@ pub fn found(paths: &[PathBuf], keep: impl Fn(&str) -> bool) -> Result<Vec<PathB
     }
 }
 
-pub fn check_command(input: Paths, format: Format) -> ExitCode {
-    let mut s = Session::new(format, vec![]);
+pub fn check_command(input: Paths, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
     let files = match sources(&mut s, input) {
         Ok(f) => f,
         Err(code) => return code,
@@ -89,7 +88,7 @@ pub fn check_command(input: Paths, format: Format) -> ExitCode {
         diags.extend(s.load(file, path.as_deref()).diags);
     }
     let code = s.finish(&diags);
-    if format == Format::Json {
+    if opts.format == Format::Json {
         if diags.is_empty() {
             eprintln!("[]");
         }
@@ -110,8 +109,8 @@ pub fn check_command(input: Paths, format: Format) -> ExitCode {
     code
 }
 
-pub fn lint_command(input: Paths, format: Format) -> ExitCode {
-    let mut s = Session::new(format, vec![]);
+pub fn lint_command(input: Paths, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
     let files = match sources(&mut s, input) {
         Ok(f) => f,
         Err(code) => return code,
@@ -142,7 +141,7 @@ pub fn lint_command(input: Paths, format: Format) -> ExitCode {
         return s.finish(&errors);
     }
     s.show(&advice);
-    if format == Format::Json {
+    if opts.format == Format::Json {
         if advice.is_empty() {
             eprintln!("[]");
         }
@@ -156,13 +155,13 @@ pub fn lint_command(input: Paths, format: Format) -> ExitCode {
     }
 }
 
-pub fn fmt_command(input: Paths, check: bool, digits: Digits, format: Format) -> ExitCode {
-    let mut s = Session::new(format, vec![]);
+pub fn fmt_command(input: Paths, check: bool, digits: Digits, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
     let files = match sources(&mut s, input) {
         Ok(f) => f,
         Err(code) => return code,
     };
-    let opts = Options {
+    let opts = dad_fmt::Options {
         digits: match digits {
             Digits::Eastern => DigitSystem::Eastern,
             Digits::Western => DigitSystem::Western,

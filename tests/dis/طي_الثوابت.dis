@@ -1,0 +1,12 @@
+== طي_الثوابت ==  معاملات 0، خانات 0، مكدس 6
+   1 | اطبع(٢ * ٣، ٦٠ * ٦٠ * ٢٤، -(٥ - ٨)، ١ / ٠)
+       0  LOAD_BUILTIN         0 (اطبع)
+       3  LOAD_CONST           0 (٦)
+       6  LOAD_CONST           1 (٨٦٤٠٠)
+       9  LOAD_CONST           2 (٣)
+      12  LOAD_CONST           3 (١)
+      15  LOAD_CONST           4 (٠)
+      18  DIV
+      19  CALL                 0 (قيم 4)
+      22  POP
+      23  RETURN_NULL

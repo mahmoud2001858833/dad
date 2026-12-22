@@ -32,3 +32,19 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
       - run: cargo +1.100 test --all --locked
+
+  # الجامع يعمل بعد كل تخصيص، وكل مقبض يُفحص عند استعماله.
+  gc-stress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100 --profile minimal
+      - run: cargo +1.100 test --all --features gc-stress --locked
+
+  # العدد الكامل من البرامج العشوائية بالمحركين.
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100 --profile minimal
+      - run: cargo +1.100 test --release -p dad_vm --test fuzz_diff --locked

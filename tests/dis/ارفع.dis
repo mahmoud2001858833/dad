@@ -1,0 +1,33 @@
+== ارفع ==  معاملات 0، خانات 0، مكدس 1
+   1 | دالة ف(س)
+       0  MAKE_CLOSURE         0 (ف)
+       3  STORE_GLOBAL         0 (ف)
+       6  MAKE_CLOSURE         0 (ف)
+       9  STORE_GLOBAL         0 (ف)
+      12  RETURN_NULL
+
+== ف ==  معاملات 1، خانات 1، مكدس 3
+   2 | إذا س < ٠
+       0  LOAD_LOCAL           0 (س)
+       3  LOAD_CONST           0 (٠)
+       6  LT
+       7  JUMP_IF_FALSE        21 (إلى 31)
+   3 | ارفع خطأ_قيمة("سالب") بسبب خطأ_نوع("نوع")
+      10  LOAD_BUILTIN         45 (خطأ_قيمة)
+      13  LOAD_CONST           1 ("سالب")
+      16  CALL                 0 (قيم 1)
+      19  MAKE_ERROR
+      20  LOAD_BUILTIN         44 (خطأ_نوع)
+      23  LOAD_CONST           2 ("نوع")
+      26  CALL                 1 (قيم 1)
+      29  MAKE_CAUSE
+      30  RAISE_FROM
+   5 | أكد س != ٠، "صفر"
+      31  LOAD_LOCAL           0 (س)
+      34  LOAD_CONST           0 (٠)
+      37  NOT_EQ
+      38  JUMP_IF_TRUE         5 (إلى 46)
+      41  LOAD_CONST           3 ("صفر")
+      44  SHOW
+      45  ASSERT_FAIL_WITH
+      46  RETURN_NULL

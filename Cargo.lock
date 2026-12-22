@@ -235,12 +235,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "dad_bytecode"
+version = "0.1.0"
+dependencies = [
+ "dad_ast",
+ "dad_span",
+ "num-integer",
+]
+
+[[package]]
 name = "dad_cli"
 version = "0.1.0"
 dependencies = [
  "clap",
  "ctrlc",
  "dad_ast",
+ "dad_bytecode",
+ "dad_compiler",
  "dad_diagnostics",
  "dad_fmt",
  "dad_interp",
@@ -248,9 +259,24 @@ dependencies = [
  "dad_lint",
  "dad_loader",
  "dad_parser",
+ "dad_runtime",
  "dad_span",
+ "dad_vm",
  "rustyline",
  "serde_json",
+]
+
+[[package]]
+name = "dad_compiler"
+version = "0.1.0"
+dependencies = [
+ "dad_ast",
+ "dad_bytecode",
+ "dad_diagnostics",
+ "dad_interp",
+ "dad_loader",
+ "dad_runtime",
+ "dad_span",
 ]
 
 [[package]]
@@ -278,14 +304,9 @@ name = "dad_interp"
 version = "0.1.0"
 dependencies = [
  "dad_ast",
- "dad_diagnostics",
- "dad_lexer",
- "dad_loader",
+ "dad_runtime",
  "dad_span",
- "indexmap",
  "num-bigint",
- "num-integer",
- "num-traits",
 ]
 
 [[package]]
@@ -344,8 +365,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "dad_runtime"
+version = "0.1.0"
+dependencies = [
+ "dad_ast",
+ "dad_bytecode",
+ "dad_diagnostics",
+ "dad_lexer",
+ "dad_loader",
+ "dad_span",
+ "indexmap",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "dad_span"
 version = "0.1.0"
+
+[[package]]
+name = "dad_vm"
+version = "0.1.0"
+dependencies = [
+ "dad_ast",
+ "dad_bytecode",
+ "dad_compiler",
+ "dad_diagnostics",
+ "dad_interp",
+ "dad_loader",
+ "dad_runtime",
+ "dad_span",
+ "num-bigint",
+]
 
 [[package]]
 name = "dispatch2"

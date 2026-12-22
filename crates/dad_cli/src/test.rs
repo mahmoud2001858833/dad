@@ -1,11 +1,11 @@
 //! `dad test`: يجد ملفات «اختبار_*.dad»، ويشغّل كل دالة «اختبار_*» فيها بمعزل عن غيرها.
 
 use crate::session::{watch_interrupt, Session};
-use crate::{files, print_out, Format, Paths};
+use crate::{files, print_out, Options, Paths};
 use dad_ast::{ModuleId, StmtKind};
 use dad_diagnostics::Diagnostic;
-use dad_interp::Stop;
 use dad_lexer::normalize_ident;
+use dad_runtime::Stop;
 use dad_span::eastern;
 use std::cell::RefCell;
 use std::io::{self, Write};
@@ -31,8 +31,8 @@ impl Write for Captured {
 }
 
 /// جلسة جديدة فيها الملف محمّلاً، أو ما يجب عرضه إن لم يُحمَّل.
-fn open(path: &Path, format: Format, out: &Captured) -> Result<(Session, ModuleId), ExitCode> {
-    let mut s = Session::with_output(format, vec![], Box::new(out.clone()));
+fn open(path: &Path, opts: Options, out: &Captured) -> Result<(Session, ModuleId), ExitCode> {
+    let mut s = Session::with_output(opts, vec![], Box::new(out.clone()));
     let file = s.open_file(path)?;
     let loaded = s.load(file, Some(path));
     if loaded.diags.iter().any(Diagnostic::is_error) {
@@ -53,7 +53,7 @@ fn tests(s: &Session, id: ModuleId) -> Vec<String> {
         .collect()
 }
 
-pub fn test_command(input: Paths, format: Format) -> ExitCode {
+pub fn test_command(input: Paths, opts: Options) -> ExitCode {
     let start = Instant::now();
     let files = match files::found(&input.paths, |name| {
         normalize_ident(name).starts_with(PREFIX)
@@ -65,7 +65,7 @@ pub fn test_command(input: Paths, format: Format) -> ExitCode {
     let (mut passed, mut failed) = (0, 0);
     for path in files {
         print_out(&format!("{}\n", path.display()));
-        let names = match open(&path, format, &Captured::default()) {
+        let names = match open(&path, opts, &Captured::default()) {
             Ok((s, id)) => tests(&s, id),
             Err(_) => {
                 failed += 1;
@@ -78,7 +78,7 @@ pub fn test_command(input: Paths, format: Format) -> ExitCode {
         for name in names {
             let out = Captured::default();
             // جلسة لكل دالة: ما تغيّره واحدة لا يصل إلى الأخرى.
-            let Ok((mut s, id)) = open(&path, format, &out) else {
+            let Ok((mut s, id)) = open(&path, opts, &out) else {
                 failed += 1;
                 continue;
             };

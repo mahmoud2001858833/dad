@@ -1,0 +1,14 @@
+[package]
+name = "dad_bytecode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_span.workspace = true
+dad_ast.workspace = true
+num-integer.workspace = true

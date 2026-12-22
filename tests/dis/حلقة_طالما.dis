@@ -1,0 +1,28 @@
+== حلقة_طالما ==  معاملات 0، خانات 0، مكدس 2
+   1 | متغير س = ٠
+       0  LOAD_CONST           0 (٠)
+       3  STORE_GLOBAL         0 (س)
+   2 | طالما صح
+       6  LOAD_TRUE
+       7  JUMP_IF_FALSE        41 (إلى 51)
+   3 | س += ١
+      10  LOAD_GLOBAL          0 (س)
+      13  LOAD_CONST           1 (١)
+      16  ADD_IN_PLACE         3 (إلى 22)
+      19  STORE_GLOBAL         0 (س)
+   4 | إذا س == ٣
+      22  LOAD_GLOBAL          0 (س)
+      25  LOAD_CONST           2 (٣)
+      28  EQ
+      29  JUMP_IF_FALSE        3 (إلى 35)
+      32  JUMP                 13 (إلى 48)
+   7 | إذا س > ٥
+      35  LOAD_GLOBAL          0 (س)
+      38  LOAD_CONST           3 (٥)
+      41  GT
+      42  JUMP_IF_FALSE        3 (إلى 48)
+      45  JUMP                 3 (إلى 51)
+   2 | طالما صح
+      48  LOOP                 45 (إلى 6)
+      51  CLEAR_LOCALS         0
+      54  RETURN_NULL
