@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.100"
@@ -14,7 +14,14 @@ dad_diagnostics = { path = "crates/dad_diagnostics" }
 dad_lexer = { path = "crates/dad_lexer" }
 dad_ast = { path = "crates/dad_ast" }
 dad_parser = { path = "crates/dad_parser" }
+dad_resolver = { path = "crates/dad_resolver" }
 dad_interp = { path = "crates/dad_interp" }
+dad_loader = { path = "crates/dad_loader" }
+dad_fmt = { path = "crates/dad_fmt" }
+dad_lint = { path = "crates/dad_lint" }
+ctrlc = "3"
+rustyline = { version = "17", features = ["derive"] }
+indexmap = "2"
 clap = { version = "4", features = ["derive", "env"] }
 num-bigint = "0.4"
 num-integer = "0.1"

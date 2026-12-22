@@ -10,7 +10,7 @@ use proptest::prelude::*;
 fn parse_src(src: &str) -> (Program, Vec<Diagnostic>, Interner) {
     let mut names = Interner::new();
     let (tokens, mut diags) = tokenize(src, FileId(0), &mut names);
-    let (program, more) = parse(tokens, src);
+    let (program, more) = parse(tokens, src, &mut names);
     diags.extend(more);
     (program, diags, names)
 }
@@ -137,8 +137,10 @@ fn whole_syntax_is_accepted() {
     ارفع خطأ("أ")
 التقط خطأ_قيمة باسم خ
     اطبع(خ)
-التقط
+التقط خطأ
     ارفع
+التقط (خطأ_نوع، خطأ_قيمة)
+    ارفع خطأ("ب") بسبب خ
 أخيراً
     أكد س == ١، "رسالة"
 انتهى
@@ -200,7 +202,10 @@ fn each_error_with_its_place() {
         ("دالة ف(أ، أ)\nانتهى", (214, 1, 11)),
         ("دالة ف(أ = ١، ب)\nانتهى", (214, 1, 15)),
         ("ف(أ = ١، ٢)", (214, 1, 10)),
-        ("أ، ب = ١، ٢", (215, 1, 2)),
+        ("ارفع", (220, 1, 1)),
+        ("صنف أ\nدالة ف(س)\nانتهى\nانتهى", (221, 2, 6)),
+        ("حاول\nالتقط\nانتهى", (223, 2, 1)),
+        ("من أ استورد *", (224, 1, 13)),
         ("\"أ {}\"", (216, 1, 4)),
         ("متغير س", (217, 1, 7)),
         ("حاول\nانتهى", (218, 1, 1)),
@@ -239,7 +244,7 @@ fn missing_comma_across_lines_is_one_error() {
 #[test]
 fn lexical_errors_do_not_cascade() {
     assert_eq!(
-        errors("متغير س = ٣ × ٤\nمتغير ص = @\nاطبع(\"أ)\nس = ١\n"),
+        errors("متغير س = ٣ × ٤\nمتغير ص = $\nاطبع(\"أ)\nس = ١\n"),
         [(101, 1, 13), (101, 2, 11), (102, 3, 6)]
     );
 }
@@ -297,6 +302,12 @@ fn applying_the_missing_end_fix_solves_it() {
 
 #[test]
 fn deep_nesting_is_an_error_not_a_crash() {
+    // البرنامج الحقيقي يعمل في خيط مكدسه مئات الميغابايت، وخيط الاختبار الافتراضي ٢ فقط.
+    let worker = std::thread::Builder::new().stack_size(16 << 20);
+    worker.spawn(deep_nesting).unwrap().join().unwrap();
+}
+
+fn deep_nesting() {
     let deep = |n: usize| format!("س = {}١{}", "(".repeat(n), ")".repeat(n));
     assert_eq!(errors(&deep(200)), []);
     let e = errors(&deep(1000));
@@ -434,7 +445,7 @@ proptest! {
         let mut toks: Vec<Token> =
             kinds.into_iter().map(|(kind, line_start)| Token { kind, span, line_start }).collect();
         toks.push(Token { kind: TokenKind::Eof, span, line_start: false });
-        parse(toks, "");
+        parse(toks, "", &mut Interner::new());
     }
 
     /// برنامج ناجح لا يحتوي أي عقدة خطأ.

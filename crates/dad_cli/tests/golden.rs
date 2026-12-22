@@ -4,6 +4,10 @@
 //! - tests/parser   `dad ast`     والناتج في .ast
 //! - tests/run      `dad run`     والناتج في .out، والإدخال اختيارياً في .in
 //! - tests/errors   `dad run`     ورسالة الخطأ في .err (ومعها .simple و.json إن وُجدا)
+//! - tests/{functions,data,exceptions,classes}  مجلدا run وerrors لكل موضوع
+//! - tests/lint     `dad lint`    والنصائح في .lint
+//! - tests/fmt      `dad fmt`     والشكل القياسي في .منسق
+//! - tests/modules  مشاريع من عدة ملفات
 //! - examples       `dad run`     والناتج في tests/examples
 //!
 //! DAD_BLESS=1 يحدّث الملفات المتوقعة. راجع الفرق قبل اعتماده.
@@ -190,16 +194,104 @@ fn examples() {
         &root().join("tests/examples"),
         &mut s,
     );
-    s.done(10);
+    for project in ["درجات", "مكتبة"] {
+        let r = dad(&root().join("examples").join(project), &["رئيسي.dad"], "");
+        let expected = root().join("tests/examples").join(format!("{project}.out"));
+        s.compare(project, &expected, &format!("{}{}", r.out, r.err));
+    }
+    s.done(16);
 }
 
 #[test]
 fn errors() {
-    let (dir, mut s) = (root().join("tests/errors"), Suite::default());
-    let bless_all = |p: &Path| p.exists();
+    let mut s = Suite::default();
+    errors_dir(&root().join("tests/errors"), &mut s);
+    s.done(20);
+}
+
+/// مجلد موضوع واحد: run لما ينجح، وerrors لما يفشل.
+fn topic(name: &str, at_least: usize) {
+    let (dir, mut s) = (root().join("tests").join(name), Suite::default());
+    run_dir(&dir.join("run"), &dir.join("run"), &mut s);
+    errors_dir(&dir.join("errors"), &mut s);
+    s.done(at_least);
+}
+
+#[test]
+fn functions() {
+    topic("functions", 50);
+}
+
+#[test]
+fn data() {
+    topic("data", 60);
+}
+
+#[test]
+fn exceptions() {
+    topic("exceptions", 40);
+}
+
+#[test]
+fn classes() {
+    topic("classes", 50);
+}
+
+/// كل مجلد مشروع من عدة ملفات يبدأ من رئيسي.dad، والناتج والأخطاء معاً في «متوقع.out».
+#[test]
+fn modules() {
+    let (dir, mut s) = (root().join("tests/modules"), Suite::default());
+    let only = std::env::var("DAD_TEST").unwrap_or_default();
+    let mut all: Vec<_> = std::fs::read_dir(&dir)
+        .expect("مجلد الاختبارات غير موجود")
+        .map(|e| e.expect("تعذرت قراءة المجلد").path())
+        .filter(|p| p.join("رئيسي.dad").exists() && file_name(p).contains(&only))
+        .collect();
+    all.sort();
+    for project in all {
+        let r = dad(&project, &["run", "رئيسي.dad", "أ", "٢"], "");
+        let mut shown = format!("{}--- الرسائل ---\n{}", r.out, r.err);
+        if cfg!(windows) {
+            shown = shown.replace('\\', "/"); // المسارات هناك بشرطة أخرى
+        }
+        s.compare(&file_name(&project), &project.join("متوقع.out"), &shown);
+    }
+    s.done(30);
+}
+
+#[test]
+fn lint() {
+    let (dir, mut s) = (root().join("tests/lint"), Suite::default());
     for (name, path) in programs(&dir) {
+        let args = ["lint", "--error-format", "simple", &file_name(&path)];
+        let r = dad(&dir, &args, "");
+        let shown = format!("{}{}", r.err, r.out);
+        s.compare(&name, &path.with_extension("lint"), &shown);
+    }
+    s.done(3);
+}
+
+/// `.dad` مكتوب بأي شكل، و`.منسق` شكله القياسي. وتنسيق المنسّق لا يغيّره.
+#[test]
+fn fmt() {
+    let (dir, mut s) = (root().join("tests/fmt"), Suite::default());
+    for (name, path) in programs(&dir) {
+        let src = std::fs::read_to_string(&path).expect("ملف اختبار");
+        let once = dad(&dir, &["fmt", "-c", &src], "");
+        s.compare(&name, &path.with_extension("منسق"), &once.out);
+        let twice = dad(&dir, &["fmt", "-c", &once.out], "");
+        if once.out != twice.out {
+            s.fail(&name, &diff(&once.out, &twice.out));
+        }
+    }
+    s.done(1);
+}
+
+fn errors_dir(dir: &Path, s: &mut Suite) {
+    let bless_all = |p: &Path| p.exists();
+    for (name, path) in programs(dir) {
         let file = file_name(&path);
-        let r = dad(&dir, &["run", &file], "");
+        let r = dad(dir, &["run", &file], "");
         if r.ok {
             s.count += 1;
             s.fail(&name, "  كان يجب أن يفشل، لكنه نجح");
@@ -214,7 +306,7 @@ fn errors() {
         for format in ["simple", "json"] {
             let expected = path.with_extension(format);
             if bless_all(&expected) {
-                let r = dad(&dir, &["run", "--error-format", format, &file], "");
+                let r = dad(dir, &["run", "--error-format", format, &file], "");
                 if format == "json" {
                     serde_json::from_str::<serde_json::Value>(&r.err).expect("JSON غير صالح");
                 }
@@ -222,7 +314,6 @@ fn errors() {
             }
         }
     }
-    s.done(20);
 }
 
 /// كل كتلة ```dad في الشروح: ما تحت «مثال خاطئ» يعطي الرمز نفسه، وما تحت «مثال صحيح» يعمل.
@@ -262,7 +353,12 @@ fn explanations_are_true() {
                 .take_while(|l| *l != "```")
                 .map(|l| format!("{l}\n"))
                 .collect();
-            let r = dad(&dir, &["run", "-c", &src], "٥\n٥\n٥\n");
+            // رموز المدقق «ق» نصائح يعطيها dad lint، والمثال الصحيح يخلو منها ويعمل.
+            let lint = code.starts_with('ق');
+            let r = match (lint, heading.contains("خاطئ")) {
+                (true, true) => dad(&dir, &["lint", "-c", &src], ""),
+                _ => dad(&dir, &["run", "-c", &src], "٥\n٥\n٥\n"),
+            };
             s.count += 1;
             if heading.contains("خاطئ") {
                 wrong += 1;
@@ -274,14 +370,21 @@ fn explanations_are_true() {
                 }
             } else {
                 right += 1;
-                if !r.ok || !r.err.is_empty() {
+                let advice = if lint {
+                    dad(&dir, &["lint", "-c", &src], "").err
+                } else {
+                    String::new()
+                };
+                if !r.ok || !r.err.is_empty() || !advice.is_empty() {
                     s.fail(&name, &format!("  المثال الصحيح لم يعمل:\n{src}{}", r.err));
                 }
             }
         }
-        // أخطاء الملفات والإدخال لا تُمثَّل بشيفرة وحدها، وض٠٤١١ له اختبار مستقل لطول مثاله.
-        if !matches!(name.as_str(), "0411.md" | "0412.md" | "0501.md" | "0502.md")
-            && (wrong == 0 || right == 0)
+        // أخطاء الملفات والإدخال و Ctrl+C لا تُمثَّل بشيفرة وحدها، وض٠٤١١ له اختبار مستقل لطول مثاله.
+        if !matches!(
+            &name[..4],
+            "0411" | "0412" | "0421" | "0423" | "0501" | "0502" | "0602" | "0603" | "0606"
+        ) && (wrong == 0 || right == 0)
         {
             s.fail(&name, "  ينقص مثال خاطئ أو مثال صحيح");
         }

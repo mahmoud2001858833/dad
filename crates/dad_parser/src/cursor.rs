@@ -33,6 +33,7 @@ pub(crate) fn only_starts_statement(k: &TokenKind) -> bool {
             | KwMatch
             | KwCase
             | KwAsync
+            | At
     )
 }
 

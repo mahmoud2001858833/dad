@@ -9,6 +9,6 @@ mod number;
 mod token;
 
 pub use lexer::tokenize;
-pub use normalize::normalize_ident;
+pub use normalize::{normalize_ident, strip_diacritics, strip_marks};
 pub use number::{digit_value, DigitSystem};
 pub use token::{keyword, keyword_text, IntLit, Token, TokenKind, KEYWORDS};

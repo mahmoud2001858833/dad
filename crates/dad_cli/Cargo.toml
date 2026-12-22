@@ -15,6 +15,11 @@ dad_lexer.workspace = true
 dad_ast.workspace = true
 dad_parser.workspace = true
 dad_interp.workspace = true
+dad_loader.workspace = true
+dad_fmt.workspace = true
+dad_lint.workspace = true
+rustyline.workspace = true
+ctrlc.workspace = true
 clap.workspace = true
 
 [dev-dependencies]

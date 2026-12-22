@@ -44,6 +44,12 @@ pub struct Diagnostic {
     pub fixes: Vec<Fix>,
     /// خطأ حدث أثناء التشغيل، فيُعنوَن «خطأ تشغيل».
     pub runtime: bool,
+    /// نوع الخطأ مثل «خطأ_قيمة»، يظهر مكان الرمز في الأخطاء التي يرفعها البرنامج نفسه.
+    pub kind: Option<String>,
+    /// سلسلة الاستدعاء، الأحدث أولاً: اسم الدالة، والسطر الذي كانت تنفذه.
+    pub trace: Vec<(String, Span)>,
+    /// الأخطاء التي أدت إلى هذا الخطأ: عنوان العلاقة، والخطأ السابق.
+    pub causes: Vec<(String, Diagnostic)>,
 }
 
 impl Diagnostic {
@@ -57,6 +63,9 @@ impl Diagnostic {
             notes: vec![],
             fixes: vec![],
             runtime: false,
+            kind: None,
+            trace: vec![],
+            causes: vec![],
         }
     }
 

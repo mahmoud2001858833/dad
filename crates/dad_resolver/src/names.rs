@@ -1,0 +1,100 @@
+//! رسالة «الاسم غير معرّف»، مع أقرب ما قد يقصده المستخدم.
+
+use crate::{Found, Resolver};
+use dad_ast::Ident;
+use dad_diagnostics::{closest, foreign_word, Diagnostic, ErrorCode};
+use dad_lexer::{keyword, keyword_text, KEYWORDS};
+use dad_span::{Span, Symbol};
+
+impl Resolver<'_> {
+    pub(crate) fn undefined(&self, name: Ident, called: bool) -> Diagnostic {
+        let shown = self.cx.sm.text(name.span);
+        let normalized = self.cx.names.resolve(name.sym);
+        let (kind, verb) = if called {
+            ("الدالة", "معرّفة")
+        } else {
+            ("المتغير", "معرّف")
+        };
+        let d = Diagnostic::error(ErrorCode::UNDEFINED, format!("{kind} «{shown}» غير {verb}"))
+            .label(name.span, "هذا الاسم غير معروف");
+
+        if let Some(arabic) = foreign_word(shown) {
+            return d
+                .help(format!(
+                    "لعلك تقصد «{arabic}»؟ في ضاد نستخدم الكلمات العربية"
+                ))
+                .fix(format!("استبدل بـ «{arabic}»"), name.span, arabic);
+        }
+        // «ولديه» بدل «و لديه»: الواو التصقت بالاسم.
+        if let Some(rest) = normalized.strip_prefix('و') {
+            let known = self
+                .cx
+                .names
+                .find(rest)
+                .is_some_and(|s| self.find(s).is_some());
+            if known || keyword(rest).is_some() {
+                let tail: String = shown.chars().skip(1).collect();
+                return d
+                    .help(format!(
+                        "إن كنت تقصد الربط، فاترك مسافة بعد الواو: و {tail}"
+                    ))
+                    .fix("افصل الواو", name.span, format!("و {tail}"));
+            }
+        }
+        let visible = self.visible();
+        let candidates = visible
+            .iter()
+            .map(|(s, _)| self.cx.names.resolve(*s))
+            .chain(KEYWORDS.iter().map(|(n, _)| *n));
+        let Some(best) = closest(normalized, candidates) else {
+            // معرّف في كتلة أو دالة أخرى؟ عندها المشكلة في المكان لا في الاسم.
+            return if called {
+                d.help("تأكد من كتابة اسم الدالة")
+            } else {
+                d.help(
+                    "تأكد من كتابة الاسم، وأنه معرّف قبل هذا السطر وفي هذه الكتلة أو كتلة تحيط بها",
+                )
+            };
+        };
+        let found = visible
+            .iter()
+            .find(|(s, _)| self.cx.names.resolve(*s) == best);
+        let written = match found {
+            Some((_, Some(at))) => self.cx.sm.text(*at).to_owned(),
+            Some((s, None)) => self.cx.names.shown(*s).to_owned(),
+            None => keyword(best)
+                .as_ref()
+                .and_then(keyword_text)
+                .unwrap_or(best)
+                .to_owned(),
+        };
+        let mut d = d;
+        if let Some((_, Some(at))) = found {
+            d = d.secondary(*at, format!("عُرّف «{written}» هنا"));
+        }
+        d.help(format!("هل تقصد «{written}»؟")).fix(
+            format!("استبدل بـ «{written}»"),
+            name.span,
+            written.clone(),
+        )
+    }
+
+    /// كل الأسماء المرئية من هنا، الأقرب أولاً، بترتيب ثابت. ومعها مكان التعريف.
+    fn visible(&self) -> Vec<(Symbol, Option<Span>)> {
+        let mut all: Vec<(Symbol, Option<Span>)> = vec![];
+        for s in self.scopes.iter().rev() {
+            all.extend(s.locals.iter().map(|l| (l.sym, Some(l.name.span))));
+        }
+        let mut globals: Vec<_> = self.module.names.iter().collect();
+        globals.sort_by_key(|(_, g)| g.slot);
+        all.extend(globals.iter().map(|(s, g)| (**s, Some(g.span))));
+        let mut builtins: Vec<_> = self.cx.builtins.iter().collect();
+        builtins.sort_by_key(|(_, i)| **i);
+        all.extend(builtins.iter().map(|(s, _)| (**s, None)));
+        all.retain(|(s, _)| {
+            self.cx.names.resolve(*s) != "__رئيسي__"
+                && !matches!(self.find(*s), None | Some(Found::IsMain))
+        });
+        all
+    }
+}

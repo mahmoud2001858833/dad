@@ -1,87 +1,252 @@
-//! تنفيذ الجمل وتقييم التعابير.
+//! تنفيذ الجمل.
 
-use crate::builtins::Args;
-use crate::env::Binding;
-use crate::ops::{error, from_big};
-use crate::{Eval, Interp, RuntimeError, Value, MAX_DEPTH};
+use crate::ops::error;
+use crate::raise::{Raise, What};
+use crate::value::{Args, Class, FuncKind, Function, Instance, Scope, Value};
+use crate::{Eval, Interp, State};
 use dad_ast::*;
-use dad_diagnostics::{closest, foreign_word, ErrorCode};
-use dad_lexer::{keyword, keyword_text, KEYWORDS};
-use dad_span::Span;
-use num_bigint::BigInt;
+use dad_diagnostics::ErrorCode;
+use dad_span::{eastern, Span};
+use std::rc::Rc;
 
-/// كيف انتهت الجملة. `Return` ستضاف مع الدوال في المرحلة ٥.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ControlFlow {
+/// كيف انتهت الجملة.
+pub enum ControlFlow {
     Normal,
     Break,
     Continue,
+    Return(Value),
 }
 
-impl Interp<'_> {
-    pub(crate) fn exec_all(&mut self, stmts: &[Stmt]) -> Eval<ControlFlow> {
+impl Interp {
+    pub fn exec_all(&mut self, stmts: &[Stmt]) -> Eval<ControlFlow> {
         for s in stmts {
-            let flow = self.exec(s)?;
-            if flow != ControlFlow::Normal {
-                return Ok(flow);
+            match self.exec(s)? {
+                ControlFlow::Normal => {}
+                flow => return Ok(flow),
             }
         }
         Ok(ControlFlow::Normal)
     }
 
-    /// الكتلة تنشئ نطاقاً: ما يُعرَّف داخلها لا يُرى بعدها.
-    fn block(&mut self, b: &Block) -> Eval<ControlFlow> {
-        self.env.push();
-        let r = self.exec_all(&b.stmts);
-        self.env.pop();
-        r
-    }
-
-    fn deeper<T>(&mut self, span: Span, f: impl FnOnce(&mut Self) -> Eval<T>) -> Eval<T> {
-        if self.depth >= MAX_DEPTH {
-            return Err(Box::new(
-                error(ErrorCode::TOO_DEEP, "العملية أطول من أن تُحسب مرة واحدة")
-                    .label(span, "تداخل عميق جداً")
-                    .help("قسّمها إلى أجزاء، واحفظ كل جزء في متغير"),
-            ));
+    /// الكتلة تنشئ نطاقاً إن عرّفت أسماء. `fill` يضع القيم الجاهزة مثل متغير الحلقة.
+    fn block_with(
+        &mut self,
+        b: &Block,
+        fill: impl FnOnce(&mut Self) -> Eval<()>,
+    ) -> Eval<ControlFlow> {
+        if b.slots == 0 {
+            fill(self)?;
+            return self.exec_all(&b.stmts);
         }
-        self.depth += 1;
-        let r = f(self);
-        self.depth -= 1;
+        let outer = self.frame.scope.clone();
+        self.frame.scope = Some(Scope::new(b.slots as usize, outer.clone()));
+        let r = fill(self).and_then(|()| self.exec_all(&b.stmts));
+        self.frame.scope = outer;
         r
     }
 
-    fn exec(&mut self, s: &Stmt) -> Eval<ControlFlow> {
-        match &s.kind {
-            StmtKind::VarDecl {
-                name,
-                value,
-                is_const,
-                ..
-            } => {
-                let value = self.eval(value)?;
-                if let Some(old) = self.env.in_current(name.sym) {
-                    let shown = self.sm.text(name.span);
-                    let mut d = error(ErrorCode::REDEFINED, format!("«{shown}» معرّف مسبقاً"))
-                        .label(name.span, "تعريف ثانٍ للاسم نفسه");
-                    if let Some(first) = old.defined {
-                        d = d.secondary(first, "عُرّف أول مرة هنا");
-                    }
-                    if !old.is_const {
-                        d = d.help(format!("لتغيير قيمته احذف الكلمة الأولى: {shown} = ..."));
-                    }
-                    return Err(Box::new(d.help("أو اختر اسماً مختلفاً")));
+    fn block(&mut self, b: &Block) -> Eval<ControlFlow> {
+        self.block_with(b, |_| Ok(()))
+    }
+
+    // ───── الأسماء ─────
+
+    pub fn load(&self, name: &Ident) -> Value {
+        match name.res {
+            Res::Local { depth, slot } => {
+                let mut scope = self.frame.scope.as_ref();
+                for _ in 0..depth {
+                    scope = scope.and_then(|s| s.parent.as_ref());
                 }
-                self.env.define(
-                    name.sym,
-                    Binding {
-                        value,
-                        is_const: *is_const,
-                        defined: Some(name.span),
-                    },
-                );
+                scope
+                    .and_then(|s| s.slots.borrow().get(slot as usize).cloned())
+                    .unwrap_or(Value::Unset)
+            }
+            Res::Global(slot) => self.modules[self.frame.module.0 as usize]
+                .globals
+                .get(slot as usize)
+                .cloned()
+                .unwrap_or(Value::Unset),
+            Res::Builtin(i) => self
+                .builtins
+                .get(i as usize)
+                .cloned()
+                .unwrap_or(Value::Unset),
+            Res::IsMain => Value::Bool(self.frame.module == self.main),
+            Res::Unresolved => Value::Unset,
+        }
+    }
+
+    pub fn store(&mut self, name: &Ident, value: Value) {
+        match name.res {
+            Res::Local { depth, slot } => {
+                let mut scope = self.frame.scope.as_ref();
+                for _ in 0..depth {
+                    scope = scope.and_then(|s| s.parent.as_ref());
+                }
+                // القيمة القديمة تُحذف بعد تحرير الاستعارة.
+                let _old = scope.and_then(|s| {
+                    let mut slots = s.slots.borrow_mut();
+                    slots
+                        .get_mut(slot as usize)
+                        .map(|v| std::mem::replace(v, value))
+                });
+            }
+            Res::Global(slot) => {
+                let globals = &mut self.modules[self.frame.module.0 as usize].globals;
+                if let Some(v) = globals.get_mut(slot as usize) {
+                    *v = value;
+                }
+            }
+            Res::Builtin(_) | Res::IsMain | Res::Unresolved => {}
+        }
+    }
+
+    pub fn read(&self, name: &Ident) -> Eval<Value> {
+        match self.load(name) {
+            Value::Unset => {
+                let shown = self.sm.text(name.span);
+                Err(
+                    error(ErrorCode::UNDEFINED, format!("«{shown}» ليست له قيمة بعد"))
+                        .label(name.span, "السطر الذي يعرّفه لم يُنفَّذ، أو حُذف الاسم")
+                        .help("انقل التعريف إلى ما قبل هذا الاستعمال")
+                        .into(),
+                )
+            }
+            v => Ok(v),
+        }
+    }
+
+    // ───── الوحدات ─────
+
+    /// دوال المستوى الأعلى تُعرَّف أولاً، فيجوز استدعاؤها قبل مكان كتابتها.
+    pub fn hoist(&mut self, program: &Program) -> Eval<()> {
+        for s in &program.stmts {
+            if let StmtKind::FuncDecl(_) = &s.kind {
+                self.exec(s)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn run_module(&mut self, id: ModuleId) -> Eval<()> {
+        let i = id.0 as usize;
+        if self.modules[i].state != State::Waiting {
+            return Ok(());
+        }
+        self.modules[i].state = State::Running;
+        let program = self.modules[i].program.clone();
+        let frame = crate::Frame {
+            scope: None,
+            module: id,
+            this: None,
+        };
+        let outer = std::mem::replace(&mut self.frame, frame);
+        let depth = std::mem::take(&mut self.depth);
+        let result = self
+            .hoist(&program)
+            .and_then(|()| self.exec_all(&program.stmts));
+        self.frame = outer;
+        self.depth = depth;
+        self.modules[i].state = match &result {
+            Ok(_) => State::Done,
+            Err(_) => State::Waiting,
+        };
+        result.map(|_| ())
+    }
+
+    /// ينفذ وحدة مستوردة مرة واحدة، مهما تكرر استيرادها.
+    fn import_module(&mut self, id: ModuleId, span: Span) -> Eval<()> {
+        self.run_module(id).map_err(|mut r| {
+            let name = &self.modules[id.0 as usize].name;
+            r.leave(format!("الوحدة «{name}»"), span);
+            r
+        })
+    }
+
+    fn import(&mut self, i: &ImportStmt, span: Span) -> Eval<()> {
+        let targets = match i {
+            ImportStmt::Module { targets, .. } | ImportStmt::Names { targets, .. } => targets,
+        };
+        let path = match i {
+            ImportStmt::Module { path, .. } | ImportStmt::Names { path, .. } => path,
+        };
+        for (n, id) in targets.iter().enumerate() {
+            self.import_module(*id, span)?;
+            if n > 0 {
+                let parent = targets[n - 1].0 as usize;
+                self.modules[parent].children.insert(path[n].sym, *id);
+            }
+        }
+        match i {
+            ImportStmt::Module { path, alias, .. } => {
+                let bound = match alias {
+                    Some(a) => Some((a, targets.last())),
+                    None => path.first().map(|p| (p, targets.first())),
+                };
+                if let Some((name, Some(id))) = bound {
+                    self.store(name, Value::Module(*id));
+                }
+            }
+            ImportStmt::Names { names, .. } => {
+                for n in names {
+                    let value = match (n.module, targets.last()) {
+                        (Some(id), _) => {
+                            self.import_module(id, span)?;
+                            Value::Module(id)
+                        }
+                        (None, Some(id)) => self.exported(*id, n.name.sym),
+                        (None, None) => Value::Unset,
+                    };
+                    if matches!(value, Value::Unset) {
+                        let shown = self.sm.text(n.name.span);
+                        return Err(error(
+                            ErrorCode::UNDEFINED,
+                            format!("«{shown}» ليست له قيمة بعد في الوحدة التي نستورد منها"),
+                        )
+                        .label(n.name.span, "لم تكتمل الوحدة بعد")
+                        .help("انقل سطر الاستيراد إلى داخل الدالة التي تحتاجه")
+                        .into());
+                    }
+                    self.store(n.alias.as_ref().unwrap_or(&n.name), value);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn exported(&self, id: ModuleId, name: dad_span::Symbol) -> Value {
+        let m = &self.modules[id.0 as usize];
+        if !m.exports.contains(&name) {
+            return Value::Unset;
+        }
+        m.slots
+            .get(&name)
+            .and_then(|s| m.globals.get(*s as usize).cloned())
+            .unwrap_or(Value::Unset)
+    }
+
+    // ───── الجمل ─────
+
+    pub fn exec(&mut self, s: &Stmt) -> Eval<ControlFlow> {
+        match &s.kind {
+            StmtKind::VarDecl { name, value, .. } => {
+                let v = self.eval(value)?;
+                self.store(name, v);
+            }
+            StmtKind::VarUnpack { pattern, value, .. } => {
+                let v = self.eval(value)?;
+                self.unpack(pattern, v, value.span)?;
             }
             StmtKind::Assign { target, op, value } => self.assign(target, *op, value)?,
+            StmtKind::AssignMany { targets, value } => {
+                let v = self.eval(value)?;
+                let spread = targets[0].span.to(targets[targets.len() - 1].span);
+                let items = self.spread(&v, targets.len(), spread, value.span)?;
+                for (t, v) in targets.iter().zip(items) {
+                    self.assign_value(t, v)?;
+                }
+            }
             StmtKind::Expr(e) => {
                 self.eval(e)?;
             }
@@ -100,8 +265,11 @@ impl Interp<'_> {
             }
             StmtKind::While { cond, body } => {
                 while self.condition(cond)? {
-                    if self.block(body)? == ControlFlow::Break {
-                        break;
+                    self.tick(cond.span)?;
+                    match self.block(body)? {
+                        ControlFlow::Break => break,
+                        flow @ ControlFlow::Return(_) => return Ok(flow),
+                        _ => {}
                     }
                 }
             }
@@ -111,314 +279,393 @@ impl Interp<'_> {
                 body,
             } => {
                 let over = self.eval(iter)?;
-                let items = self.make_iterator(over, iter)?;
-                for value in items {
-                    // نطاق جديد لكل دورة، فمتغير الحلقة لا يبقى بعدها.
-                    self.env.push();
-                    if let Some(name) = pattern.names.first() {
-                        self.env.define(
-                            name.sym,
-                            Binding {
-                                value,
-                                is_const: false,
-                                defined: Some(name.span),
-                            },
-                        );
-                    }
-                    let flow = self.block(body);
-                    self.env.pop();
-                    if flow? == ControlFlow::Break {
-                        break;
+                let mut it = self.iterate(&over, iter.span, true)?;
+                while let Some(v) = self.advance(&mut it, iter.span)? {
+                    self.tick(iter.span)?;
+                    // نطاق جديد لكل دورة، فتحفظ كل دالة تُنشأ هنا قيمتها.
+                    match self.block_with(body, |i| i.unpack(pattern, v, iter.span))? {
+                        ControlFlow::Break => break,
+                        flow @ ControlFlow::Return(_) => return Ok(flow),
+                        _ => {}
                     }
                 }
             }
             StmtKind::Break => return Ok(ControlFlow::Break),
             StmtKind::Continue => return Ok(ControlFlow::Continue),
-            StmtKind::Pass => {}
-            _ => return Err(not_yet(s.span)),
+            StmtKind::Pass | StmtKind::Nonlocal(_) | StmtKind::Global(_) | StmtKind::Error => {}
+            StmtKind::Return(e) => {
+                let v = match e {
+                    Some(e) => self.eval(e)?,
+                    None => Value::Null,
+                };
+                return Ok(ControlFlow::Return(v));
+            }
+            StmtKind::FuncDecl(f) => {
+                let made = self.function(f, None);
+                if let Some(name) = &f.name {
+                    self.store(name, made);
+                }
+            }
+            StmtKind::ClassDecl(c) => {
+                let made = self.class_decl(c)?;
+                self.store(&c.name, made);
+            }
+            StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => return self.try_stmt(body, handlers, finally.as_ref()),
+            StmtKind::Raise { value, cause } => {
+                return Err(self.raise(value.as_ref(), cause.as_ref(), s.span)?)
+            }
+            StmtKind::Import(i) => self.import(i, s.span)?,
+            StmtKind::Assert { cond, message } => {
+                if !self.condition(cond)? {
+                    let text = match message {
+                        Some(m) => {
+                            let v = self.eval(m)?;
+                            self.show(&v, m.span)?
+                        }
+                        None => format!("لم يتحقق الشرط: {}", self.sm.text(cond.span)),
+                    };
+                    return Err(error(ErrorCode::ASSERT_FAILED, text)
+                        .label(cond.span, "هذا الشرط ليس صحيحاً هنا")
+                        .into());
+                }
+            }
+            StmtKind::Del(list) => {
+                for e in list {
+                    self.delete(e)?;
+                }
+            }
         }
         Ok(ControlFlow::Normal)
     }
 
-    fn condition(&mut self, e: &Expr) -> Eval<bool> {
+    pub fn condition(&mut self, e: &Expr) -> Eval<bool> {
         let v = self.eval(e)?;
-        self.boolean(&v, e)
+        self.boolean(&v, e.span)
     }
 
-    /// مكان واحد لكل ما يمكن المرور عليه. القوائم وغيرها تُضاف هنا.
-    fn make_iterator(&self, over: Value, e: &Expr) -> Eval<Box<dyn Iterator<Item = Value>>> {
-        match over {
-            Value::Range(r) => Ok(Box::new(r.iter().map(Value::Int))),
-            Value::Str(s) => {
-                let mut at = 0;
-                Ok(Box::new(std::iter::from_fn(move || {
-                    let c = s[at..].chars().next()?;
-                    at += c.len_utf8();
-                    Some(Value::text(c.to_string()))
-                })))
-            }
-            v => {
-                let mut d = error(
-                    ErrorCode::NOT_ITERABLE,
-                    format!("لا يمكن المرور على {}", v.described()),
-                )
-                .label(e.span, "حلقة «لكل» تحتاج شيئاً فيه عناصر");
-                if v.is_number() {
-                    d = d.help(format!(
-                        "لتكرار الحلقة عدداً من المرات: في مدى({})",
-                        self.sm.text(e.span)
-                    ));
-                }
-                Err(Box::new(
-                    d.help("يمكن المرور على مدى(...) أو على نص حرفاً حرفاً"),
-                ))
-            }
+    pub fn function(&mut self, f: &Rc<FuncDecl>, owner: Option<Rc<Class>>) -> Value {
+        let name = match (&f.name, &owner) {
+            (Some(n), Some(c)) => format!("{}.{}", c.name, self.names.shown(n.sym)),
+            (Some(n), None) => self.names.shown(n.sym).to_owned(),
+            (None, _) => "مجهولة".to_owned(),
+        };
+        let kind =
+            f.decorators
+                .first()
+                .map_or(FuncKind::Normal, |d| match self.names.resolve(d.sym) {
+                    "ثابته" | "ثابتة" => FuncKind::Static,
+                    "صنفيه" | "صنفية" => FuncKind::ClassMethod,
+                    _ => FuncKind::Property,
+                });
+        Value::Function(Rc::new(Function {
+            name,
+            decl: f.clone(),
+            scope: self.frame.scope.clone(),
+            module: self.frame.module,
+            owner,
+            kind,
+        }))
+    }
+
+    // ───── الإسناد ─────
+
+    /// يوزع عناصر القيمة على أسماء، واحداً لواحد.
+    pub fn unpack(&mut self, p: &Pattern, v: Value, from: Span) -> Eval<()> {
+        if let [name] = &p.names[..] {
+            self.store(name, v);
+            return Ok(());
         }
+        let items = self.spread(&v, p.names.len(), p.span, from)?;
+        for (n, v) in p.names.iter().zip(items) {
+            self.store(n, v);
+        }
+        Ok(())
     }
 
-    // ───── الأسماء ─────
+    fn spread(&mut self, v: &Value, wants: usize, names: Span, from: Span) -> Eval<Vec<Value>> {
+        let base = v.base();
+        if v.is_number() || matches!(base, Value::Null | Value::Bool(_)) {
+            return Err(error(
+                ErrorCode::UNPACK_COUNT,
+                format!(
+                    "لا يمكن توزيع {} على {} أسماء",
+                    v.described(),
+                    eastern(wants)
+                ),
+            )
+            .label(from, "قيمة واحدة، لا عناصر فيها")
+            .secondary(names, format!("هنا {} أسماء", eastern(wants)))
+            .help("التوزيع يحتاج صفاً أو قائمة، مثل: أ، ب = ١، ٢")
+            .into());
+        }
+        let items = self.collect(v, from)?;
+        if items.len() == wants {
+            return Ok(items);
+        }
+        let (more, fix) = if items.len() > wants {
+            ("أكثر من", "أضف أسماء للعناصر الباقية، أو خذ جزءاً منها")
+        } else {
+            ("أقل من", "احذف الأسماء الزائدة، أو أضف القيم الناقصة")
+        };
+        Err(error(
+            ErrorCode::UNPACK_COUNT,
+            format!(
+                "عدد العناصر {more} عدد الأسماء: {} مقابل {}",
+                eastern(items.len()),
+                eastern(wants)
+            ),
+        )
+        .label(from, format!("عدد العناصر هنا {}", eastern(items.len())))
+        .secondary(names, format!("عدد الأسماء هنا {}", eastern(wants)))
+        .help(fix)
+        .into())
+    }
 
     fn assign(&mut self, target: &Expr, op: Option<BinOp>, value: &Expr) -> Eval<()> {
-        let ExprKind::Name(name) = target.kind else {
-            return Err(not_yet(target.span));
+        let Some(op) = op else {
+            let v = self.eval(value)?;
+            return self.assign_value(target, v);
         };
-        let new = match op {
-            None => self.eval(value)?,
-            Some(op) => {
+        let span = target.span.to(value.span);
+        // الكائن والفهرس يُحسبان مرة واحدة: ق[ف()] += ١ تستدعي ف مرة.
+        match &target.kind {
+            ExprKind::Name(n) => {
+                let old = self.read(n)?;
+                let add = self.eval(value)?;
+                // القائمة تُمدد في مكانها، كما تفعل مدّ.
+                if let (BinOp::Add, Value::List(l), Value::List(more)) = (op, &old, &add) {
+                    let more = more.data.borrow().clone();
+                    self.unlocked(&l.locks, "القائمة", span)?;
+                    l.data.borrow_mut().extend(more);
+                    return Ok(());
+                }
+                let new = self.binary(op, &old, &add, target.span, value.span)?;
+                self.store(n, new);
+            }
+            ExprKind::Attr { obj, name } => {
+                let obj_v = self.eval(obj)?;
+                let old = self.get_attr(&obj_v, name, obj.span)?;
+                let add = self.eval(value)?;
+                let new = self.binary(op, &old, &add, target.span, value.span)?;
+                self.set_attr(&obj_v, name, new, target.span)?;
+            }
+            ExprKind::Index { obj, index } => {
+                let obj_v = self.eval(obj)?;
+                let index_v = self.eval(index)?;
+                let old = self.index(&obj_v, &index_v, obj.span, index.span)?;
+                let add = self.eval(value)?;
+                let new = self.binary(op, &old, &add, target.span, value.span)?;
+                self.set_index(&obj_v, index_v, new, obj.span, index.span)?;
+            }
+            _ => {
                 let old = self.eval(target)?;
                 let add = self.eval(value)?;
-                self.binary(op, &old, &add, target, value)?
+                let new = self.binary(op, &old, &add, target.span, value.span)?;
+                self.assign_value(target, new)?;
             }
-        };
-        let shown = self.sm.text(name.span);
-        match self.env.get_mut(name.sym) {
-            Some(b) if !b.is_const => {
-                b.value = new;
+        }
+        Ok(())
+    }
+
+    fn assign_value(&mut self, target: &Expr, v: Value) -> Eval<()> {
+        match &target.kind {
+            ExprKind::Name(n) => {
+                self.store(n, v);
                 Ok(())
             }
-            Some(b) => {
-                let defined = b.defined;
-                let mut d = error(
-                    ErrorCode::CONST_ASSIGN,
-                    format!("«{shown}» ثابت، فلا تتغير قيمته"),
-                )
-                .label(name.span, "محاولة تغيير قيمة ثابت");
-                d = match defined {
-                    Some(at) => d
-                        .secondary(at, "عُرّف ثابتاً هنا")
-                        .help("إن كانت قيمته ستتغير، فعرّفه بكلمة «متغير» بدل «ثابت»"),
-                    None => d.help(format!(
-                        "«{shown}» دالة مدمجة. لاستخدام الاسم لنفسك: متغير {shown} = ..."
-                    )),
-                };
-                Err(Box::new(d))
+            ExprKind::Attr { obj, name } => {
+                let obj = self.eval(obj)?;
+                self.set_attr(&obj, name, v, target.span)
             }
-            None => {
-                let mut d = self.undefined(name, false);
-                d = Box::new(d.note(format!("لتعريف متغير جديد استخدم «متغير {shown} = ...»")));
-                Err(d)
+            ExprKind::Index { obj, index } => {
+                let (o, i) = (self.eval(obj)?, self.eval(index)?);
+                self.set_index(&o, i, v, obj.span, index.span)
             }
+            ExprKind::Slice {
+                obj,
+                start,
+                end,
+                step,
+            } => {
+                let o = self.eval(obj)?;
+                let bounds = self.bounds([start, end, step])?;
+                self.set_slice(&o, bounds, Some(&v), target.span)
+            }
+            _ => Ok(()),
         }
     }
 
-    /// اسم غير معروف، مع أقرب ما قد يقصده المستخدم.
-    fn undefined(&self, name: Ident, called: bool) -> RuntimeError {
-        let shown = self.sm.text(name.span);
-        let normalized = self.names.resolve(name.sym);
-        let kind = if called {
-            "الدالة"
-        } else {
-            "المتغير"
-        };
-        let verb = if called { "معرّفة" } else { "معرّف" };
-        let d = error(ErrorCode::UNDEFINED, format!("{kind} «{shown}» غير {verb}"))
-            .label(name.span, "هذا الاسم غير معروف");
-
-        if let Some(arabic) = foreign_word(shown) {
-            return Box::new(
-                d.help(format!(
-                    "لعلك تقصد «{arabic}»؟ في ضاد نستخدم الكلمات العربية"
-                ))
-                .fix(format!("استبدل بـ «{arabic}»"), name.span, arabic),
-            );
+    fn delete(&mut self, e: &Expr) -> Eval<()> {
+        match &e.kind {
+            ExprKind::Name(n) => {
+                self.read(n)?;
+                self.store(n, Value::Unset);
+                Ok(())
+            }
+            ExprKind::Attr { obj, name } => {
+                let o = self.eval(obj)?;
+                self.del_attr(&o, name, obj.span)
+            }
+            ExprKind::Index { obj, index } => {
+                let (o, i) = (self.eval(obj)?, self.eval(index)?);
+                self.del_index(&o, &i, obj.span, index.span)
+            }
+            ExprKind::Slice {
+                obj,
+                start,
+                end,
+                step,
+            } => {
+                let o = self.eval(obj)?;
+                let bounds = self.bounds([start, end, step])?;
+                self.set_slice(&o, bounds, None, e.span)
+            }
+            _ => Ok(()),
         }
-        // «ولديه» بدل «و لديه»: الواو التصقت بالاسم.
-        if let Some(rest) = normalized.strip_prefix('و') {
-            let known = self.names_visible().iter().any(|(n, _)| *n == rest);
-            if known || keyword(rest).is_some() {
-                let tail: String = shown.chars().skip(1).collect();
-                return Box::new(
-                    d.help(format!(
-                        "إن كنت تقصد الربط، فاترك مسافة بعد الواو: و {tail}"
-                    ))
-                    .fix("افصل الواو", name.span, format!("و {tail}")),
-                );
+    }
+
+    // ───── الاستثناءات ─────
+
+    fn try_stmt(
+        &mut self,
+        body: &Block,
+        handlers: &[CatchClause],
+        finally: Option<&Block>,
+    ) -> Eval<ControlFlow> {
+        let mut result = self.block(body);
+        if let Err(r) = result {
+            result = self.handle(r, handlers);
+        }
+        let Some(f) = finally else { return result };
+        match self.block(f) {
+            Ok(ControlFlow::Normal) => result,
+            // «أرجع» داخل «أخيراً» تحل محل كل ما قبلها.
+            Ok(flow) => Ok(flow),
+            Err(new) => Err(match result {
+                Err(old) => {
+                    let old = self.to_instance(*old);
+                    self.during(*new, &old)
+                }
+                Ok(_) => new,
+            }),
+        }
+    }
+
+    fn handle(&mut self, r: Box<Raise>, handlers: &[CatchClause]) -> Eval<ControlFlow> {
+        let class = self.raised_class(&r);
+        for h in handlers {
+            match self.catches(&h.error, &class) {
+                Ok(false) => continue,
+                Ok(true) => {}
+                Err(new) => {
+                    let old = self.to_instance(*r);
+                    return Err(self.during(*new, &old));
+                }
+            }
+            let caught = self.to_instance(*r);
+            let outer = self.handling.replace(caught.clone());
+            let result = self.block_with(&h.body, |i| {
+                if let Some(n) = &h.name {
+                    i.store(n, Value::Instance(caught.clone()));
+                }
+                Ok(())
+            });
+            self.handling = outer;
+            return result.map_err(|new| self.during(*new, &caught));
+        }
+        Err(r)
+    }
+
+    fn catches(&mut self, e: &Expr, raised: &Rc<Class>) -> Eval<bool> {
+        let wanted = self.eval(e)?;
+        let (all, parts): (Vec<Value>, &[Expr]) = match (&wanted, &e.kind) {
+            (Value::Tuple(t), ExprKind::Tuple(items)) => ((**t).clone(), items),
+            (Value::Tuple(t), _) => ((**t).clone(), &[]),
+            _ => (vec![wanted.clone()], std::slice::from_ref(e)),
+        };
+        let root = self.error_class("استثناء");
+        for (i, v) in all.iter().enumerate() {
+            let v = &self.class_value(v);
+            match v {
+                Value::Class(c) if c.is_a(&root) => {
+                    if raised.is_a(c) {
+                        return Ok(true);
+                    }
+                }
+                _ => {
+                    let at = parts.get(i).map_or(e.span, |e| e.span);
+                    return Err(error(
+                        ErrorCode::BAD_RAISE,
+                        format!("«التقط» تحتاج نوع خطأ، لا {}", v.described()),
+                    )
+                    .label(at, "ليس من أنواع الأخطاء")
+                    .help("مثل: التقط خطأ_قيمة، أو: التقط (خطأ_قيمة، خطأ_نوع)")
+                    .into());
+                }
             }
         }
-        let visible = self.names_visible();
-        let candidates = visible
-            .iter()
-            .map(|(n, _)| *n)
-            .chain(KEYWORDS.iter().map(|(n, _)| *n));
-        let Some(best) = closest(normalized, candidates) else {
-            return Box::new(if called {
-                d.help("تأكد من كتابة اسم الدالة")
-            } else {
-                d.help(
-                    "تأكد من كتابة الاسم، وأنه معرّف قبل هذا السطر وفي هذه الكتلة أو كتلة تحيط بها",
-                )
+        Ok(false)
+    }
+
+    fn raise(
+        &mut self,
+        value: Option<&Expr>,
+        cause: Option<&Expr>,
+        span: Span,
+    ) -> Eval<Box<Raise>> {
+        let Some(value) = value else {
+            return Ok(match self.handling.clone() {
+                Some(i) => self.again(&i),
+                None => error(ErrorCode::RAISE_ALONE, "لا يوجد خطأ نعيد رفعه")
+                    .label(span, "«ارفع» وحدها تعمل داخل «التقط» فقط")
+                    .into(),
             });
         };
-        let found = visible.iter().find(|(n, _)| *n == best).map(|(_, b)| *b);
-        let written = match found {
-            Some(b) => match (b.defined, &b.value) {
-                (Some(at), _) => self.sm.text(at).to_owned(),
-                (None, Value::Native(f)) => f.name.to_owned(),
-                _ => best.to_owned(),
-            },
-            None => keyword(best)
-                .as_ref()
-                .and_then(keyword_text)
-                .unwrap_or(best)
-                .to_owned(),
+        let v = self.eval(value)?;
+        let i = self.as_error(v, value.span)?;
+        if let Some(c) = cause {
+            let v = self.eval(c)?;
+            let c = match v {
+                Value::Null => Value::Null,
+                v => Value::Instance(self.as_error(v, c.span)?),
+            };
+            i.fields.borrow_mut().insert(self.syms.cause, c);
+        }
+        Ok(Box::new(Raise {
+            what: What::Object(i),
+            trace: vec![],
+            at: Some(span),
+        }))
+    }
+
+    /// «ارفع خطأ_قيمة» بلا أقواس تنشئ خطأ بلا رسالة.
+    fn as_error(&mut self, v: Value, span: Span) -> Eval<Rc<Instance>> {
+        let root = self.error_class("استثناء");
+        let v = match &v {
+            Value::Class(c) if c.is_a(&root) => self.call_with(&v, None, Args::inner(span, []))?,
+            _ => v,
         };
-        let mut d = d;
-        if let Some(at) = found.and_then(|b| b.defined) {
-            d = d.secondary(at, format!("عُرّف «{written}» هنا"));
-        }
-        Box::new(d.help(format!("هل تقصد «{written}»؟")).fix(
-            format!("استبدل بـ «{written}»"),
-            name.span,
-            written.clone(),
-        ))
-    }
-
-    fn names_visible(&self) -> Vec<(&str, &Binding)> {
-        let all = self.env.visible();
-        all.into_iter()
-            .filter_map(|s| Some((self.names.resolve(s), self.env.get(s)?)))
-            .collect()
-    }
-
-    // ───── التعابير ─────
-
-    pub(crate) fn eval(&mut self, e: &Expr) -> Eval<Value> {
-        match &e.kind {
-            ExprKind::Int(IntLit::Small(n)) => Ok(Value::Int(*n)),
-            ExprKind::Int(IntLit::Big(s)) => Ok(from_big(s.parse::<BigInt>().unwrap_or_default())),
-            ExprKind::Float(v) => Ok(Value::Float(*v)),
-            ExprKind::Bool(b) => Ok(Value::Bool(*b)),
-            ExprKind::Null => Ok(Value::Null),
-            ExprKind::Name(name) => match self.env.get(name.sym) {
-                Some(b) => Ok(b.value.clone()),
-                None => Err(self.undefined(*name, false)),
-            },
-            ExprKind::Str(parts) => self.deeper(e.span, |i| i.string(parts)),
-            _ => self.deeper(e.span, |i| i.compound(e)),
-        }
-    }
-
-    fn string(&mut self, parts: &[StrPart]) -> Eval<Value> {
-        if let [StrPart::Text(t)] = parts {
-            return Ok(Value::text(t.as_str()));
-        }
-        let mut out = String::new();
-        for p in parts {
-            match p {
-                StrPart::Text(t) => out.push_str(t),
-                StrPart::Expr(e) => out.push_str(&self.eval(e)?.display(self.western)),
-            }
-        }
-        Ok(Value::text(out))
-    }
-
-    fn compound(&mut self, e: &Expr) -> Eval<Value> {
-        match &e.kind {
-            ExprKind::Binary { op, lhs, rhs } => {
-                let a = self.eval(lhs)?;
-                let b = self.eval(rhs)?;
-                self.binary(*op, &a, &b, lhs, rhs)
-            }
-            ExprKind::Unary {
-                op: UnOp::Not,
-                expr,
-            } => {
-                let v = self.condition(expr)?;
-                Ok(Value::Bool(!v))
-            }
-            ExprKind::Unary { op, expr } => {
-                let v = self.eval(expr)?;
-                self.negate(&v, *op == UnOp::Neg, expr, e.span)
-            }
-            // الطرف الثاني لا يُقيَّم إن حسم الأول النتيجة.
-            ExprKind::Logical { op, lhs, rhs } => {
-                let a = self.condition(lhs)?;
-                let done = match op {
-                    LogicOp::And => !a,
-                    LogicOp::Or => a,
+        match v {
+            Value::Instance(i) if i.class.is_a(&root) => Ok(i),
+            v => {
+                let mut d = error(
+                    ErrorCode::BAD_RAISE,
+                    format!("لا يمكن رفع {}", v.described()),
+                )
+                .label(span, "المطلوب هنا كائن خطأ");
+                d = match v {
+                    Value::Str(_) => d.help(format!(
+                        "ضع النص داخل خطأ: ارفع خطأ({})",
+                        self.sm.text(span)
+                    )),
+                    _ => d.help("مثال: ارفع خطأ_قيمة(\"العمر لا يكون سالباً\")"),
                 };
-                Ok(Value::Bool(if done { a } else { self.condition(rhs)? }))
-            }
-            ExprKind::Compare { first, rest } => {
-                let mut left_e: &Expr = first;
-                let mut left = self.eval(first)?;
-                for (op, right_e) in rest {
-                    let right = self.eval(right_e)?;
-                    if !self.compare(*op, &left, &right, left_e, right_e)? {
-                        return Ok(Value::Bool(false));
-                    }
-                    left = right;
-                    left_e = right_e;
-                }
-                Ok(Value::Bool(true))
-            }
-            ExprKind::IfExpr { cond, then, else_ } => {
-                if self.condition(cond)? {
-                    self.eval(then)
-                } else {
-                    self.eval(else_)
-                }
-            }
-            ExprKind::Call { callee, args } => self.call(callee, args, e.span),
-            _ => Err(not_yet(e.span)),
-        }
-    }
-
-    fn call(&mut self, callee: &Expr, args: &[Arg], span: Span) -> Eval<Value> {
-        let f = match &callee.kind {
-            ExprKind::Name(n) if self.env.get(n.sym).is_none() => {
-                return Err(self.undefined(*n, true))
-            }
-            _ => self.eval(callee)?,
-        };
-        let Value::Native(f) = f else {
-            let shown = self.sm.text(callee.span);
-            return Err(Box::new(
-                error(ErrorCode::NOT_CALLABLE, format!("«{shown}» ليس دالة"))
-                    .label(callee.span, format!("هذه القيمة {}", f.described()))
-                    .help("الأقواس بعد الاسم تعني استدعاء دالة. إن كنت تقصد الضرب فاكتب * بينهما"),
-            ));
-        };
-        let mut given = Args {
-            span,
-            name: callee.span,
-            positional: vec![],
-            named: vec![],
-        };
-        for a in args {
-            let value = self.eval(&a.value)?;
-            match a.kind {
-                ArgKind::Positional => given.positional.push((value, a.value.span)),
-                ArgKind::Named(n) => given.named.push((n, value, a.value.span)),
-                ArgKind::Star | ArgKind::DoubleStar => return Err(not_yet(a.value.span)),
+                Err(d.note("الأصناف التي ترث «خطأ» وحدها يمكن رفعها").into())
             }
         }
-        self.check_args(f, &given)?;
-        (f.func)(self, given)
     }
-}
-
-/// لا يصل إليه برنامج مرّ بفحص الميزات المدعومة، لكنه أسلم من الانهيار.
-fn not_yet(span: Span) -> RuntimeError {
-    Box::new(error(ErrorCode::NOT_YET, "هذه الميزة غير مدعومة بعد").label(span, "ميزة قادمة"))
 }

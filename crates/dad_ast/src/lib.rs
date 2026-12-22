@@ -9,21 +9,56 @@ pub use dad_lexer::IntLit;
 pub use print::print_program;
 
 use dad_span::{Span, Symbol};
+use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
     pub stmts: Vec<Stmt>,
 }
 
+/// أين توجد قيمة الاسم وقت التشغيل. يحسبها المحلل الدلالي قبل التنفيذ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Res {
+    #[default]
+    Unresolved,
+    /// `depth` عدد النطاقات صعوداً، و`slot` مكانه فيها. النطاق الفارغ لا يُنشأ فلا يُعدّ.
+    Local { depth: u32, slot: u32 },
+    /// في مستوى الوحدة الأعلى.
+    Global(u32),
+    /// اسم مدمج، برقمه في قائمة الأسماء المدمجة.
+    Builtin(u32),
+    /// `__رئيسي__`
+    IsMain,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ident {
     pub sym: Symbol,
     pub span: Span,
+    pub res: Res,
+}
+
+impl Ident {
+    pub fn new(sym: Symbol, span: Span) -> Self {
+        Ident {
+            sym,
+            span,
+            res: Res::Unresolved,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
+    /// عدد الأسماء المعرّفة في نطاق الكتلة، ومنها معاملات الدالة أو متغيرات الحلقة. يحسبه المحلل الدلالي.
+    pub slots: u32,
+}
+
+impl Block {
+    pub fn new(stmts: Vec<Stmt>) -> Self {
+        Block { stmts, slots: 0 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +74,17 @@ pub enum StmtKind {
         ty: Option<TypeExpr>,
         value: Expr,
         is_const: bool,
+    },
+    /// متغير (أ، ب) = قيمة فيها عنصران
+    VarUnpack {
+        pattern: Pattern,
+        value: Expr,
+        is_const: bool,
+    },
+    /// أ، ب = ب، أ
+    AssignMany {
+        targets: Vec<Expr>,
+        value: Expr,
     },
     /// `op` موجود في الإسناد المركب مثل += فقط.
     Assign {
@@ -64,14 +110,18 @@ pub enum StmtKind {
     Continue,
     Pass,
     Return(Option<Expr>),
-    FuncDecl(FuncDecl),
+    FuncDecl(Rc<FuncDecl>),
     ClassDecl(ClassDecl),
     Try {
         body: Block,
         handlers: Vec<CatchClause>,
         finally: Option<Block>,
     },
-    Raise(Option<Expr>),
+    Raise {
+        value: Option<Expr>,
+        /// ارفع ... بسبب خ
+        cause: Option<Expr>,
+    },
     Import(ImportStmt),
     Nonlocal(Vec<Ident>),
     Global(Vec<Ident>),
@@ -86,7 +136,14 @@ pub enum StmtKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FuncDecl {
-    pub name: Ident,
+    /// None للدالة المجهولة، وجسمها عندئذ جملة «أرجع» واحدة.
+    pub name: Option<Ident>,
+    /// `@خاصية` وأخواتها.
+    pub decorators: Vec<Ident>,
+    /// تعليقات ## التي تسبق الدالة.
+    pub doc: Option<String>,
+    /// من بداية التعريف إلى نهاية رأسه.
+    pub head: Span,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
     pub body: Block,
@@ -96,13 +153,14 @@ pub struct FuncDecl {
 pub struct ClassDecl {
     pub name: Ident,
     pub parent: Option<Expr>,
+    pub doc: Option<String>,
     pub body: Block,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatchClause {
-    /// None يعني «التقط» بلا نوع، أي كل الأخطاء.
-    pub error: Option<Expr>,
+    /// نوع الخطأ، أو صف من الأنواع.
+    pub error: Expr,
     pub name: Option<Ident>,
     pub body: Block,
     pub span: Span,
@@ -114,13 +172,29 @@ pub enum ImportStmt {
     Module {
         path: Vec<Ident>,
         alias: Option<Ident>,
+        /// رقم الوحدة المقابلة لكل جزء من المسار. يملؤه محمّل الوحدات.
+        targets: Vec<ModuleId>,
     },
     /// من .أ استورد ب، ج باسم د. `level` عدد النقاط قبل المسار.
     Names {
         level: usize,
         path: Vec<Ident>,
-        names: Vec<(Ident, Option<Ident>)>,
+        names: Vec<ImportName>,
+        /// رقم الوحدة لكل جزء من المسار. آخرها الوحدة التي نأخذ منها.
+        targets: Vec<ModuleId>,
     },
+}
+
+/// رقم وحدة محمّلة.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ModuleId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImportName {
+    pub name: Ident,
+    pub alias: Option<Ident>,
+    /// الاسم وحدة فرعية داخل حزمة، لا اسم معرّف فيها.
+    pub module: Option<ModuleId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,10 +305,7 @@ pub enum ExprKind {
         value: Option<Box<Expr>>,
         clauses: Vec<CompClause>,
     },
-    Lambda {
-        params: Vec<Param>,
-        body: Box<Expr>,
-    },
+    Lambda(Rc<FuncDecl>),
     IfExpr {
         cond: Box<Expr>,
         then: Box<Expr>,
@@ -272,6 +343,10 @@ pub enum BinOp {
     FloorDiv,
     Rem,
     Pow,
+    /// | اتحاد مجموعتين
+    Union,
+    /// & تقاطع مجموعتين
+    Intersect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,6 +386,8 @@ impl BinOp {
             BinOp::FloorDiv => "//",
             BinOp::Rem => "%",
             BinOp::Pow => "**",
+            BinOp::Union => "|",
+            BinOp::Intersect => "&",
         }
     }
 }

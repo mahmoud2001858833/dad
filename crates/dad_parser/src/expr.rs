@@ -5,18 +5,21 @@ use crate::cursor::only_starts_statement;
 use crate::Parser;
 use dad_ast::*;
 use dad_diagnostics::{foreign_word, Diagnostic, ErrorCode};
-use dad_lexer::{keyword_text, TokenKind};
+use dad_lexer::{keyword_text, normalize_ident, TokenKind};
 use dad_span::Span;
+use std::rc::Rc;
 use TokenKind::*;
 
 const OR: u8 = 2;
 const AND: u8 = 3;
 const NOT: u8 = 4;
 const COMPARE: u8 = 5;
-const SUM: u8 = 6;
-const TERM: u8 = 7;
-const NEGATE: u8 = 8;
-const POWER: u8 = 9;
+const UNION: u8 = 6;
+const INTERSECT: u8 = 7;
+const SUM: u8 = 8;
+const TERM: u8 = 9;
+const NEGATE: u8 = 10;
+const POWER: u8 = 11;
 
 fn binary_op(k: &TokenKind) -> Option<(BinOp, u8)> {
     Some(match k {
@@ -27,6 +30,8 @@ fn binary_op(k: &TokenKind) -> Option<(BinOp, u8)> {
         SlashSlash => (BinOp::FloorDiv, TERM),
         Percent => (BinOp::Rem, TERM),
         StarStar => (BinOp::Pow, POWER),
+        Pipe => (BinOp::Union, UNION),
+        Amp => (BinOp::Intersect, INTERSECT),
         _ => return None,
     })
 }
@@ -167,7 +172,7 @@ impl Parser<'_> {
             }
             let mut rest = vec![];
             while let Some(op) = (!self.panic).then(|| self.compare_op()).flatten() {
-                rest.push((op, self.binary(SUM)));
+                rest.push((op, self.binary(UNION)));
             }
             let Some((_, last)) = rest.last() else { break };
             let span = lhs.span.to(last.span);
@@ -227,7 +232,7 @@ impl Parser<'_> {
                 LBracket => e = self.subscript(e),
                 Dot => {
                     self.bump();
-                    let Some(name) = self.ident("اسم الخاصية") else {
+                    let Some(name) = self.attr_name("اسم الخاصية") else {
                         break;
                     };
                     e = node(
@@ -357,10 +362,12 @@ impl Parser<'_> {
             Int(n) => ExprKind::Int(n),
             Float(v) => ExprKind::Float(v),
             KwTrue => ExprKind::Bool(true),
+            // «خطأ(...)» نوع الأخطاء العام، لأن استدعاء القيمة المنطقية لا معنى له.
+            KwFalse if *self.peek_next() == LParen => ExprKind::Name(self.error_class(span)),
             KwFalse => ExprKind::Bool(false),
             KwNull => ExprKind::Null,
             KwSuper => ExprKind::Super,
-            TokenKind::Ident(sym) => ExprKind::Name(dad_ast::Ident { sym, span }),
+            TokenKind::Ident(sym) => ExprKind::Name(dad_ast::Ident::new(sym, span)),
             StrStart => return self.string(),
             LParen => return self.paren(),
             LBracket => return self.list(),
@@ -551,18 +558,26 @@ impl Parser<'_> {
             return self.error_expr();
         }
         let params = self.params();
+        let head = start.to(self.previous());
         if !self.expect(&FatArrow, "«=>» قبل نتيجة الدالة المجهولة") {
             return self.error_expr();
         }
         let body = self.expr();
         let span = start.to(body.span);
-        node(
-            ExprKind::Lambda {
-                params,
-                body: Box::new(body),
-            },
-            span,
-        )
+        let result = Stmt {
+            span: body.span,
+            kind: StmtKind::Return(Some(body)),
+        };
+        let f = FuncDecl {
+            name: None,
+            decorators: vec![],
+            doc: None,
+            head,
+            params,
+            ret: None,
+            body: Block::new(vec![result]),
+        };
+        node(ExprKind::Lambda(Rc::new(f)), span)
     }
 
     // ───── الأسماء ─────
@@ -575,7 +590,7 @@ impl Parser<'_> {
         let span = self.here();
         if let TokenKind::Ident(sym) = *self.peek() {
             self.bump();
-            return Some(dad_ast::Ident { sym, span });
+            return Some(dad_ast::Ident::new(sym, span));
         }
         let Some(word) = keyword_text(self.peek()) else {
             self.unexpected(what);
@@ -594,6 +609,52 @@ impl Parser<'_> {
         .help(format!("اختر اسماً آخر، أو أضف وصفاً مثل: {written}_جديد"));
         self.fail(d);
         None
+    }
+
+    /// بعد النقطة لا التباس، فتصلح كلمات اللغة أسماء: القائمة.احذف(س)
+    pub fn attr_name(&mut self, what: &str) -> Option<dad_ast::Ident> {
+        let tok = &self.toks[self.pos];
+        let word = keyword_text(&tok.kind).filter(|_| !tok.line_start && !self.panic);
+        let Some(word) = word else {
+            return self.ident(what);
+        };
+        let span = self.bump().span;
+        let sym = self.names.intern_as(&normalize_ident(word), word);
+        Some(dad_ast::Ident::new(sym, span))
+    }
+
+    fn error_class(&mut self, span: Span) -> dad_ast::Ident {
+        let sym = self.names.intern_as(&normalize_ident("خطأ"), "خطأ");
+        dad_ast::Ident::new(sym, span)
+    }
+
+    /// تعبير في مكان يُنتظر فيه نوع، فكلمة «خطأ» فيه اسم النوع لا القيمة المنطقية.
+    pub fn class_expr(&mut self) -> Expr {
+        let mut e = self.expr();
+        let fix = |p: &mut Self, e: &mut Expr| {
+            if e.kind == ExprKind::Bool(false) {
+                e.kind = ExprKind::Name(p.error_class(e.span));
+            }
+        };
+        fix(self, &mut e);
+        if let ExprKind::Tuple(items) = &mut e.kind {
+            items.iter_mut().for_each(|i| fix(self, i));
+        }
+        e
+    }
+
+    /// قيمة أو أكثر تفصلها فواصل. الأكثر من واحدة صف: أ، ب = ب، أ
+    pub fn expr_list(&mut self) -> Expr {
+        let first = self.expr();
+        if self.panic || !self.at(&Comma) {
+            return first;
+        }
+        let start = first.span;
+        let mut items = vec![first];
+        while !self.panic && self.eat(&Comma) && !self.at_line_break() {
+            items.push(self.expr());
+        }
+        node(ExprKind::Tuple(items), start.to(self.previous()))
     }
 
     pub fn pattern(&mut self) -> Pattern {

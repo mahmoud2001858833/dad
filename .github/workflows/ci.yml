@@ -18,6 +18,9 @@ jobs:
       - run: rustup toolchain install 1.100 --profile minimal --component rustfmt,clippy && rustup default 1.100
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo run --locked -p dad_cli -- fmt --check examples std
+      - run: cargo run --locked -p dad_cli -- lint examples std
+      - run: cargo run --locked -p dad_cli -- test examples
 
   test:
     strategy:

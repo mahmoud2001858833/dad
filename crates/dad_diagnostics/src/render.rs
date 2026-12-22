@@ -18,7 +18,38 @@ fn title(d: &Diagnostic) -> String {
         (Severity::Warning, _) => "تحذير",
         (Severity::Note, _) => "ملاحظة",
     };
-    format!("{kind}[{}]", d.code)
+    match &d.kind {
+        Some(name) => format!("{kind}[{name}]"),
+        None => format!("{kind}[{}]", d.code),
+    }
+}
+
+/// أسطر سلسلة الاستدعاء. الأسطر المتكررة تُجمع، والسلسلة الطويلة يُحذف وسطها.
+fn trace_lines(d: &Diagnostic, sm: &SourceMap) -> Vec<String> {
+    let mut lines: Vec<(String, usize)> = vec![];
+    for (name, span) in &d.trace {
+        let line = sm.line_col(span.file, span.start as usize).line;
+        let text = format!("{name} ← {}:{}", sm.file(span.file).name, eastern(line));
+        match lines.last_mut() {
+            Some((last, n)) if *last == text => *n += 1,
+            _ => lines.push((text, 1)),
+        }
+    }
+    let mut out: Vec<String> = lines
+        .into_iter()
+        .map(|(text, n)| match n {
+            1 => text,
+            _ => format!("{text} (تكرر {} مرة)", eastern(n)),
+        })
+        .collect();
+    const FIRST: usize = 8;
+    const LAST: usize = 4;
+    if out.len() > FIRST + LAST + 1 {
+        let hidden = out.len() - FIRST - LAST;
+        let gap = format!("... {} استدعاء آخر ...", eastern(hidden));
+        out.splice(FIRST..FIRST + hidden, [gap]);
+    }
+    out
 }
 
 fn location(span: Span, sm: &SourceMap) -> String {
@@ -202,6 +233,18 @@ impl Renderer for FullRenderer {
         for n in &d.notes {
             let _ = writeln!(out, "{pad} = {}: {n}", self.paint("1;36", "ملاحظة"));
         }
+        let trace = trace_lines(d, sm);
+        if !trace.is_empty() {
+            let title = self.paint("1;36", "سلسلة الاستدعاء (الأحدث أولاً)");
+            let _ = writeln!(out, "{pad} = {title}:");
+            for t in trace {
+                let _ = writeln!(out, "{pad}     {t}");
+            }
+        }
+        for (title, cause) in &d.causes {
+            let _ = writeln!(out, "\n{}:", self.paint("1;36", title));
+            out.push_str(&self.render(cause, sm));
+        }
         out
     }
 }
@@ -254,6 +297,16 @@ impl Renderer for SimpleRenderer {
         }
         for n in &d.notes {
             let _ = writeln!(out, "  ملاحظة: {n}");
+        }
+        let trace = trace_lines(d, sm);
+        if !trace.is_empty() {
+            let _ = writeln!(out, "  سلسلة الاستدعاء (الأحدث أولاً):");
+            for t in trace {
+                let _ = writeln!(out, "    {t}");
+            }
+        }
+        for (title, cause) in &d.causes {
+            let _ = writeln!(out, "{title}:\n{}", self.render(cause, sm));
         }
         out.lines().map(|l| format!("{}\n", l.trim_end())).collect()
     }
@@ -308,7 +361,7 @@ impl Renderer for JsonRenderer {
             Severity::Note => "note",
         };
         format!(
-            "{{\"severity\":\"{severity}\",\"code\":{},\"runtime\":{},\"message\":{},\"labels\":{},\"help\":{},\"notes\":{},\"fixes\":{}}}",
+            "{{\"severity\":\"{severity}\",\"code\":{},\"runtime\":{},\"message\":{},\"labels\":{},\"help\":{},\"notes\":{},\"fixes\":{},\"kind\":{},\"trace\":{},\"causes\":{}}}",
             quote(&d.code.to_string()),
             d.runtime,
             quote(&d.message),
@@ -325,6 +378,9 @@ impl Renderer for JsonRenderer {
                 quote(&f.title),
                 list(&f.edits, |(s, t)| format!("{{{},\"text\":{}}}", json_span(*s, sm), quote(t)))
             )),
+            d.kind.as_deref().map_or("null".into(), quote),
+            list(&d.trace, |(name, s)| format!("{{\"name\":{},{}}}", quote(name), json_span(*s, sm))),
+            list(&d.causes, |(_, c)| self.render(c, sm)),
         )
     }
 }

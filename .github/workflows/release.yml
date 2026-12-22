@@ -1,0 +1,60 @@
+# يعمل عند دفع وسم مثل v0.1.0، ويترك الإصدار مسودة: النشر قرار يدوي.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, bin: dad }
+          - { os: macos-latest, target: aarch64-apple-darwin, bin: dad }
+          - { os: macos-latest, target: x86_64-apple-darwin, bin: dad }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, bin: dad.exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # بلا مكتبات تشغيل خارجية، ليعمل الملف على جهاز نظيف.
+      RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100 --profile minimal && rustup default 1.100 && rustup target add ${{ matrix.target }}
+      - name: الوسم يطابق رقم الإصدار
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: cargo test --all --locked
+      - run: cargo build --release --locked -p dad_cli --target ${{ matrix.target }}
+      - name: حزمة
+        run: |
+          name="dad-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "$name/"
+          cp -r README.md LICENSE-MIT LICENSE-APACHE examples "$name/"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dad-*.zip
+            dad-*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: cd dist && sha256sum * > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --title "ضاد ${GITHUB_REF_NAME#v}" --notes-file docs/RELEASE-0.1.md
+        env:
+          GH_TOKEN: ${{ github.token }}

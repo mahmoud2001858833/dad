@@ -1,0 +1,139 @@
+//! جلسة عمل واحدة: مصادر، ووحدات محمّلة، ومفسّر، وعرض أخطاء.
+
+use crate::{Format, Input, COMMAND_LINE};
+use dad_ast::ModuleId;
+use dad_diagnostics::{
+    render_all, Diagnostic, FullRenderer, JsonRenderer, Renderer, SimpleRenderer,
+};
+use dad_interp::{Interp, Stop, NATIVE_MODULES};
+use dad_loader::{read_source, Loaded, Loader, Shared};
+use dad_span::FileId;
+use std::io::{self, BufWriter, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+
+pub struct Session {
+    pub interp: Interp,
+    pub loader: Loader,
+    pub format: Format,
+}
+
+impl Session {
+    pub fn new(format: Format, args: Vec<String>) -> Self {
+        // في الطرفية يظهر كل سطر فوراً، وفي الملفات والأنابيب نجمع الكتابة لتكون أسرع.
+        let out: Box<dyn Write> = if io::stdout().is_terminal() {
+            Box::new(io::stdout())
+        } else {
+            Box::new(BufWriter::new(io::stdout()))
+        };
+        Self::with_output(format, args, out)
+    }
+
+    pub fn with_output(format: Format, args: Vec<String>, out: Box<dyn Write>) -> Self {
+        // القراءة المباشرة من stdin تشارك الطرفية التفاعلية مخزنها المؤقت.
+        let input = Box::new(|line: &mut String| io::stdin().read_line(line));
+        let interp = Interp::new(out, input, interrupted(), args);
+        let loader = Loader::new(interp.builtin_ids(), NATIVE_MODULES);
+        Session {
+            interp,
+            loader,
+            format,
+        }
+    }
+
+    /// يضيف المصدر المطلوب، ويرجع رقمه ومساره.
+    pub fn open(&mut self, input: Input) -> Result<(FileId, Option<PathBuf>), ExitCode> {
+        if let Some(code) = input.code {
+            return Ok((self.interp.sm.add(COMMAND_LINE, code), None));
+        }
+        let Some(path) = input.file else {
+            return Err(ExitCode::from(2));
+        };
+        self.open_file(&path).map(|f| (f, Some(path)))
+    }
+
+    pub fn open_file(&mut self, path: &Path) -> Result<FileId, ExitCode> {
+        match read_source(path) {
+            Ok(src) => Ok(self.interp.sm.add(path.display().to_string(), src)),
+            Err(d) => {
+                self.show(&[*d]);
+                Err(ExitCode::FAILURE)
+            }
+        }
+    }
+
+    pub fn load(&mut self, file: FileId, path: Option<&Path>) -> Loaded {
+        let mut shared = Shared {
+            sm: &mut self.interp.sm,
+            names: &mut self.interp.names,
+        };
+        self.loader.load(&mut shared, file, path)
+    }
+
+    /// مدخل جديد في وحدة الطرفية التفاعلية.
+    pub fn load_more(&mut self, file: FileId, id: ModuleId) -> Loaded {
+        let mut shared = Shared {
+            sm: &mut self.interp.sm,
+            names: &mut self.interp.names,
+        };
+        self.loader.load_more(&mut shared, file, id)
+    }
+
+    pub fn show(&self, diags: &[Diagnostic]) {
+        if diags.is_empty() {
+            return;
+        }
+        let color =
+            io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+        let renderer: &dyn Renderer = match self.format {
+            Format::Full => &FullRenderer { color },
+            Format::Simple => &SimpleRenderer,
+            Format::Json => &JsonRenderer,
+        };
+        let sm = &self.interp.sm;
+        let text = render_all(diags, sm, renderer, self.format == Format::Json);
+        let _ = io::stderr().write_all(text.as_bytes());
+    }
+
+    /// يعرض التشخيصات، ويرجع رمز الخروج: ١ عند وجود خطأ، والتحذيرات لا تُحسب.
+    pub fn finish(&self, diags: &[Diagnostic]) -> ExitCode {
+        self.show(diags);
+        if diags.iter().any(Diagnostic::is_error) {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
+
+    /// كيف انتهى التشغيل، بعد عرض الخطأ إن وُجد.
+    pub fn stopped(&self, result: Result<(), Stop>) -> ExitCode {
+        match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(Stop::Exit(code)) => ExitCode::from(code as u8),
+            Err(Stop::Interrupted) => {
+                eprintln!("\nتوقف البرنامج بطلب منك.");
+                ExitCode::from(130)
+            }
+            Err(Stop::Error(d)) => self.finish(&[*d]),
+        }
+    }
+}
+
+/// إشارة واحدة لكل الجلسات، لأن النظام لا يقبل إلا معالجاً واحداً لـ Ctrl+C.
+fn interrupted() -> Arc<AtomicBool> {
+    static FLAG: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    FLAG.get_or_init(Arc::default).clone()
+}
+
+/// الضغطة الأولى على Ctrl+C توقف البرنامج عند أقرب نقطة آمنة، والثانية فوراً.
+pub fn watch_interrupt() {
+    let flag = interrupted();
+    let _ = ctrlc::set_handler(move || {
+        if flag.swap(true, Ordering::Relaxed) || dad_interp::reading_input() {
+            eprintln!("\nتوقف البرنامج بطلب منك.");
+            std::process::exit(130);
+        }
+    });
+}

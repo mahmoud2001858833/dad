@@ -13,8 +13,8 @@ dad_span.workspace = true
 dad_diagnostics.workspace = true
 dad_lexer.workspace = true
 dad_ast.workspace = true
+dad_loader.workspace = true
+indexmap.workspace = true
 num-bigint.workspace = true
 num-integer.workspace = true
 num-traits.workspace = true
-
-

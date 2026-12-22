@@ -6,7 +6,16 @@ pub struct ErrorCode(pub u16);
 
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ض{}", dad_span::to_eastern(&format!("{:04}", self.0)))
+        // رموز المدقق مخزنة من ٩٠٠١، وتُعرض ق٠٠١.
+        if self.0 > 9000 {
+            write!(
+                f,
+                "ق{}",
+                dad_span::to_eastern(&format!("{:03}", self.0 - 9000))
+            )
+        } else {
+            write!(f, "ض{}", dad_span::to_eastern(&format!("{:04}", self.0)))
+        }
     }
 }
 
@@ -63,10 +72,19 @@ codes! {
     NO_INITIAL_VALUE = 217, "0217.md";
     TRY_ALONE = 218, "0218.md";
     EXTRA_BRACKET = 219, "0219.md";
+    RAISE_ALONE = 220, "0220.md";
+    MISSING_SELF = 221, "0221.md";
+    BAD_OPERATOR = 222, "0222.md";
+    CATCH_ALL = 223, "0223.md";
+    IMPORT_ALL = 224, "0224.md";
     // الأسماء
     UNDEFINED = 301, "0301.md";
     REDEFINED = 302, "0302.md";
     CONST_ASSIGN = 303, "0303.md";
+    USED_EARLY = 304, "0304.md";
+    OUTER_ASSIGN = 305, "0305.md";
+    BAD_SCOPE_DECL = 306, "0306.md";
+    SUPER_OUTSIDE = 307, "0307.md";
     // التشغيل
     TYPE_MISMATCH = 401, "0401.md";
     DIV_ZERO = 402, "0402.md";
@@ -77,26 +95,63 @@ codes! {
     NOT_CALLABLE = 407, "0407.md";
     NOT_ITERABLE = 408, "0408.md";
     NUMBER_RANGE = 409, "0409.md";
-    NOT_YET = 410, "0410.md";
     TOO_DEEP = 411, "0411.md";
     INPUT_ENDED = 412, "0412.md";
+    BAD_INDEX = 413, "0413.md";
+    MISSING_KEY = 414, "0414.md";
+    BAD_KEY = 415, "0415.md";
+    UNPACK_COUNT = 416, "0416.md";
+    NO_ATTRIBUTE = 417, "0417.md";
+    CHANGED_IN_LOOP = 418, "0418.md";
+    ASSERT_FAILED = 419, "0419.md";
+    BAD_RAISE = 420, "0420.md";
+    USER_ERROR = 421, "0421.md";
+    BAD_PARENT = 422, "0422.md";
+    INTERRUPTED = 423, "0423.md";
+    STOP_ITERATION = 424, "0424.md";
     // الملفات
     FILE_READ = 501, "0501.md";
     FILE_ENCODING = 502, "0502.md";
+    // الوحدات
+    MODULE_NOT_FOUND = 601, "0601.md";
+    AMBIGUOUS_MODULE = 602, "0602.md";
+    CIRCULAR_IMPORT = 603, "0603.md";
+    NAME_NOT_EXPORTED = 604, "0604.md";
+    RELATIVE_OUTSIDE = 605, "0605.md";
+    SHADOWS_STD = 606, "0606.md";
+    // المدقق
+    UNUSED_VARIABLE = 9001, "9001.md";
+    UNUSED_IMPORT = 9002, "9002.md";
+    COMPARE_NULL = 9003, "9003.md";
+    CONSTANT_CONDITION = 9004, "9004.md";
+    UNREACHABLE = 9005, "9005.md";
+    SHADOWS_BUILTIN = 9006, "9006.md";
+    STUCK_WAW = 9007, "9007.md";
+    BROAD_CATCH = 9008, "9008.md";
+    NAMING = 9009, "9009.md";
+    MISSING_SUPER = 9010, "9010.md";
+    PRIVATE_ACCESS = 9011, "9011.md";
+    SHADOWS_OUTER = 9012, "9012.md";
 }
 
 /// يفهم «ض٠٣٠١» و«ض0301» و«0301» و«301».
 pub fn find_code(text: &str) -> Option<ErrorCode> {
+    let text = text.trim();
+    let lint = text.starts_with('ق');
     let digits: String = text
-        .trim()
-        .trim_start_matches('ض')
+        .trim_start_matches(['ض', 'ق'])
         .chars()
         .map(|c| match c {
             '٠'..='٩' => char::from_digit(c as u32 - 0x0660, 10).unwrap_or(c),
             _ => c,
         })
         .collect();
-    let code = ErrorCode(digits.parse().ok()?);
+    let number: u16 = digits.parse().ok()?;
+    let code = ErrorCode(if lint {
+        number.checked_add(9000)?
+    } else {
+        number
+    });
     ALL_CODES.contains(&code).then_some(code)
 }
 

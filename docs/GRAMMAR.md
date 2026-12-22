@@ -15,9 +15,12 @@ statement   = var_decl | assign | expr | if | while | for
             | import | scope | assert | del
             | "توقف" | "تابع" | "تجاوز" ;
 
-var_decl    = ( "متغير" | "ثابت" ) IDENT [ ":" type ] "=" expr ;
-assign      = target ( "=" | "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**=" ) expr ;
-target      = IDENT | primary "." IDENT | primary "[" expr "]" ;
+var_decl    = ( "متغير" | "ثابت" ) ( IDENT [ ":" type ] "=" expr | pattern "=" exprs ) ;
+assign      = target "=" exprs
+            | target ( "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**=" ) exprs
+            | target "," target { "," target } "=" exprs ;
+target      = IDENT | primary "." NAME | primary "[" subscript "]" ;
+exprs       = expr { "," expr } [ "," ] ;      (* أكثر من قيمة تصبح صفاً *)
 
 if          = "اذا" expr NEWLINE block
               { "والا" "اذا" expr NEWLINE block }
@@ -33,17 +36,21 @@ params      = param { "," param } [ "," ] ;
 param       = IDENT [ ":" type ] [ "=" expr ]
             | "*" IDENT [ ":" type ]
             | "**" IDENT [ ":" type ] ;
-return      = "ارجع" [ expr ] ;
+return      = "ارجع" [ exprs ] ;
 
 class_decl  = "صنف" IDENT [ "يرث" expr ] NEWLINE
-              { ( func_decl | var_decl | "تجاوز" ) NEWLINE { NEWLINE } }
+              { ( method | operator | var_decl | "تجاوز" ) NEWLINE { NEWLINE } }
               "انتهي" ;
+method      = [ "@" ( "خاصية" | "ثابتة" | "صنفية" ) NEWLINE ] func_decl ;
+operator    = "عامل" op_name "(" params ")" [ "->" type ] NEWLINE block "انتهي" ;
+op_name     = "+" | "-" | "*" | "/" | "//" | "%" | "**"
+            | "==" | "!=" | "<" | ">" | "<=" | ">=" | "[" "]" | "[" "]" "=" ;
 
 try         = "حاول" NEWLINE block
-              { "التقط" [ expr ] [ "باسم" IDENT ] NEWLINE block }
+              { "التقط" expr [ "باسم" IDENT ] NEWLINE block }
               [ "اخيرا" NEWLINE block ]
               "انتهي" ;            (* يلزم «التقط» أو «أخيراً» واحد على الأقل *)
-raise       = "ارفع" [ expr ] ;
+raise       = "ارفع" [ expr [ "بسبب" expr ] ] ;   (* «ارفع» وحدها داخل «التقط» فقط *)
 
 import      = "استورد" dotted [ "باسم" IDENT ]
             | "من" ( dotted | "." { "." } [ dotted ] ) "استورد" alias { "," alias } ;
@@ -66,14 +73,16 @@ lambda      = "دالة" "(" [ params ] ")" "=>" expr ;
 or          = and { "او" and } ;
 and         = not { "و" not } ;
 not         = "ليس" not | comparison ;
-comparison  = sum { compare_op sum } ;
+comparison  = union { compare_op union } ;
 compare_op  = "==" | "!=" | "<" | ">" | "<=" | ">="
             | "في" | "ليس" "في" | "هو" | "هو" "ليس" ;
+union       = inter { "|" inter } ;            (* اتحاد مجموعتين *)
+inter       = sum { "&" sum } ;                (* تقاطعهما *)
 sum         = term { ( "+" | "-" ) term } ;
 term        = unary { ( "*" | "/" | "//" | "%" ) unary } ;
 unary       = ( "-" | "+" ) unary | power ;
 power       = primary [ "**" unary ] ;
-primary     = atom { "." IDENT | "(" [ args ] ")" | "[" subscript "]" } ;
+primary     = atom { "." NAME | "(" [ args ] ")" | "[" subscript "]" } ;
 
 args        = arg { "," arg } [ "," ] | expr comp_clauses ;
 arg         = expr | IDENT "=" expr | "*" expr | "**" expr ;
@@ -95,8 +104,8 @@ comp_clauses = "لكل" pattern "في" or { "لكل" pattern "في" or | "اذا
 
 الكلمات `طابق` و`حالة` و`مع` و`غير_متزامن` و`انتظر` و`أنتج` محجوزة، واستخدامها يعطي الخطأ ض٠٢١٥.
 
-ليست في القواعد بعد: الإسناد إلى أكثر من متغير، والإسناد إلى شريحة، والمجموعات `{١، ٢}`، والمزخرفات `@`، ودوال العوامل، و`ارفع ... بسبب ...`، واتحاد الأنواع بـ `|`.
+`عامل` و`بسبب` ليستا محجوزتين: لهما معنى في مكانهما وحده، وتصلحان اسمين في غيره. و`NAME` اسم بعد النقطة، ويجوز أن يكون كلمة مفتاحية.
 
-## ما يقبله المحلل ولا ينفّذه المفسّر بعد
+في `التقط` و`يرث` و`ارفع` و`هو_من` الكلمة `خطأ` تعني صنف الأخطاء، لا القيمة المنطقية.
 
-الدوال التي يعرّفها المستخدم، والأصناف، والقوائم والقواميس والصفوف، و`حاول`، والاستيراد. الأمر `dad ast` يعرض شجرتها، والأمران `dad run` و`dad check` يرفضانها قبل بدء التنفيذ بالخطأ ض٠٤١٠.
+ليست في القواعد: كتابة المجموعة بين قوسين `{١، ٢}` (استخدم `مجموعة([١، ٢])`)، والمزخرفات غير الثلاثة المذكورة، واتحاد الأنواع بـ `|`.

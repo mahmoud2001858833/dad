@@ -1,4 +1,4 @@
-use crate::normalize::{is_direction_control, is_zero_width, normalize_ident};
+use crate::normalize::{is_direction_control, is_zero_width, normalize_ident, strip_marks};
 use crate::number::{digit_value, hex_literal, int_literal, DigitSystem};
 use crate::token::{keyword, Token, TokenKind};
 use dad_diagnostics::{Diagnostic, ErrorCode};
@@ -563,7 +563,7 @@ impl Lexer<'_> {
                 .help("افصل بين الجزأين بشرطة سفلية، مثل: عدد_x"),
             );
         }
-        let sym = self.interner.intern(&normalized);
+        let sym = self.interner.intern_as(&normalized, &strip_marks(original));
         self.push(TokenKind::Ident(sym), start);
     }
 
@@ -775,6 +775,9 @@ impl Lexer<'_> {
             ("،", Comma),
             (".", Dot),
             (":", Colon),
+            ("|", Pipe),
+            ("&", Amp),
+            ("@", At),
             ("(", LParen),
             (")", RParen),
             ("[", LBracket),
@@ -782,7 +785,9 @@ impl Lexer<'_> {
             ("{", LBrace),
             ("}", RBrace),
         ];
-        let Some((text, kind)) = SYMBOLS.iter().find(|(s, _)| self.rest().starts_with(s)) else {
+        let doubled = self.rest().starts_with("&&") || self.rest().starts_with("||");
+        let known = SYMBOLS.iter().find(|(s, _)| self.rest().starts_with(s));
+        let Some((text, kind)) = known.filter(|_| !doubled) else {
             return self.unknown(c);
         };
         self.pos += text.len();

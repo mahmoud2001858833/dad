@@ -13,7 +13,7 @@
 وعندما يحدث خطأ:
 
 ```
-خطأ تشغيل[ض٠٣٠١]: المتغير «المجوع» غير معرّف
+خطأ[ض٠٣٠١]: المتغير «المجوع» غير معرّف
   ┌─ حساب.dad، السطر ٢، العمود ٦
   │
 ١ │ متغير المجموع = ٥
@@ -26,34 +26,59 @@
 
 ## الوضع الحالي
 
-نسخة مبكرة. يعمل اليوم: المتغيرات والثوابت، الأعداد بلا حد للحجم، النصوص والاستيفاء، `إذا`، `طالما`، `لكل`، والدوال المدمجة. الدوال التي تعرّفها بنفسك والقوائم والأصناف قادمة.
+> **نسخة تجريبية (٠٫١)، الصياغة قد تتغير.**
 
-## التشغيل
+يعمل اليوم: المتغيرات والأعداد بلا حد للحجم والنصوص، والشروط والحلقات، والدوال والإغلاقات، والقوائم والقواميس والصفوف والمجموعات، والاستثناءات، والأصناف والوراثة، والوحدات والحزم. لا توجد بعد وحدة للملفات أو الشبكة.
 
-يلزم [Rust](https://www.rust-lang.org/tools/install) بالإصدار ١٫١٠٠ أو أحدث.
+```
+صنف طالب
+    دالة بناء(ذات، الاسم، الدرجات)
+        ذات.الاسم = الاسم
+        ذات.الدرجات = الدرجات
+    انتهى
+
+    دالة المعدل(ذات)
+        أرجع مجموع(ذات.الدرجات) / طول(ذات.الدرجات)
+    انتهى
+انتهى
+
+ثابت الطلاب = [طالب("سلمى"، [٩٥، ٨٨])، طالب("خالد"، [٧٠، ٦٥])]
+لكل ط في مرتبة(الطلاب، المفتاح = دالة(ط) => ط.المعدل())
+    اطبع("{ط.الاسم}: {ط.المعدل()}")
+انتهى
+```
+
+## التثبيت
+
+لم يُنشر ملف جاهز بعد، فابنِ البرنامج من المصدر. يلزم [Rust](https://www.rust-lang.org/tools/install) بالإصدار ١٫١٠٠ أو أحدث.
 
 ```bash
-cargo build --release
-./target/release/dad run examples/٠٢_جدول_الضرب.dad
-./target/release/dad run -c 'اطبع(٢ ** ١٠٠)'
+cargo install --path crates/dad_cli
+dad examples/٠٢_جدول_الضرب.dad
 ```
 
 | الأمر | العمل |
 |---|---|
-| `dad run ملف.dad` | تشغيل البرنامج |
-| `dad check ملف.dad` | فحصه دون تشغيله |
+| `dad` | طرفية تفاعلية: تكتب سطراً فترى ناتجه |
+| `dad ملف.dad` | تشغيل البرنامج |
+| `dad check مسار` | عرض الأخطاء دون تشغيل |
+| `dad fmt مسار` | إعادة كتابة الشيفرة بالشكل القياسي، و`--check` للفحص فقط |
+| `dad lint مسار` | نصائح لتحسين الشيفرة |
+| `dad test مسار` | تشغيل دوال `اختبار_*` في ملفات `اختبار_*.dad` |
 | `dad explain ض٠٣٠١` | شرح خطأ |
 | `dad tokens` و`dad ast` | ما يراه المحلل اللفظي والنحوي |
+
+في [examples](examples) أربعة عشر برنامجاً قصيراً، ومشروعان من عدة ملفات: [الدرجات](examples/درجات) و[المكتبة](examples/مكتبة) ومعها اختباراتها.
 
 إن كانت طرفيتك لا ترتب العربية جيداً، فاستخدم `--error-format=simple`.
 
 ## الوثائق
 
-[المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [القرارات](docs/DECISIONS)
+[المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [التسمية](docs/NAMING.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [القرارات](docs/DECISIONS)
 
 ## English
 
-Dad (ضاد) is a programming language with Arabic keywords and Arabic error messages, written in Rust. It accepts both Arabic-Indic and Western digits, and treats spelling variants of the same Arabic word (diacritics, hamza forms, tatweel) as one name. This is an early version: a lexer, an error-recovering parser and a tree-walking interpreter that runs variables, conditions, loops and built-in functions. User functions, lists and classes parse but do not run yet.
+Dad (ضاد) is a programming language with Arabic keywords and Arabic error messages, written in Rust. It accepts both Arabic-Indic and Western digits, and treats spelling variants of the same Arabic word (diacritics, hamza forms, tatweel) as one name. Version 0.1 is experimental and the syntax may change. It has functions and closures, lists, dictionaries, sets and tuples, exceptions, classes, modules and packages, an interactive prompt, a formatter, a linter and a test runner. It is a tree-walking interpreter, and there is no file or network library yet.
 
 ## الترخيص
 

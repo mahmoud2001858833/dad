@@ -1,25 +1,29 @@
 //! الأمر `dad`: تشغيل البرامج وفحصها، وأوامر تشخيصية للمطورين.
 
+mod files;
+mod repl;
+mod session;
+mod test;
 mod tokens;
 
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use dad_ast::Program;
-use dad_diagnostics::{
-    count_errors, count_warnings, explain, find_code, render_all, Diagnostic, ErrorCode,
-    FullRenderer, JsonRenderer, Renderer, SimpleRenderer,
-};
-use dad_interp::{unsupported, Interp, STACK_SIZE};
-use dad_lexer::{tokenize, Token};
-use dad_span::{FileId, Interner, SourceMap};
-use std::io::{self, BufWriter, IsTerminal, Write};
+use dad_diagnostics::{explain, find_code, Diagnostic};
+use dad_interp::STACK_SIZE;
+use dad_lexer::tokenize;
+use session::{watch_interrupt, Session};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+const COMMAND_LINE: &str = "<سطر الأوامر>";
 
 const HELP: &str = "\
 {about}
 
-الاستخدام: dad <أمر> [خيارات]
+الاستخدام: dad                  الطرفية التفاعلية
+           dad برنامج.dad       تشغيل برنامج
+           dad <أمر> [خيارات]
 
 الأوامر:
 {subcommands}
@@ -38,7 +42,7 @@ const SUB_HELP: &str = "{about}\n\nالاستخدام: {usage}\n\n{all-args}\n";
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 
     /// شكل عرض الأخطاء: full أو simple أو json
     #[arg(
@@ -64,10 +68,35 @@ struct Cli {
 enum Command {
     /// تشغيل برنامج
     #[command(help_template = SUB_HELP, override_usage = "dad run [خيارات] <ملف>")]
-    Run(Input),
-    /// فحص برنامج وعرض أخطائه دون تشغيله
-    #[command(help_template = SUB_HELP, override_usage = "dad check [خيارات] <ملف>")]
-    Check(Input),
+    Run(RunInput),
+    /// فحص ملف أو مجلد وعرض أخطائه دون تشغيله
+    #[command(help_template = SUB_HELP, override_usage = "dad check [خيارات] [ملف أو مجلد]")]
+    Check(Paths),
+    /// إعادة كتابة الشيفرة بالشكل القياسي
+    #[command(help_template = SUB_HELP, override_usage = "dad fmt [خيارات] [ملف أو مجلد]")]
+    Fmt {
+        #[command(flatten)]
+        paths: Paths,
+        /// لا تغيّر شيئاً، وافشل إن وُجد ملف غير منسّق
+        #[arg(long, help_heading = "الخيارات")]
+        check: bool,
+        /// نظام أرقام الشيفرة: eastern أو western
+        #[arg(
+            long,
+            value_name = "نظام",
+            default_value = "eastern",
+            hide_default_value = true,
+            hide_possible_values = true,
+            help_heading = "الخيارات"
+        )]
+        digits: Digits,
+    },
+    /// نصائح لتحسين شيفرة صحيحة
+    #[command(help_template = SUB_HELP, override_usage = "dad lint [خيارات] [ملف أو مجلد]")]
+    Lint(Paths),
+    /// تشغيل دوال «اختبار_*» في ملفات «اختبار_*.dad»
+    #[command(help_template = SUB_HELP, override_usage = "dad test [خيارات] [ملف أو مجلد]")]
+    Test(Paths),
     /// شرح خطأ برمزه، مثل: dad explain ض٠٣٠١
     #[command(help_template = SUB_HELP, override_usage = "dad explain <رمز>")]
     Explain {
@@ -81,6 +110,37 @@ enum Command {
     /// طباعة شجرة البرنامج (للمطورين)
     #[command(help_template = SUB_HELP, override_usage = "dad ast [خيارات] <ملف>")]
     Ast(Input),
+}
+
+#[derive(Args)]
+struct Paths {
+    /// ملفات أو مجلدات. بلا مسار: المجلد الحالي
+    #[arg(help_heading = "المدخلات", value_name = "مسار")]
+    paths: Vec<PathBuf>,
+    /// شيفرة تُكتب مباشرة بدل الملف
+    #[arg(
+        short,
+        long,
+        help_heading = "الخيارات",
+        value_name = "شيفرة",
+        conflicts_with = "paths",
+        allow_hyphen_values = true
+    )]
+    code: Option<String>,
+}
+
+#[derive(Args)]
+struct RunInput {
+    #[command(flatten)]
+    source: Input,
+    /// قيم تصل إلى البرنامج في: من نظام استورد معاملات
+    #[arg(
+        help_heading = "المدخلات",
+        value_name = "معاملات",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    args: Vec<String>,
 }
 
 #[derive(Args)]
@@ -105,6 +165,14 @@ struct Input {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Digits {
+    #[value(alias = "مشرقية")]
+    Eastern,
+    #[value(alias = "غربية")]
+    Western,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Format {
     Full,
     Simple,
@@ -125,23 +193,41 @@ fn main() -> ExitCode {
     }
 }
 
+/// «dad برنامج.dad» اختصار لـ «dad run برنامج.dad»، ويحتاجه سطر #! في أول الملف.
+fn arguments() -> Vec<std::ffi::OsString> {
+    let mut all: Vec<_> = std::env::args_os().collect();
+    let is_file = all.get(1).is_some_and(|a| {
+        let path = Path::new(a);
+        path.extension().is_some_and(|x| x == "dad") || path.is_file()
+    });
+    if is_file {
+        all.insert(1, "run".into());
+    }
+    all
+}
+
 fn real_main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let cli = match Cli::try_parse_from(arguments()) {
         Ok(cli) => cli,
         Err(e) => return usage_error(&e),
     };
     let format = cli.error_format.unwrap_or(Format::Full);
-    let mut s = Session {
-        sm: SourceMap::new(),
-        names: Interner::new(),
-        format,
+    let Some(command) = cli.command else {
+        return repl::repl_command(format);
     };
-    match cli.command {
+    match command {
         Command::Explain { code } => explain_command(&code),
-        Command::Run(i) => s.with(i, Session::run),
-        Command::Check(i) => s.with(i, Session::check),
-        Command::Tokens(i) => s.with(i, Session::tokens),
-        Command::Ast(i) => s.with(i, Session::ast),
+        Command::Run(i) => run_command(i, format),
+        Command::Check(p) => files::check_command(p, format),
+        Command::Fmt {
+            paths,
+            check,
+            digits,
+        } => files::fmt_command(paths, check, digits, format),
+        Command::Lint(p) => files::lint_command(p, format),
+        Command::Test(p) => test::test_command(p, format),
+        Command::Tokens(i) => tokens_command(i, format),
+        Command::Ast(i) => ast_command(i, format),
     }
 }
 
@@ -199,164 +285,52 @@ fn print_out(text: &str) {
     let _ = io::stdout().write_all(text.as_bytes());
 }
 
-struct Session {
-    sm: SourceMap,
-    names: Interner,
-    format: Format,
+fn tokens_command(input: Input, format: Format) -> ExitCode {
+    let mut s = Session::new(format, vec![]);
+    let (file, _) = match s.open(input) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let src = s.interp.sm.file(file).src.clone();
+    let (tokens, diags) = tokenize(&src, file, &mut s.interp.names);
+    print_out(&tokens::dump(&tokens, &s.interp.sm, &s.interp.names));
+    s.finish(&diags)
 }
 
-impl Session {
-    fn with(&mut self, input: Input, f: fn(&mut Self, FileId) -> ExitCode) -> ExitCode {
-        let loaded = match (input.code, input.file) {
-            (Some(code), _) => Ok(("<سطر الأوامر>".to_owned(), code)),
-            (None, Some(path)) => read(&path).map(|src| (path.display().to_string(), src)),
-            (None, None) => return ExitCode::from(2),
-        };
-        match loaded {
-            Ok((name, src)) => {
-                let file = self.sm.add(name, src);
-                f(self, file)
-            }
-            Err(d) => {
-                self.show(&[*d]);
-                ExitCode::FAILURE
-            }
-        }
-    }
-
-    fn show(&self, diags: &[Diagnostic]) {
-        if diags.is_empty() {
-            return;
-        }
-        let color =
-            io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-        let renderer: &dyn Renderer = match self.format {
-            Format::Full => &FullRenderer { color },
-            Format::Simple => &SimpleRenderer,
-            Format::Json => &JsonRenderer,
-        };
-        let text = render_all(diags, &self.sm, renderer, self.format == Format::Json);
-        let _ = io::stderr().write_all(text.as_bytes());
-    }
-
-    fn lex(&mut self, file: FileId) -> (Vec<Token>, Vec<Diagnostic>) {
-        tokenize(&self.sm.file(file).src, file, &mut self.names)
-    }
-
-    fn parse(&mut self, file: FileId) -> (Program, Vec<Diagnostic>) {
-        let (tokens, mut diags) = self.lex(file);
-        let (program, more) = dad_parser::parse(tokens, &self.sm.file(file).src);
-        diags.extend(more);
-        (program, diags)
-    }
-
-    /// كل ما يمنع تشغيل البرنامج، ويُعرف دون تشغيله.
-    fn diagnose(&mut self, file: FileId) -> (Program, Vec<Diagnostic>) {
-        let (program, mut diags) = self.parse(file);
-        if !diags.iter().any(Diagnostic::is_error) {
-            diags.extend(unsupported(&program));
-        }
-        (program, diags)
-    }
-
-    /// يعرض التشخيصات، ويرجع رمز الخروج: ١ عند وجود خطأ، والتحذيرات لا تُحسب.
-    fn finish(&self, diags: &[Diagnostic]) -> ExitCode {
-        self.show(diags);
-        if diags.iter().any(Diagnostic::is_error) {
-            ExitCode::FAILURE
-        } else {
-            ExitCode::SUCCESS
-        }
-    }
-
-    fn tokens(&mut self, file: FileId) -> ExitCode {
-        let (tokens, diags) = self.lex(file);
-        print_out(&tokens::dump(&tokens, &self.sm, &self.names));
-        self.finish(&diags)
-    }
-
-    fn ast(&mut self, file: FileId) -> ExitCode {
-        let (program, diags) = self.parse(file);
-        print_out(&dad_ast::print_program(&program, &self.sm, &self.names));
-        self.finish(&diags)
-    }
-
-    fn check(&mut self, file: FileId) -> ExitCode {
-        let diags = self.diagnose(file).1;
-        let code = self.finish(&diags);
-        if self.format != Format::Json {
-            let errors = diags.iter().filter(|d| d.is_error()).count();
-            let warnings = diags.len() - errors;
-            let warned = if warnings > 0 {
-                format!("، و{}", count_warnings(warnings))
-            } else {
-                String::new()
-            };
-            if errors == 0 {
-                print_out(&format!("لا توجد أخطاء{warned}\n"));
-            } else {
-                let _ = writeln!(io::stderr(), "\nالمجموع: {}{warned}", count_errors(errors));
-            }
-        } else if diags.is_empty() {
-            eprintln!("[]");
-        }
-        code
-    }
-
-    fn run(&mut self, file: FileId) -> ExitCode {
-        let (program, diags) = self.diagnose(file);
-        if diags.iter().any(Diagnostic::is_error) {
-            return self.finish(&diags);
-        }
-        self.show(&diags);
-        // في الطرفية يظهر كل سطر فوراً، وفي الملفات والأنابيب نجمع الكتابة لتكون أسرع.
-        let mut line;
-        let mut block;
-        let out: &mut dyn Write = if io::stdout().is_terminal() {
-            line = io::stdout();
-            &mut line
-        } else {
-            block = BufWriter::new(io::stdout());
-            &mut block
-        };
-        let mut input = io::stdin().lock();
-        let result = Interp::new(&self.sm, &mut self.names, out, &mut input).run(&program);
-        match result {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(d) => self.finish(&[*d]),
-        }
-    }
+fn ast_command(input: Input, format: Format) -> ExitCode {
+    let mut s = Session::new(format, vec![]);
+    let (file, _) = match s.open(input) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let src = s.interp.sm.file(file).src.clone();
+    let (tokens, mut diags) = tokenize(&src, file, &mut s.interp.names);
+    let (program, more) = dad_parser::parse(tokens, &src, &mut s.interp.names);
+    diags.extend(more);
+    print_out(&dad_ast::print_program(
+        &program,
+        &s.interp.sm,
+        &s.interp.names,
+    ));
+    s.finish(&diags)
 }
 
-fn read(path: &Path) -> Result<String, Box<Diagnostic>> {
-    let shown = path.display();
-    let bytes = std::fs::read(path).map_err(|e| {
-        let d = |m: String| Diagnostic::error(ErrorCode::FILE_READ, m);
-        let d = match e.kind() {
-            io::ErrorKind::NotFound => {
-                let d = d(format!("لم أجد الملف «{shown}»"));
-                let with_ext = path.with_extension("dad");
-                if path.extension().is_none() && with_ext.exists() {
-                    d.help(format!("هل تقصد «{}»؟", with_ext.display()))
-                } else {
-                    d.help("تأكد من اسم الملف، ومن أنك في المجلد الصحيح")
-                }
-            }
-            _ if path.is_dir() => {
-                d(format!("«{shown}» مجلد وليس ملفاً")).help("اكتب اسم ملف داخله، مثل: برنامج.dad")
-            }
-            _ => d(format!("تعذرت قراءة الملف «{shown}»"))
-                .note(format!("السبب من نظام التشغيل: {e}")),
-        };
-        Box::new(d)
-    })?;
-    String::from_utf8(bytes).map_err(|_| {
-        Box::new(
-            Diagnostic::error(
-                ErrorCode::FILE_ENCODING,
-                format!("الملف «{shown}» ليس نصاً بترميز UTF-8"),
-            )
-            .help("افتحه في محررك واحفظه من جديد بترميز UTF-8"),
-        )
-    })
+fn run_command(input: RunInput, format: Format) -> ExitCode {
+    let mut s = Session::new(format, input.args);
+    let (file, path) = match s.open(input.source) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let loaded = s.load(file, path.as_deref());
+    if loaded.diags.iter().any(Diagnostic::is_error) {
+        return s.finish(&loaded.diags);
+    }
+    s.show(&loaded.diags);
+    s.interp.take_modules(&s.loader.modules);
+    watch_interrupt();
+    let result = s.interp.run(loaded.id);
+    let code = s.stopped(result);
+    // نظام التشغيل يستعيد الذاكرة أسرع منا.
+    std::mem::forget(s);
+    code
 }

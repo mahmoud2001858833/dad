@@ -3,8 +3,9 @@
 use crate::Parser;
 use dad_ast::*;
 use dad_diagnostics::{Diagnostic, ErrorCode};
-use dad_lexer::{keyword_text, TokenKind};
+use dad_lexer::{keyword_text, normalize_ident, TokenKind};
 use dad_span::Span;
+use std::rc::Rc;
 use TokenKind::*;
 
 impl Parser<'_> {
@@ -114,10 +115,7 @@ impl Parser<'_> {
                 self.bump();
                 StmtKind::Pass
             }
-            KwRaise => {
-                self.bump();
-                StmtKind::Raise(self.optional_expr())
-            }
+            KwRaise => self.raise(),
             KwImport => self.import(),
             KwFrom => self.import_names(),
             KwNonlocal => {
@@ -143,6 +141,8 @@ impl Parser<'_> {
                 StmtKind::Del(list)
             }
             KwMatch | KwWith | KwAsync => self.not_yet_block(),
+            At => self.decorated(),
+            _ if self.in_class && self.at_operator_decl() => self.operator_decl(),
             KwElse | KwCatch | KwFinally | KwCase => self.misplaced_branch(),
             _ => self.expr_or_assign(),
         };
@@ -155,10 +155,6 @@ impl Parser<'_> {
                 start
             },
         }
-    }
-
-    fn optional_expr(&mut self) -> Option<Expr> {
-        (!matches!(self.peek(), Newline | Eof)).then(|| self.expr())
     }
 
     fn names(&mut self) -> Vec<dad_ast::Ident> {
@@ -177,6 +173,11 @@ impl Parser<'_> {
     fn var_decl(&mut self, is_const: bool) -> StmtKind {
         let word = if is_const { "ثابت" } else { "متغير" };
         self.bump();
+        if self.at(&LParen) {
+            let start = self.here();
+            let pattern = self.pattern();
+            return self.unpack(pattern.names, start, true, is_const);
+        }
         let Some(name) = self.ident(if is_const {
             "اسم الثابت"
         } else {
@@ -185,8 +186,7 @@ impl Parser<'_> {
             return StmtKind::Error;
         };
         if self.at(&Comma) {
-            self.multiple_not_yet();
-            return StmtKind::Error;
+            return self.unpack(vec![name], name.span, false, is_const);
         }
         let ty = self.eat(&Colon).then(|| self.type_expr());
         if self.panic {
@@ -253,15 +253,61 @@ impl Parser<'_> {
         }
     }
 
-    fn multiple_not_yet(&mut self) {
-        let d = Diagnostic::error(
-            ErrorCode::SYNTAX_NOT_YET,
-            "الإسناد إلى أكثر من متغير غير مدعوم بعد",
-        )
-        .label(self.here(), "هنا يبدأ المتغير الثاني")
-        .help("اكتب كل متغير في سطر مستقل")
-        .note("هذه الميزة قادمة مع القوائم والصفوف في المحطة (ب)");
-        self.fail(d);
+    /// متغير أ، ب = ...، أو متغير (أ، ب) = ...
+    fn unpack(
+        &mut self,
+        mut names: Vec<dad_ast::Ident>,
+        start: Span,
+        closed: bool,
+        is_const: bool,
+    ) -> StmtKind {
+        if !closed {
+            while self.eat(&Comma) {
+                names.extend(self.ident("اسم المتغير التالي"));
+            }
+        }
+        let span = start.to(self.previous());
+        if !self.expect(&Eq, "«=»") {
+            return StmtKind::Error;
+        }
+        let value = self.expr_list();
+        StmtKind::VarUnpack {
+            pattern: Pattern { names, span },
+            value,
+            is_const,
+        }
+    }
+
+    fn raise(&mut self) -> StmtKind {
+        let span = self.bump().span;
+        if matches!(self.peek(), Newline | Eof) {
+            if !self.in_handler {
+                self.report(
+                    Diagnostic::error(ErrorCode::RAISE_ALONE, "«ارفع» بلا خطأ بعدها")
+                        .label(span, "أي خطأ نرفع؟")
+                        .help("حدّد الخطأ، مثل: ارفع خطأ_قيمة(\"العمر لا يكون سالباً\")")
+                        .note("«ارفع» وحدها تعيد رفع الخطأ الحالي، وتعمل داخل «التقط» فقط"),
+                );
+            }
+            return StmtKind::Raise {
+                value: None,
+                cause: None,
+            };
+        }
+        let value = self.class_expr();
+        let because = !self.panic && self.at_word("بسبب");
+        if because {
+            self.bump();
+        }
+        StmtKind::Raise {
+            value: Some(value),
+            cause: because.then(|| self.expr()),
+        }
+    }
+
+    /// كلمة لها معنى في هذا المكان وحده، وتصلح اسماً في غيره.
+    fn at_word(&self, word: &str) -> bool {
+        matches!(self.peek(), TokenKind::Ident(s) if self.names.resolve(*s) == word)
     }
 
     fn expr_or_assign(&mut self) -> StmtKind {
@@ -278,14 +324,41 @@ impl Parser<'_> {
             SlashSlashEq => Some(BinOp::FloorDiv),
             PercentEq => Some(BinOp::Rem),
             StarStarEq => Some(BinOp::Pow),
-            Comma => {
-                self.multiple_not_yet();
-                return StmtKind::Error;
-            }
+            Comma => return self.assign_many(target),
             _ => return StmtKind::Expr(target),
         };
+        if !self.check_target(&target, op.is_none()) {
+            return StmtKind::Error;
+        }
+        self.bump();
+        let value = self.expr_list();
+        StmtKind::Assign { target, op, value }
+    }
+
+    /// أ، ب = ب، أ
+    fn assign_many(&mut self, first: Expr) -> StmtKind {
+        let mut targets = vec![first];
+        while !self.panic && self.eat(&Comma) && !self.at(&Eq) {
+            targets.push(self.expr());
+        }
+        if self.panic || !self.expect(&Eq, "«=» بعد أسماء المتغيرات") {
+            return StmtKind::Error;
+        }
+        for t in &targets {
+            if !self.check_target(t, false) {
+                return StmtKind::Error;
+            }
+        }
+        let value = self.expr_list();
+        StmtKind::AssignMany { targets, value }
+    }
+
+    fn check_target(&mut self, target: &Expr, maybe_compare: bool) -> bool {
         let what = match &target.kind {
-            ExprKind::Name(_) | ExprKind::Attr { .. } | ExprKind::Index { .. } => None,
+            ExprKind::Name(_)
+            | ExprKind::Attr { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Slice { .. } => None,
             ExprKind::Int(_) | ExprKind::Float(_) => Some("عدد"),
             ExprKind::Str(_) => Some("نص"),
             ExprKind::Bool(_) | ExprKind::Null => Some("قيمة ثابتة من قيم اللغة"),
@@ -298,15 +371,12 @@ impl Parser<'_> {
                 Diagnostic::error(ErrorCode::BAD_TARGET, format!("لا يمكن الإسناد إلى {what}"))
                     .label(target.span, "الطرف الأول يجب أن يكون اسم متغير")
                     .help("الاسم أولاً ثم القيمة، مثل: س = ٥");
-            if op.is_none() {
+            if maybe_compare {
                 d = d.help("إن كنت تقصد المقارنة، فاستخدم ==");
             }
             self.fail(d);
-            return StmtKind::Error;
         }
-        self.bump();
-        let value = self.expr();
-        StmtKind::Assign { target, op, value }
+        what.is_none()
     }
 
     // ───── الشروط والحلقات ─────
@@ -434,40 +504,230 @@ impl Parser<'_> {
 
     // ───── الدوال والأصناف ─────
 
+    /// `عامل + (ذات، آخر)` داخل صنف.
+    fn at_operator_decl(&self) -> bool {
+        self.at_word("عامل")
+            && !matches!(
+                self.peek_next(),
+                Eq | Dot | LParen | Comma | Colon | Newline | Eof
+            )
+    }
+
+    fn operator_decl(&mut self) -> StmtKind {
+        let open = self.open_block("عامل");
+        let start = self.pos;
+        self.bump();
+        let op = self.bump();
+        let text = match op.kind {
+            Plus | Minus | Star | Slash | SlashSlash | Percent | StarStar | EqEq | NotEq | Lt
+            | Gt | LtEq | GtEq => self.text(op.span).to_owned(),
+            LBracket if self.at(&RBracket) => {
+                self.bump();
+                if self.eat(&Eq) { "[]=" } else { "[]" }.to_owned()
+            }
+            _ => {
+                let shown = self.text(op.span).to_owned();
+                let d = Diagnostic::error(
+                    ErrorCode::BAD_OPERATOR,
+                    format!("لا يمكن تعريف العامل «{shown}»"),
+                )
+                .label(op.span, "ليس من العوامل التي يعرّفها الصنف")
+                .help("المتاح: + - * / // % ** == != < > <= >= [] []=");
+                self.fail(d);
+                String::new()
+            }
+        };
+        let span = self.toks[start].span.to(self.previous());
+        let mut name = format!("عامل {text}");
+        let params = if !self.panic && self.at(&LParen) {
+            self.params()
+        } else {
+            if !self.panic {
+                self.unexpected("«(» بعد العامل");
+            }
+            vec![]
+        };
+        // عامل - (ذات) بمعامل واحد هو الإشارة السالبة.
+        let unary = text == "-" && params.len() == 1;
+        if unary {
+            name.push_str(" (ذات)");
+        }
+        let wants = match text.as_str() {
+            "[]=" => 3,
+            _ if unary => 1,
+            _ => 2,
+        };
+        if !self.panic && params.len() != wants {
+            let example = if wants == 3 {
+                "(ذات، المفتاح، القيمة)"
+            } else {
+                "(ذات، آخر)"
+            };
+            self.report(
+                Diagnostic::error(
+                    ErrorCode::BAD_OPERATOR,
+                    if wants == 3 {
+                        "العامل «[]=» له ثلاثة معاملات".to_owned()
+                    } else {
+                        format!("العامل «{text}» له معاملان")
+                    },
+                )
+                .label(span, "عدد المعاملات غير صحيح")
+                .help(format!("اكتبه هكذا: عامل {text} {example}")),
+            );
+        }
+        let sym = self.names.intern(&name);
+        self.func_rest(open, start, Some(dad_ast::Ident::new(sym, span)), params)
+    }
+
+    /// @خاصية ثم دالة في السطر التالي.
+    fn decorated(&mut self) -> StmtKind {
+        let mut decorators = vec![];
+        let first = self.pos;
+        while self.at(&At) {
+            let at = self.bump().span;
+            let Some(name) = self.ident("اسم المزخرف") else {
+                return StmtKind::Error;
+            };
+            let known = matches!(self.names.resolve(name.sym), "خاصية" | "ثابتة" | "صنفية");
+            if !known || !self.in_class {
+                let shown = self.text(name.span).to_owned();
+                let mut d = Diagnostic::error(
+                    ErrorCode::SYNTAX_NOT_YET,
+                    if known {
+                        format!("«@{shown}» خارج أي صنف")
+                    } else {
+                        format!("المزخرف «@{shown}» غير مدعوم بعد")
+                    },
+                )
+                .label(at.to(name.span), "مزخرف في غير مكانه");
+                d = d.help("المتاح اليوم داخل الأصناف: @خاصية و@ثابتة و@صنفية");
+                self.fail(d);
+                return StmtKind::Error;
+            }
+            decorators.push(name);
+            if decorators.len() > 1 {
+                self.report(
+                    Diagnostic::error(
+                        ErrorCode::SYNTAX_NOT_YET,
+                        "أكثر من مزخرف على دالة واحدة غير مدعوم",
+                    )
+                    .label(name.span, "المزخرف الثاني")
+                    .help("اختر واحداً منها"),
+                );
+            }
+            self.skip_newlines();
+        }
+        if !self.at(&KwFunc) || *self.peek_next() == LParen {
+            self.unexpected("«دالة» بعد المزخرف");
+            return StmtKind::Error;
+        }
+        let doc = self.docs.get(&first).cloned();
+        match self.func_decl() {
+            StmtKind::FuncDecl(mut f) => {
+                if let Some(f) = Rc::get_mut(&mut f) {
+                    f.decorators = decorators;
+                    f.doc = f.doc.take().or(doc);
+                }
+                StmtKind::FuncDecl(f)
+            }
+            other => other,
+        }
+    }
+
     fn func_decl(&mut self) -> StmtKind {
         let open = self.open_block("دالة");
         let start = self.pos;
         self.bump();
-        let name = self.ident("اسم الدالة");
+        // داخل الصنف تُستدعى الدالة بعد نقطة، فلا التباس مع كلمات اللغة.
+        let name = if self.in_class && *self.peek_next() == LParen {
+            self.attr_name("اسم الدالة")
+        } else {
+            self.ident("اسم الدالة")
+        };
         let mut params = vec![];
-        let mut ret = None;
         if !self.panic {
             if self.at(&LParen) {
                 params = self.params();
-                if !self.panic && self.eat(&Arrow) {
-                    ret = Some(self.type_expr());
-                }
             } else {
                 self.unexpected("«(» بعد اسم الدالة");
             }
         }
+        self.func_rest(open, start, name, params)
+    }
+
+    /// ما بعد المعاملات: النوع والجسم.
+    fn func_rest(
+        &mut self,
+        open: crate::blocks::OpenBlock,
+        start: usize,
+        name: Option<dad_ast::Ident>,
+        params: Vec<Param>,
+    ) -> StmtKind {
+        let ret = (!self.panic && self.eat(&Arrow)).then(|| self.type_expr());
+        let head = self.toks[start].span.to(self.previous());
+        if self.in_class && !self.panic {
+            if let Some(name) = name {
+                self.check_self(start, name, &params);
+            }
+        }
         self.header_end(start, "دالة");
-        let (loops, in_function) = (self.loops, self.in_function);
-        self.loops = 0;
-        self.in_function = true;
+        let saved = (self.loops, self.in_function, self.in_class, self.in_handler);
+        (self.loops, self.in_function, self.in_class, self.in_handler) = (0, true, false, false);
         let body = self.block(&[KwEnd]);
-        self.loops = loops;
-        self.in_function = in_function;
+        (self.loops, self.in_function, self.in_class, self.in_handler) = saved;
         self.close_block(open);
         match name {
-            Some(name) => StmtKind::FuncDecl(FuncDecl {
-                name,
+            Some(name) => StmtKind::FuncDecl(Rc::new(FuncDecl {
+                name: Some(name),
+                decorators: vec![],
+                doc: self.docs.get(&start).cloned(),
+                head,
                 params,
                 ret,
                 body,
-            }),
+            })),
             None => StmtKind::Error,
         }
+    }
+
+    /// أشهر خطأ في الأصناف: نسيان «ذات».
+    fn check_self(&mut self, start: usize, name: dad_ast::Ident, params: &[Param]) {
+        let first = params.first();
+        let decorator = self.toks[..start]
+            .iter()
+            .rev()
+            .find(|t| t.kind != Newline)
+            .filter(|t| matches!(t.kind, TokenKind::Ident(_)))
+            .filter(|t| self.src[..t.span.start as usize].trim_end().ends_with('@'))
+            .map(|t| normalize_ident(self.text(t.span)));
+        let ok = match decorator.as_deref() {
+            Some("ثابتة") => true,
+            Some("صنفية") => first.is_some_and(|p| p.kind == ParamKind::Normal),
+            _ => first.is_some_and(|p| {
+                p.kind == ParamKind::Normal && self.names.resolve(p.name.sym) == "ذات"
+            }),
+        };
+        if ok {
+            return;
+        }
+        let shown = self.text(name.span).to_owned();
+        let own = if decorator.is_some_and(|d| d == "صنفية") {
+            "الصنف"
+        } else {
+            "ذات"
+        };
+        let rest: Vec<&str> = params.iter().map(|p| self.text(p.name.span)).collect();
+        let all = [&[own], rest.as_slice()].concat().join("، ");
+        self.report(
+            Diagnostic::error(
+                ErrorCode::MISSING_SELF,
+                format!("«{shown}» داخل الصنف تحتاج «{own}» كمعامل أول"),
+            )
+            .label(name.span, format!("ينقص «{own}»"))
+            .help(format!("اكتبها هكذا: {shown}({all})"))
+            .note("«ذات» هي الكائن الذي استُدعيت عليه الدالة. دالة لا تحتاجه اكتب فوقها @ثابتة"),
+        );
     }
 
     pub fn params(&mut self) -> Vec<Param> {
@@ -547,7 +807,7 @@ impl Parser<'_> {
                     .help("لعرض قيمة على الشاشة استخدم: اطبع(...)"),
             );
         }
-        StmtKind::Return(self.optional_expr())
+        StmtKind::Return((!matches!(self.peek(), Newline | Eof)).then(|| self.expr_list()))
     }
 
     fn class_decl(&mut self) -> StmtKind {
@@ -555,14 +815,12 @@ impl Parser<'_> {
         let start = self.pos;
         self.bump();
         let name = self.ident("اسم الصنف");
-        let parent = (!self.panic && self.eat(&KwInherits)).then(|| self.expr());
+        let parent = (!self.panic && self.eat(&KwInherits)).then(|| self.class_expr());
         self.header_end(start, "صنف");
-        let (loops, in_function) = (self.loops, self.in_function);
-        self.loops = 0;
-        self.in_function = false;
+        let saved = (self.loops, self.in_function, self.in_class, self.in_handler);
+        (self.loops, self.in_function, self.in_class, self.in_handler) = (0, false, true, false);
         let body = self.block(&[KwEnd]);
-        self.loops = loops;
-        self.in_function = in_function;
+        (self.loops, self.in_function, self.in_class, self.in_handler) = saved;
         for s in &body.stmts {
             if !matches!(
                 s.kind,
@@ -580,7 +838,12 @@ impl Parser<'_> {
         }
         self.close_block(open);
         match name {
-            Some(name) => StmtKind::ClassDecl(ClassDecl { name, parent, body }),
+            Some(name) => StmtKind::ClassDecl(ClassDecl {
+                name,
+                parent,
+                doc: self.docs.get(&start).cloned(),
+                body,
+            }),
             None => StmtKind::Error,
         }
     }
@@ -610,7 +873,22 @@ impl Parser<'_> {
                 finally = Some(self.block(ENDS));
                 continue;
             }
-            let error = (!matches!(self.peek(), Newline | Eof | KwAs | Colon)).then(|| self.expr());
+            let error = if matches!(self.peek(), Newline | Eof | KwAs | Colon) {
+                let end = tok.span.end_point();
+                self.report(
+                    Diagnostic::error(ErrorCode::CATCH_ALL, "«التقط» بلا نوع الخطأ")
+                        .label(tok.span, "أي خطأ نلتقط؟")
+                        .help("حدّد النوع، مثل: التقط خطأ_قيمة")
+                        .help("لالتقاط كل الأخطاء اكتب: التقط خطأ")
+                        .fix("التقط كل الأخطاء", end, " خطأ"),
+                );
+                Expr {
+                    kind: ExprKind::Error,
+                    span: tok.span,
+                }
+            } else {
+                self.class_expr()
+            };
             let name = if !self.panic && self.eat(&KwAs) {
                 self.ident("اسم الخطأ")
             } else {
@@ -618,10 +896,13 @@ impl Parser<'_> {
             };
             let span = tok.span.to(self.previous());
             self.header_end(start, "التقط");
+            let outer = std::mem::replace(&mut self.in_handler, true);
+            let body = self.block(ENDS);
+            self.in_handler = outer;
             handlers.push(CatchClause {
                 error,
                 name,
-                body: self.block(ENDS),
+                body,
                 span,
             });
         }
@@ -665,7 +946,11 @@ impl Parser<'_> {
         self.bump();
         let path = self.dotted();
         let alias = self.alias();
-        StmtKind::Import(ImportStmt::Module { path, alias })
+        StmtKind::Import(ImportStmt::Module {
+            path,
+            alias,
+            targets: vec![],
+        })
     }
 
     fn import_names(&mut self) -> StmtKind {
@@ -680,14 +965,31 @@ impl Parser<'_> {
             self.dotted()
         };
         self.expect(&KwImport, "«استورد»");
+        if !self.panic && self.at(&Star) {
+            let d = Diagnostic::error(ErrorCode::IMPORT_ALL, "«استورد *» غير موجودة في ضاد")
+                .label(self.here(), "اكتب الأسماء التي تحتاجها")
+                .help("اذكر الأسماء: من رياضيات استورد جذر، ط")
+                .help("أو استورد الوحدة كلها واستخدم اسمها: استورد رياضيات، ثم رياضيات.جذر(٩)")
+                .note("بهذا يعرف القارئ من أين جاء كل اسم");
+            self.fail(d);
+        }
         let mut names = vec![];
-        while let Some(n) = self.ident("اسم لاستيراده") {
-            names.push((n, self.alias()));
+        while let Some(name) = self.ident("اسم لاستيراده") {
+            names.push(ImportName {
+                name,
+                alias: self.alias(),
+                module: None,
+            });
             if self.panic || !self.eat(&Comma) {
                 break;
             }
         }
-        StmtKind::Import(ImportStmt::Names { level, path, names })
+        StmtKind::Import(ImportStmt::Names {
+            level,
+            path,
+            names,
+            targets: vec![],
+        })
     }
 
     // ───── ميزات قادمة ─────

@@ -80,7 +80,7 @@ impl Parser<'_> {
         loop {
             self.skip_newlines();
             if matches!(self.peek(), Eof) || ends.contains(self.peek()) {
-                return Block { stmts };
+                return Block::new(stmts);
             }
             stmts.push(self.stmt_line());
         }

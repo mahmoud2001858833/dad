@@ -106,6 +106,25 @@ impl Printer<'_> {
                 self.node(&format!("{kind} {}", self.typed(*name, ty)), at);
                 self.nest(|p| p.expr(value));
             }
+            StmtKind::VarUnpack {
+                pattern,
+                value,
+                is_const,
+            } => {
+                let kind = if *is_const { "ثابت" } else { "متغير" };
+                self.node(
+                    &format!("{kind} «{}»", self.name_list(&pattern.names, "، ")),
+                    at,
+                );
+                self.nest(|p| p.expr(value));
+            }
+            StmtKind::AssignMany { targets, value } => {
+                self.node("إسناد متعدد", at);
+                self.nest(|p| {
+                    p.part("إلى", |p| targets.iter().for_each(|t| p.expr(t)));
+                    p.expr(value);
+                });
+            }
             StmtKind::Assign { target, op, value } => {
                 self.node(&format!("إسناد {}=", op.map_or("", BinOp::text)), at);
                 self.nest(|p| {
@@ -157,13 +176,22 @@ impl Printer<'_> {
             StmtKind::Continue => self.node("تابع", at),
             StmtKind::Pass => self.node("تجاوز", at),
             StmtKind::Return(e) => self.optional("أرجع", e, at),
-            StmtKind::Raise(e) => self.optional("ارفع", e, at),
+            StmtKind::Raise { value, cause } => {
+                self.optional("ارفع", value, at);
+                if let Some(c) = cause {
+                    self.nest(|p| p.part("بسبب", |p| p.expr(c)));
+                }
+            }
             StmtKind::FuncDecl(f) => {
                 let ret = f
                     .ret
                     .as_ref()
                     .map_or(String::new(), |t| format!(" -> {}", self.ty(t)));
-                self.node(&format!("دالة {}{ret}", self.name(f.name)), at);
+                let name = f.name.map_or(String::new(), |n| self.name(n));
+                for d in &f.decorators {
+                    self.line(&format!("@{}", self.names.resolve(d.sym)));
+                }
+                self.node(&format!("دالة {name}{ret}"), at);
                 self.nest(|p| {
                     p.params(&f.params);
                     p.block("الجسم", &f.body);
@@ -192,9 +220,7 @@ impl Printer<'_> {
                             .map_or(String::new(), |n| format!(" باسم {}", p.name(n)));
                         p.node(&format!("التقط{name}"), h.span);
                         p.nest(|p| {
-                            if let Some(e) = &h.error {
-                                p.part("النوع", |p| p.expr(e));
-                            }
+                            p.part("النوع", |p| p.expr(&h.error));
                             p.block("الجسم", &h.body);
                         });
                     }
@@ -203,19 +229,21 @@ impl Printer<'_> {
                     }
                 });
             }
-            StmtKind::Import(ImportStmt::Module { path, alias }) => {
+            StmtKind::Import(ImportStmt::Module { path, alias, .. }) => {
                 let alias = alias.map_or(String::new(), |a| format!(" باسم {}", self.name(a)));
                 self.node(
                     &format!("استورد «{}»{alias}", self.name_list(path, ".")),
                     at,
                 );
             }
-            StmtKind::Import(ImportStmt::Names { level, path, names }) => {
+            StmtKind::Import(ImportStmt::Names {
+                level, path, names, ..
+            }) => {
                 let list: Vec<String> = names
                     .iter()
-                    .map(|(n, a)| match a {
-                        Some(a) => format!("{} باسم {}", self.name(*n), self.name(*a)),
-                        None => self.name(*n),
+                    .map(|n| match n.alias {
+                        Some(a) => format!("{} باسم {}", self.name(n.name), self.name(a)),
+                        None => self.name(n.name),
                     })
                     .collect();
                 let from = format!("{}{}", ".".repeat(*level), self.name_list(path, "."));
@@ -383,11 +411,15 @@ impl Printer<'_> {
                     }
                 });
             }
-            ExprKind::Lambda { params, body } => {
+            ExprKind::Lambda(f) => {
                 self.node("دالة مجهولة", at);
                 self.nest(|p| {
-                    p.params(params);
-                    p.expr(body);
+                    p.params(&f.params);
+                    for s in &f.body.stmts {
+                        if let StmtKind::Return(Some(e)) = &s.kind {
+                            p.expr(e);
+                        }
+                    }
                 });
             }
             ExprKind::IfExpr { cond, then, else_ } => {

@@ -6,16 +6,29 @@ use unicode_normalization::UnicodeNormalization;
 ///
 /// للمقارنة فقط: رسائل الأخطاء تعرض الاسم كما كتبه المستخدم.
 pub fn normalize_ident(s: &str) -> String {
-    s.nfc()
-        .filter(|c| {
-            !is_diacritic(*c) && *c != '\u{0640}' && !is_zero_width(*c) && !is_direction_control(*c)
-        })
+    marks_removed(s)
         .map(|c| match c {
             'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
             'ى' => 'ي',
             c => c,
         })
         .collect()
+}
+
+fn marks_removed(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.nfc().filter(|c| {
+        !is_diacritic(*c) && *c != '\u{0640}' && !is_zero_width(*c) && !is_direction_control(*c)
+    })
+}
+
+/// الاسم بلا زخرفة: يحذف التشكيل والتطويل، ويبقي الهمزات كما كُتبت.
+pub fn strip_marks(s: &str) -> String {
+    marks_removed(s).collect()
+}
+
+/// يحذف التشكيل وحده، ويبقي كل شيء آخر.
+pub fn strip_diacritics(s: &str) -> String {
+    s.chars().filter(|c| !is_diacritic(*c)).collect()
 }
 
 pub(crate) fn is_diacritic(c: char) -> bool {
