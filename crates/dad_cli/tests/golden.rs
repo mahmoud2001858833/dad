@@ -5,10 +5,11 @@
 //! - tests/dis      `dad dis`     والتعليمات في .dis
 //! - tests/run      `dad run`     والناتج في .out، والإدخال اختيارياً في .in
 //! - tests/errors   `dad run`     ورسالة الخطأ في .err (ومعها .simple و.json إن وُجدا)
-//! - tests/{functions,data,exceptions,classes}  مجلدا run وerrors لكل موضوع
+//! - tests/{functions,data,exceptions,classes,advanced}  مجلدا run وerrors لكل موضوع
 //! - tests/lint     `dad lint`    والنصائح في .lint
 //! - tests/fmt      `dad fmt`     والشكل القياسي في .منسق
 //! - tests/modules  مشاريع من عدة ملفات
+//! - tests/stdlib   وحدات المكتبة، في مجلد مؤقت
 //! - examples       `dad run`     والناتج في tests/examples
 //!
 //! DAD_BLESS=1 يحدّث الملفات المتوقعة. راجع الفرق قبل اعتماده.
@@ -86,6 +87,16 @@ fn run_both(dir: &Path, args: &[&str], input: &str, s: &mut Suite) -> Ran {
         dad(dir, &all, input)
     };
     let (vm, tree) = (with("vm"), with("tree"));
+    // ما يتجاوز النواة يرفضه المفسّر الشجري قبل أن يبدأ. الملف يصرّح بذلك في أوله.
+    let last = args.last().copied().unwrap_or_default();
+    let src = std::fs::read_to_string(dir.join(last)).unwrap_or_default();
+    let refused = tree.out.is_empty() && tree.err.contains("[ض٠٢١٥]");
+    if vm_only(&src) || args.first() == Some(&"-c") && refused {
+        if !refused && vm.out == tree.out {
+            s.fail(last, "  المحركان متفقان، فاحذف منه «# للآلة الافتراضية فقط»");
+        }
+        return vm;
+    }
     let shown = |r: &Ran| format!("{}--- {}\n{}", r.out, r.code, r.err);
     if shown(&vm) != shown(&tree) {
         let why = format!(
@@ -282,6 +293,179 @@ fn classes() {
     topic("classes", 50);
 }
 
+/// المولدات والمزخرفات والمطابقة والبرمجة غير المتزامنة.
+#[test]
+fn advanced() {
+    topic("advanced", 30);
+}
+
+/// وحدات المكتبة. كل برنامج يعمل في مجلد مؤقت فارغ، فيقرأ ويكتب بحرية، ومساره لا يظهر في الناتج.
+#[test]
+fn stdlib() {
+    let mut s = Suite::default();
+    let base = root().join("tests/stdlib");
+    for (dir, fails) in [("run", false), ("errors", true)] {
+        let dir = std::fs::canonicalize(base.join(dir)).unwrap();
+        stdlib_dir(&dir, &dir, fails, &mut s);
+    }
+    let examples = std::fs::canonicalize(root().join("examples/stdlib")).unwrap();
+    stdlib_dir(
+        &examples,
+        &root().join("tests/examples/stdlib"),
+        false,
+        &mut s,
+    );
+    s.done(40);
+}
+
+fn stdlib_dir(dir: &Path, expected: &Path, fails: bool, s: &mut Suite) {
+    let shown = |r: &Ran, temp: &Path| {
+        let text = match (r.out.is_empty(), r.err.is_empty()) {
+            (_, true) => r.out.clone(),
+            (true, _) => r.err.clone(),
+            _ => format!("{}--- ثم الخطأ ---\n{}", r.out, r.err),
+        };
+        let temp = temp.display().to_string();
+        let text = text.replace(&temp, "<المؤقت>");
+        text.replace(&format!("{}/", dir.display()), "")
+    };
+    let all = programs(dir);
+    let results = in_parallel(&all, |(name, path)| {
+        let input =
+            std::fs::read_to_string(expected.join(format!("{name}.in"))).unwrap_or_default();
+        let run = |engine: &str| {
+            let temp =
+                Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("stdlib-{engine}-{name}"));
+            let _ = std::fs::remove_dir_all(&temp);
+            std::fs::create_dir_all(&temp).unwrap();
+            let temp = std::fs::canonicalize(&temp).unwrap();
+            let file = path.display().to_string();
+            let args = ["run", "--max-depth", "10000", "--interp", engine, &file];
+            let r = dad(&temp, &args, &input);
+            (shown(&r, &temp), r.ok && r.err.is_empty())
+        };
+        let vm = run("vm");
+        let src = std::fs::read_to_string(path).unwrap();
+        let tree = (!vm_only(&src)).then(|| run("tree"));
+        // الأمثلة يقرؤها المتعلم، فلا نضع في أولها علامة للاختبار.
+        let refused = |t: &(String, bool)| t.0.contains("[ض٠٢١٥]") && src.contains("غير_متزامن");
+        (vm, tree.filter(|t| !refused(t)))
+    });
+    for ((name, path), ((text, ok), tree)) in all.iter().zip(results) {
+        if tree.is_some_and(|t| t.0 != text) {
+            s.fail(name, "  المحركان اختلفا");
+        }
+        if ok == fails {
+            s.count += 1;
+            s.fail(name, &format!("  لم ينتهِ كما يجب:\n{text}"));
+            continue;
+        }
+        let file = expected.join(path.file_name().unwrap());
+        s.compare(
+            name,
+            &file.with_extension(if fails { "err" } else { "out" }),
+            &text,
+        );
+    }
+}
+
+/// برنامج يستعمل ما يتجاوز نواة اللغة (SPEC)، فلا يعمل في المفسّر الشجري.
+fn vm_only(src: &str) -> bool {
+    src.lines().next() == Some("# للآلة الافتراضية فقط")
+}
+
+/// ينفذ العمل على كل العناصر في عدة خيوط، ويرجع النتائج بترتيبها.
+fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(item) = items.get(i) else { break };
+                let r = work(item);
+                done.lock().unwrap().push((i, r));
+            });
+        }
+    });
+    let mut all = done.into_inner().unwrap();
+    all.sort_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, r)| r).collect()
+}
+
+/// كل «مثال:» في شرح المكتبة: ما له ناتج بعد ← يعطيه حقاً، وغيره على الأقل بلا أخطاء.
+/// `dad typecheck`: كل ملف في tests/types/errors فيه خطأ نوع. وما يعمل بلا خطأ لا إنذار فيه.
+#[test]
+fn types() {
+    let mut s = Suite::default();
+    let dir = root().join("tests/types/errors");
+    let results = in_parallel(&programs(&dir), |(_, path)| {
+        let file = path.file_name().unwrap().to_str().unwrap();
+        dad(&dir, &["typecheck", file], "")
+    });
+    for ((name, path), r) in programs(&dir).iter().zip(results) {
+        if r.ok || !r.err.contains("[ض٠٧") {
+            s.fail(name, "  لم يجد فيه خطأ نوع");
+        }
+        s.compare(name, &path.with_extension("err"), &r.err);
+    }
+    let clean = root().join("tests/types/clean");
+    for (name, _) in programs(&clean) {
+        let r = dad(&clean, &["run", &format!("{name}.dad")], "");
+        if !r.ok {
+            s.fail(&name, &r.err);
+        }
+    }
+    for path in ["tests/types/clean", "examples", "std", "benches"] {
+        s.count += 1;
+        let r = dad(&root(), &["typecheck", path], "");
+        if !r.ok || !r.err.is_empty() {
+            s.fail(path, &format!("  إنذار كاذب:\n{}", r.err));
+        }
+    }
+    s.done(24);
+}
+
+#[test]
+fn library_examples_are_true() {
+    let mut s = Suite::default();
+    let modules = dad_doc::library();
+    let results = in_parallel(&modules, |m| {
+        let mut src = format!("استورد {}\n", m.name);
+        let mut want = vec![];
+        let members = m
+            .items
+            .iter()
+            .flat_map(|i| std::iter::once(i).chain(&i.members));
+        for (n, (code, result)) in members.flat_map(|i| &i.doc.examples).enumerate() {
+            match result {
+                Some(r) => {
+                    src += &format!("اطبع(تمثيل({code}))\n");
+                    want.push(r.clone());
+                }
+                None => src += &format!("متغير _م{n} = دالة() => {code}\n"),
+            }
+        }
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let runs = ["vm", "tree"].map(|e| dad(dir, &["run", "--interp", e, "-c", &src], ""));
+        (want, runs)
+    });
+    for (m, (want, runs)) in modules.iter().zip(results) {
+        for r in runs {
+            s.count += 1;
+            let want: String = want.iter().map(|w| format!("{w}\n")).collect();
+            // «متزامن» و«توازي» خارج نواة اللغة، فلا يشغلهما المفسّر الشجري.
+            if r.err.contains("[ض٠٢١٥]") {
+                continue;
+            }
+            if r.out != want || !r.ok {
+                s.fail(&m.name, &(diff(&want, &r.out) + &r.err));
+            }
+        }
+    }
+    s.done(10);
+}
+
 /// كل مجلد مشروع من عدة ملفات يبدأ من رئيسي.dad، والناتج والأخطاء معاً في «متوقع.out».
 #[test]
 fn modules() {
@@ -383,6 +567,10 @@ fn explanations_are_true() {
             .next()
             .unwrap_or("")
             .to_owned();
+        // لا يقع إلا في المتصفح، ويختبره crates/dad_wasm.
+        if code == "ض٠٥٠٦" {
+            continue;
+        }
         let mut heading = "";
         let mut lines = text.lines();
         let (mut wrong, mut right) = (0, 0);
@@ -400,8 +588,13 @@ fn explanations_are_true() {
                 .collect();
             // رموز المدقق «ق» نصائح يعطيها dad lint، والمثال الصحيح يخلو منها ويعمل.
             let lint = code.starts_with('ق');
+            let types = code.starts_with("ض٠٧");
             let r = match (lint, heading.contains("خاطئ")) {
+                (_, true) if types => dad(&dir, &["typecheck", "-c", &src], ""),
                 (true, true) => dad(&dir, &["lint", "-c", &src], ""),
+                (_, true) if code == "ض٠٢١٥" => {
+                    dad(&dir, &["run", "--interp", "tree", "-c", &src], "")
+                }
                 _ => run_both(&dir, &["-c", &src], "٥\n٥\n٥\n", &mut s),
             };
             s.count += 1;

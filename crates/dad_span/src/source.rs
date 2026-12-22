@@ -120,6 +120,12 @@ impl SourceMap {
         FileId(self.files.len() as u32 - 1)
     }
 
+    /// نص جديد للملف نفسه: المحرر يرسل كل تعديل، ومن أشار إلى الملف يبقى رقمه صحيحاً.
+    pub fn replace(&mut self, id: FileId, src: impl Into<String>) {
+        let file = &mut self.files[id.0 as usize];
+        *file = SourceFile::new(std::mem::take(&mut file.name), src.into());
+    }
+
     pub fn file(&self, id: FileId) -> &SourceFile {
         &self.files[id.0 as usize]
     }

@@ -4,7 +4,7 @@
 
 use dad_diagnostics::{render_all, Diagnostic, SimpleRenderer};
 use dad_loader::{Loader, Shared};
-use dad_runtime::{Engine, Runtime, Stop, NATIVE_MODULES};
+use dad_runtime::{Engine, Runtime, Stop};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -524,7 +524,7 @@ fn run(src: &str, engine: &'static dyn Engine) -> Option<String> {
         engine,
     );
     rt.max_calls = 100;
-    let mut loader = Loader::new(rt.builtin_ids(), NATIVE_MODULES);
+    let mut loader = Loader::new(rt.builtin_ids(), rt.install(dad_std::MODULES));
     let file = rt.sm.add("برنامج", src);
     let mut shared = Shared {
         sm: &mut rt.sm,

@@ -12,6 +12,9 @@ impl Tree<'_> {
         let Body::Tree(decl, scope) = &f.body else {
             return Ok(Value::Null);
         };
+        if decl.is_async || decl.generator {
+            return Err(crate::beyond_core(a.span, "المولدات والدوال غير المتزامنة"));
+        }
         self.tick(a.span)?;
         if self.calls >= self.max_calls || self.stack_low() {
             return Err(self.too_deep(a.span));

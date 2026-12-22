@@ -117,16 +117,22 @@ fn class_for(code: ErrorCode) -> &'static str {
         | ErrorCode::BAD_KEY
         | ErrorCode::BAD_RAISE
         | ErrorCode::BAD_PARENT => "خطأ_نوع",
-        ErrorCode::BAD_CONVERSION | ErrorCode::BAD_ARGUMENT | ErrorCode::UNPACK_COUNT => "خطأ_قيمة",
+        ErrorCode::BAD_CONVERSION
+        | ErrorCode::BAD_ARGUMENT
+        | ErrorCode::BAD_FORMAT
+        | ErrorCode::FILE_ENCODING
+        | ErrorCode::UNPACK_COUNT => "خطأ_قيمة",
         ErrorCode::BAD_INDEX => "خطأ_فهرس",
         ErrorCode::MISSING_KEY => "خطأ_مفتاح",
         ErrorCode::UNDEFINED => "خطأ_اسم",
         ErrorCode::NO_ATTRIBUTE | ErrorCode::CONST_ASSIGN => "خطأ_خاصية",
-        ErrorCode::INPUT_ENDED => "خطأ_نظام",
+        ErrorCode::INPUT_ENDED | ErrorCode::FILE_ACTION | ErrorCode::FILE_READ => "خطأ_نظام",
+        ErrorCode::NETWORK => "خطأ_اتصال",
         ErrorCode::MODULE_NOT_FOUND => "خطأ_استيراد",
         ErrorCode::TOO_DEEP => "خطأ_تكرار_عميق",
         ErrorCode::ASSERT_FAILED => "خطأ_تأكيد",
         ErrorCode::STOP_ITERATION => "توقف_التكرار",
+        ErrorCode::GENERATOR_STATE => "خطأ_قيمة",
         ErrorCode::INTERRUPTED => "مقاطعة_المستخدم",
         _ => "خطأ",
     }
@@ -157,6 +163,8 @@ pub const HIERARCHY: &[(&str, &str)] = &[
     ("توقف_التكرار", "استثناء"),
     ("خروج_النظام", "استثناء"),
     ("مقاطعة_المستخدم", "استثناء"),
+    ("إغلاق_المولد", "استثناء"),
+    ("خطأ_ملغى", "استثناء"),
 ];
 
 impl Runtime {
@@ -363,6 +371,13 @@ impl Runtime {
         Stop::Error(Box::new(self.describe(&i, &mut seen)))
     }
 
+    /// يعرض خطأ لن يوقف البرنامج.
+    pub fn report(&mut self, i: &Gc<Instance>, note: String) {
+        self.flush();
+        let d = self.describe(i, &mut vec![]).note(note);
+        (self.show_error)(&self.sm, &d);
+    }
+
     /// تشخيص كامل للاستثناء: مكانه، وسلسلة استدعائه، وما أدى إليه.
     fn describe(&mut self, i: &Gc<Instance>, seen: &mut Vec<usize>) -> Diagnostic {
         seen.push(i.address());
@@ -372,11 +387,27 @@ impl Runtime {
         };
         // أول مكان في السلسلة هو مكان الرفع نفسه. وما رُفع داخل المكتبة القياسية نعرضه عند
         // السطر الذي استدعاها، لأنه السطر الذي يستطيع المستخدم إصلاحه.
-        let mine = |s: &Span| !dad_loader::is_std(&self.sm.file(s.file).name);
+        let std: Vec<_> = (trace.iter().map(|(_, s)| *s).chain(at))
+            .chain(diag.iter().flat_map(|d| d.labels.iter().map(|l| l.span)))
+            .map(|s| s.file)
+            .filter(|f| dad_loader::is_std(&self.sm.file(*f).name))
+            .collect();
+        let mine = |s: &Span| !std.contains(&s.file);
         let places = trace.iter().map(|(_, s)| *s).chain(at);
         let place = places.clone().find(mine).or_else(|| places.clone().next());
+        let user = places.clone().find(mine);
         let mut d = match diag {
-            Some(d) => *d,
+            Some(d) => {
+                let mut d = *d;
+                if let (Some(at), Some(l)) = (user, d.labels.first().cloned()) {
+                    if !mine(&l.span) {
+                        d.labels.clear();
+                        d.fixes.clear();
+                        d = d.label(at, l.text);
+                    }
+                }
+                d
+            }
             None => {
                 let shown = self
                     .show(
@@ -396,6 +427,10 @@ impl Runtime {
                     None => d,
                 }
             }
+        };
+        let trace: Vec<_> = match user {
+            Some(_) => trace.into_iter().filter(|(_, s)| mine(s)).collect(),
+            None => trace,
         };
         if !trace.is_empty() {
             d.trace = trace;

@@ -1,0 +1,32 @@
+[package]
+name = "dad_lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_host.workspace = true
+dad_span.workspace = true
+dad_diagnostics.workspace = true
+dad_lexer.workspace = true
+dad_ast.workspace = true
+dad_resolver.workspace = true
+dad_loader.workspace = true
+dad_runtime.workspace = true
+dad_std.workspace = true
+dad_vm.workspace = true
+dad_doc.workspace = true
+dad_fmt.workspace = true
+dad_lint.workspace = true
+dad_types.workspace = true
+lsp-server.workspace = true
+lsp-types.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+
+[features]
+gc-stress = ["dad_std/gc-stress", "dad_runtime/gc-stress", "dad_vm/gc-stress"]

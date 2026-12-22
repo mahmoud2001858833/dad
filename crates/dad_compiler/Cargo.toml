@@ -15,6 +15,7 @@ dad_bytecode.workspace = true
 
 [dev-dependencies]
 dad_loader.workspace = true
+dad_std.workspace = true
 dad_runtime.workspace = true
 dad_interp.workspace = true
 dad_diagnostics.workspace = true

@@ -49,10 +49,10 @@ impl Runtime {
     }
 
     pub fn call_native(&mut self, n: &'static NativeFn, a: &Args) -> Eval<Value> {
+        // القيم التي أُعطيت للدالة، وما يحمله من استدعاها.
+        let _hold = self.heap.hold_native();
         self.check_args(n, a)?;
         self.tick(a.span)?;
-        // القيم التي أُعطيت للدالة، وما يحمله من استدعاها.
-        let _hold = self.heap.hold();
         (n.func)(self, a)
     }
 
@@ -156,6 +156,23 @@ impl Runtime {
             .filter(|i| matches!(given[**i], Value::Unset) && params[**i].default.is_none())
             .map(|i| format!("«{}»", self.names.shown(params[*i].name)))
             .collect();
+        // استُدعيت على الصنف نفسه بلا كائن: «ذات» ليست من كلام المستخدم، فلا نقول إنها تنقص.
+        if hidden == 1 && matches!(given.first(), Some(Value::Unset)) {
+            let (class, method) = match f.name.rsplit_once('.') {
+                Some((c, m)) => (c, m),
+                None => ("الصنف", &*f.name),
+            };
+            let d = error(
+                ErrorCode::BAD_ARITY,
+                format!("الدالة «{}» تحتاج كائناً تعمل عليه", f.name),
+            )
+            .label(a.span, "استُدعيت على الصنف نفسه")
+            .help(format!("أنشئ كائناً أولاً: {class}(...).{method}(...)"))
+            .help(format!(
+                "أو أعطها الكائن أول قيمة: {class}.{method}(الكائن)"
+            ));
+            return Err(d.into());
+        }
         if !missing.is_empty() {
             let d = self
                 .arity(f, hidden)
@@ -262,7 +279,12 @@ impl Runtime {
                 d = if f.named.is_empty() {
                     d.help("أعطها القيم بلا أسماء")
                 } else {
-                    d.help(format!("المتاح: {}", f.named.join("، ")))
+                    let all = if f.head.is_empty() {
+                        format!("المتاح: {}", f.named.join("، "))
+                    } else {
+                        format!("تُكتب هكذا: {}", f.head)
+                    };
+                    d.help(all)
                 };
                 return Err(d.into());
             }

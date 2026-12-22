@@ -4,6 +4,8 @@
 
 mod find;
 
+pub use find::{modules_in, project_root, real};
+
 use dad_ast::*;
 use dad_diagnostics::{closest, Diagnostic, ErrorCode};
 use dad_lexer::{normalize_ident, tokenize, Token};
@@ -25,6 +27,29 @@ pub fn is_std(name: &str) -> bool {
 pub const STD: &[(&str, &str)] = &[
     ("رياضيات", include_str!("../../../std/رياضيات.dad")),
     ("اختبار", include_str!("../../../std/اختبار.dad")),
+    ("ملفات", include_str!("../../../std/ملفات.dad")),
+    ("مسار", include_str!("../../../std/مسار.dad")),
+    ("عشوائي", include_str!("../../../std/عشوائي.dad")),
+    ("وقت", include_str!("../../../std/وقت.dad")),
+    ("json", include_str!("../../../std/json.dad")),
+    ("تاريخ", include_str!("../../../std/تاريخ.dad")),
+    ("نصوص", include_str!("../../../std/نصوص.dad")),
+    ("تعابير", include_str!("../../../std/تعابير.dad")),
+    ("csv", include_str!("../../../std/csv.dad")),
+    ("مجموعات", include_str!("../../../std/مجموعات.dad")),
+    ("http", include_str!("../../../std/http.dad")),
+    ("شبكة", include_str!("../../../std/شبكة.dad")),
+    ("تجزئة", include_str!("../../../std/تجزئة.dad")),
+    ("ضغط", include_str!("../../../std/ضغط.dad")),
+    ("سجل", include_str!("../../../std/سجل.dad")),
+    ("أدوات_دوال", include_str!("../../../std/أدوات_دوال.dad")),
+    ("_أحداث", include_str!("../../../std/_أحداث.dad")),
+    ("متزامن", include_str!("../../../std/متزامن.dad")),
+    ("توازي", include_str!("../../../std/توازي.dad")),
+    (
+        "تحليل_معاملات",
+        include_str!("../../../std/تحليل_معاملات.dad"),
+    ),
 ];
 
 /// وحدة مكتوبة بـ Rust: اسمها، وأسماء ما فيها.
@@ -42,6 +67,14 @@ pub struct Module {
     /// ما يراه من يستورد الوحدة.
     pub exports: Vec<Symbol>,
     pub native: bool,
+    /// مصدرها. None لوحدات Rust.
+    pub file: Option<FileId>,
+    /// ما استوردته، وهل كان داخل دالة فلا يُنفَّذ عند التحميل.
+    pub deps: Vec<(ModuleId, bool)>,
+    /// استورد وحدة لم نجدها.
+    pub missing: bool,
+    /// فيها خطأ نحوي، فقد يغيب عنا بعض ما تعرّفه.
+    pub broken: bool,
     /// مجلد الحزمة، إن كانت الوحدة ملف `__وحدة__.dad`.
     package: Option<PathBuf>,
     /// مجلد الملف، وفيه نبحث عن الوحدات المجاورة.
@@ -59,13 +92,19 @@ pub struct Loaded {
 
 pub struct Loader {
     pub modules: Vec<Module>,
-    natives: &'static [NativeModule],
+    natives: Vec<NativeModule>,
     builtins: HashMap<Symbol, u32>,
     by_path: HashMap<PathBuf, ModuleId>,
     /// سلسلة الاستيراد الحالية، ومكان جملة الاستيراد التي أدخلتنا إلى كل وحدة.
     chain: Vec<(ModuleId, Option<Span>)>,
     /// مجلدات إضافية من DAD_PATH.
     extra: Vec<PathBuf>,
+    /// لخادم اللغة: نحلل ما نستطيع رغم الأخطاء، ونسجل كل اسم، ويتغير الملف بعد تحميله.
+    pub index: bool,
+    /// ما في المحرر ولم يُحفظ بعد، بالمسار الحقيقي.
+    pub unsaved: HashMap<PathBuf, String>,
+    /// مع `index`: ما حُمّل لأن ملفاً آخر استورده. أخطاؤه تبقى معه ولا تُنسب إلى من استورده.
+    pub fresh: Vec<Loaded>,
 }
 
 /// ما تحتاجه كل خطوة من حالة مشتركة.
@@ -75,8 +114,8 @@ pub struct Shared<'a> {
 }
 
 impl Loader {
-    pub fn new(builtins: HashMap<Symbol, u32>, natives: &'static [NativeModule]) -> Self {
-        let extra = std::env::var_os("DAD_PATH")
+    pub fn new(builtins: HashMap<Symbol, u32>, natives: Vec<NativeModule>) -> Self {
+        let extra = dad_host::env::var("DAD_PATH")
             .map(|v| std::env::split_paths(&v).collect())
             .unwrap_or_default();
         Loader {
@@ -86,6 +125,9 @@ impl Loader {
             by_path: HashMap::new(),
             chain: vec![],
             extra,
+            index: false,
+            unsaved: HashMap::new(),
+            fresh: vec![],
         }
     }
 
@@ -94,6 +136,11 @@ impl Loader {
         let dir = path.map_or_else(PathBuf::new, find::parent);
         let name = path.map_or("__رئيسي__".to_owned(), find::stem);
         self.load_file(cx, file, name, path, dir, None)
+    }
+
+    /// رقم هذا الملف إن حُمّل من قبل.
+    pub fn id(&self, path: &Path) -> Option<ModuleId> {
+        self.by_path.get(&find::real(path)).copied()
     }
 
     /// هل حُمّل هذا الملف من قبل، لأن ملفاً آخر استورده؟
@@ -118,6 +165,7 @@ impl Loader {
                 names: cx.names,
                 builtins: &self.builtins,
                 interactive: true,
+                index: false,
             };
             let (more, f) = resolve(&mut program, &mut scope, &context);
             diags.extend(more);
@@ -150,22 +198,91 @@ impl Loader {
             self.by_path.insert(find::real(p), id);
         }
         let is_package = path.is_some_and(find::is_package_file);
-        let src = cx.sm.file(file).src.clone();
-        let (tokens, mut diags) = tokenize(&src, file, cx.names);
-        let (mut program, more) = dad_parser::parse(tokens.clone(), &src, cx.names);
-        diags.extend(more);
         self.modules.push(Module {
             name,
-            program: Rc::new(Program { stmts: vec![] }),
+            program: empty(),
             scope: ModuleScope::default(),
-            exports: exports(&program, cx.names),
+            exports: vec![],
             native: false,
+            file: Some(file),
+            deps: vec![],
+            missing: false,
+            broken: false,
             package: is_package.then(|| dir.clone()),
             dir,
             loading: true,
         });
+        self.analyze(cx, id, file, from)
+    }
+
+    /// يحلل ملفاً محمّلاً من جديد، بعد أن تغير نصه أو ما يستورده. ما لم يتغير من غيره لا يُحلَّل.
+    pub fn update(&mut self, cx: &mut Shared<'_>, id: ModuleId) -> Option<Loaded> {
+        let file = self.modules[id.0 as usize].file?;
+        Some(self.analyze(cx, id, file, None))
+    }
+
+    /// أسماء الوحدات التي يستطيع هذا الملف استيرادها بعد `path`، للإكمال. `level` عدد النقاط قبله.
+    pub fn importable(&self, me: ModuleId, level: usize, path: &[String]) -> Vec<String> {
+        let here = &self.modules[me.0 as usize].dir;
+        let mut dirs = vec![here.clone()];
+        if level == 0 {
+            dirs.extend(find::project_root(here));
+            dirs.extend(self.extra.iter().cloned());
+        }
+        for _ in 1..level {
+            dirs = dirs.iter().map(|d| find::parent(&find::real(d))).collect();
+        }
+        for part in path {
+            let inside = |d: &PathBuf| match find::in_dir(d, &normalize_ident(part)) {
+                Found::File(f) if find::is_package_file(&f) => Some(find::parent(&f)),
+                _ => None,
+            };
+            dirs = dirs.iter().filter_map(inside).collect();
+        }
+        let mut out: Vec<String> = dirs.iter().flat_map(|d| modules_in(d)).collect();
+        if level == 0 && path.is_empty() {
+            let std = STD.iter().map(|(n, _)| *n);
+            let all = std.chain(self.natives.iter().map(|n| n.name));
+            out.extend(all.filter(|n| !n.starts_with('_')).map(str::to_owned));
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// ينسى ملفاً حُذف. رقمه يبقى محجوزاً، ومن يستورده يبحث عنه من جديد.
+    pub fn forget(&mut self, path: &Path, id: ModuleId) {
+        self.by_path.retain(|p, i| p != path && *i != id);
+        let m = &mut self.modules[id.0 as usize];
+        m.program = empty();
+        m.exports.clear();
+        m.deps.clear();
+        m.scope = ModuleScope::default();
+        m.missing = false;
+    }
+
+    fn analyze(
+        &mut self,
+        cx: &mut Shared<'_>,
+        id: ModuleId,
+        file: FileId,
+        from: Option<Span>,
+    ) -> Loaded {
+        let src = cx.sm.file(file).src.clone();
+        let (tokens, mut diags) = tokenize(&src, file, cx.names);
+        let (mut program, more) = dad_parser::parse(tokens.clone(), &src, cx.names);
+        diags.extend(more);
+        let broken = diags.iter().any(Diagnostic::is_error);
+        let m = &mut self.modules[id.0 as usize];
+        m.exports = exports(&program, cx.names);
+        m.loading = true;
+        m.broken = broken;
+        m.missing = false;
+        m.deps.clear();
         let mut facts = Facts::default();
-        if !diags.iter().any(Diagnostic::is_error) {
+        if !broken || self.index {
+            // أخطاء الأسماء في ملف مكسور نحوياً أكثرها نتيجة لكسره.
+            let syntax = broken.then(|| std::mem::take(&mut diags));
             self.chain.push((id, from));
             self.imports(cx, &mut program.stmts, id, false, &mut diags);
             self.chain.pop();
@@ -175,10 +292,14 @@ impl Loader {
                 names: cx.names,
                 builtins: &self.builtins,
                 interactive: false,
+                index: self.index,
             };
             let (more, f) = resolve(&mut program, &mut scope, &context);
             diags.extend(more);
             facts = f;
+            if let Some(syntax) = syntax {
+                diags = syntax;
+            }
             self.modules[id.0 as usize].scope = scope;
         }
         let m = &mut self.modules[id.0 as usize];
@@ -377,6 +498,45 @@ impl Loader {
         later: bool,
         out: &mut Vec<Diagnostic>,
     ) -> Option<ModuleId> {
+        let found = self.find(cx, inside, name, full, me, later, out);
+        let m = &mut self.modules[me.0 as usize];
+        match found {
+            Some(id) => m.deps.push((id, later)),
+            None => m.missing = true,
+        }
+        found
+    }
+
+    /// الطريق من وحدة إلى أخرى عبر ما يُنفَّذ عند التحميل.
+    fn route(&self, from: ModuleId, to: ModuleId) -> Option<Vec<ModuleId>> {
+        let mut paths = vec![vec![from]];
+        let mut seen = vec![from];
+        while let Some(path) = paths.pop() {
+            let last = path[path.len() - 1];
+            if last == to {
+                return Some(path);
+            }
+            for (next, later) in &self.modules[last.0 as usize].deps {
+                if !later && !seen.contains(next) {
+                    seen.push(*next);
+                    paths.push(path.iter().copied().chain([*next]).collect());
+                }
+            }
+        }
+        None
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn find(
+        &mut self,
+        cx: &mut Shared<'_>,
+        inside: Option<&Path>,
+        name: Ident,
+        full: &str,
+        me: ModuleId,
+        later: bool,
+        out: &mut Vec<Diagnostic>,
+    ) -> Option<ModuleId> {
         let wanted = cx.names.resolve(name.sym).to_owned();
         let found = match inside {
             Some(dir) => find::in_dir(dir, &wanted),
@@ -416,14 +576,34 @@ impl Loader {
                     PathBuf::new(),
                     Some(name.span),
                 );
-                out.extend(loaded.diags);
-                Some(loaded.id)
+                let id = loaded.id;
+                match self.index {
+                    true => self.fresh.push(loaded),
+                    false => out.extend(loaded.diags),
+                }
+                Some(id)
             }
             Found::File(path) => {
                 if let Some(id) = self.by_path.get(&find::real(&path)).copied() {
                     if self.modules[id.0 as usize].loading && !later {
                         out.push(self.cycle(cx, id, name));
                         return None;
+                    }
+                    // بعد تعديل ملف لا تكون الوحدة الأخرى قيد التحميل، فنتبع ما تستورده.
+                    if let (true, false, Some(route)) = (self.index, later, self.route(id, me)) {
+                        let label =
+                            |id: &ModuleId| format!("«{}»", self.modules[id.0 as usize].name);
+                        let steps: Vec<_> = [me].iter().chain(&route).map(label).collect();
+                        let d = Diagnostic::error(
+                            ErrorCode::CIRCULAR_IMPORT,
+                            "استيراد دائري بين الوحدات",
+                        );
+                        out.push(
+                            d.label(name.span, "هذا الاستيراد يعيدنا إلى الوحدة نفسها")
+                                .note(format!("السلسلة: {}", steps.join(" ← ")))
+                                .help("انقل ما تحتاجه الوحدتان معاً إلى وحدة ثالثة، واستورده منها"),
+                        );
+                        return Some(id);
                     }
                     return Some(id);
                 }
@@ -440,7 +620,11 @@ impl Loader {
         full: &str,
         out: &mut Vec<Diagnostic>,
     ) -> Option<ModuleId> {
-        let src = match read_source(path) {
+        let unsaved = match self.index {
+            true => self.unsaved.get(&find::real(path)).cloned(),
+            false => None,
+        };
+        let src = match unsaved.map_or_else(|| read_source(path), Ok) {
             Ok(src) => src,
             Err(d) => {
                 out.push((*d).label(name.span, "أثناء هذا الاستيراد"));
@@ -451,6 +635,11 @@ impl Loader {
         let dir = find::parent(path);
         let mut loaded =
             self.load_file(cx, file, full.to_owned(), Some(path), dir, Some(name.span));
+        if self.index {
+            let id = loaded.id;
+            self.fresh.push(loaded);
+            return Some(id);
+        }
         let failed = loaded.diags.iter().any(Diagnostic::is_error);
         let at = cx.sm.line_col(name.span.file, name.span.start as usize);
         // رسالة الاستيراد الدائري تعرض السلسلة كلها أصلاً.
@@ -539,10 +728,17 @@ impl Loader {
             .collect();
         self.modules.push(Module {
             name: n.name.to_owned(),
-            program: Rc::new(Program { stmts: vec![] }),
+            program: Rc::new(Program {
+                stmts: vec![],
+                beyond_core: None,
+            }),
             scope: ModuleScope::default(),
             exports,
             native: true,
+            file: None,
+            deps: vec![],
+            missing: false,
+            broken: false,
             package: None,
             dir: PathBuf::new(),
             loading: false,
@@ -581,6 +777,10 @@ impl Loader {
                 return;
             }
         }
+        if from.is_some_and(|id| self.index && self.modules[id.0 as usize].broken) {
+            return;
+        }
+        self.modules[me.0 as usize].missing = true;
         let shown = cx.sm.text(n.name.span).to_owned();
         let Some(id) = from else {
             out.push(
@@ -647,7 +847,12 @@ impl Loader {
         let dir = inside.unwrap_or(&self.modules[me.0 as usize].dir);
         let mut near = find::modules_in(dir);
         if inside.is_none() {
-            near.extend(STD.iter().map(|(n, _)| (*n).to_owned()));
+            near.extend(
+                STD.iter()
+                    .map(|(n, _)| *n)
+                    .filter(|n| !n.starts_with('_'))
+                    .map(str::to_owned),
+            );
             let open = self.natives.iter().filter(|n| !n.name.starts_with('_'));
             near.extend(open.map(|n| n.name.to_owned()));
         }
@@ -700,6 +905,13 @@ impl Loader {
     }
 }
 
+fn empty() -> Rc<Program> {
+    Rc::new(Program {
+        stmts: vec![],
+        beyond_core: None,
+    })
+}
+
 /// ما تصدّره الوحدة: كل أسمائها العليا التي لا تبدأ بشرطة، أو ما في قائمة `__يصدّر__`.
 fn exports(p: &Program, names: &mut Interner) -> Vec<Symbol> {
     for s in &p.stmts {
@@ -733,19 +945,19 @@ fn exports(p: &Program, names: &mut Interner) -> Vec<Symbol> {
 pub fn read_source(path: &Path) -> Result<String, Box<Diagnostic>> {
     use std::io::ErrorKind;
     let shown = path.display();
-    let bytes = std::fs::read(path).map_err(|e| {
+    let bytes = dad_host::fs::read(path).map_err(|e| {
         let d = |m: String| Diagnostic::error(ErrorCode::FILE_READ, m);
         Box::new(match e.kind() {
             ErrorKind::NotFound => {
                 let d = d(format!("لم أجد الملف «{shown}»"));
                 let with_ext = path.with_extension("dad");
-                if path.extension().is_none() && with_ext.exists() {
+                if path.extension().is_none() && dad_host::fs::present(&with_ext) {
                     d.help(format!("هل تقصد «{}»؟", with_ext.display()))
                 } else {
                     d.help("تأكد من اسم الملف، ومن أنك في المجلد الصحيح")
                 }
             }
-            _ if path.is_dir() => {
+            _ if dad_host::fs::is_dir(path) => {
                 d(format!("«{shown}» مجلد وليس ملفاً")).help("اكتب اسم ملف داخله، مثل: برنامج.dad")
             }
             _ => d(format!("تعذرت قراءة الملف «{shown}»"))

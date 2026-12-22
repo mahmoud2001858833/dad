@@ -7,6 +7,11 @@ pub fn uses_super(f: &FuncDecl) -> bool {
     defaults.into_iter().any(expr) || block(&f.body)
 }
 
+/// هل في التعبير «الأصل»؟
+pub fn uses_super_in(e: &Expr) -> bool {
+    expr(e)
+}
+
 fn block(b: &Block) -> bool {
     b.stmts.iter().any(stmt)
 }
@@ -29,6 +34,12 @@ fn stmt(s: &Stmt) -> bool {
                 || else_block.as_ref().is_some_and(block)
         }
         StmtKind::With { context, body, .. } => expr(context) || block(body),
+        StmtKind::Match { subject, cases } => {
+            expr(subject)
+                || cases.iter().any(|c| {
+                    c.pattern.exprs().into_iter().any(expr) || some(&c.guard) || block(&c.body)
+                })
+        }
         StmtKind::While { cond, body } => expr(cond) || block(body),
         StmtKind::For { iter, body, .. } => expr(iter) || block(body),
         StmtKind::Return(e) => some(e),
@@ -47,11 +58,12 @@ fn stmt(s: &Stmt) -> bool {
         StmtKind::ClassDecl(c) => {
             let mut values = c.body.stmts.iter();
             some(&c.parent)
+                || c.decorators.iter().any(expr)
                 || values.any(|s| matches!(&s.kind, StmtKind::VarDecl { value, .. } if expr(value)))
         }
         // الدالة الداخلية ليست دالة صنف، فلا تعمل فيها «الأصل».
-        StmtKind::FuncDecl(_)
-        | StmtKind::Import(_)
+        StmtKind::FuncDecl(f) => f.decorators.iter().any(expr),
+        StmtKind::Import(_)
         | StmtKind::Break
         | StmtKind::Continue
         | StmtKind::Pass
@@ -65,6 +77,8 @@ fn expr(e: &Expr) -> bool {
     let boxed = |e: &Option<Box<Expr>>| e.as_deref().is_some_and(expr);
     match &e.kind {
         ExprKind::Super => true,
+        ExprKind::Yield { value, .. } => boxed(value),
+        ExprKind::Await(e) => expr(e),
         ExprKind::Int(_)
         | ExprKind::Float(_)
         | ExprKind::Bool(_)

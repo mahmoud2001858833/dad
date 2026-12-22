@@ -24,6 +24,8 @@ pub static ERROR_INIT: NativeFn = NativeFn {
     },
     example: "خطأ_قيمة(\"العمر لا يكون سالباً\")",
     method: true,
+    doc: "",
+    head: "",
 };
 
 impl Runtime {

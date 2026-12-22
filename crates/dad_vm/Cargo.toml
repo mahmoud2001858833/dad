@@ -20,6 +20,7 @@ num-bigint.workspace = true
 dad_diagnostics.workspace = true
 dad_interp.workspace = true
 dad_loader.workspace = true
+dad_std.workspace = true
 
 [features]
 gc-stress = ["dad_runtime/gc-stress"]

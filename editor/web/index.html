@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>ملعب ضاد</title>
+    <meta name="description" content="اكتب برنامجاً بالعربية وشغّله في المتصفح، بلا تثبيت." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f6b5c'/><text x='16' y='21' text-anchor='middle' font-size='20' fill='white'>ض</text></svg>" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>ضاد</h1>
+      <button id="run" class="main" type="button">شغّل</button>
+      <nav aria-label="أدوات">
+        <button id="open-examples" type="button">أمثلة</button>
+        <button id="open-lessons" type="button">دروس</button>
+        <button id="tidy" type="button">نسّق</button>
+        <button id="share" type="button">شارك</button>
+        <button id="open-settings" type="button">إعدادات</button>
+      </nav>
+      <p id="notice" role="status"></p>
+    </header>
+
+    <main>
+      <section id="write" aria-label="البرنامج">
+        <article id="lesson" hidden>
+          <div class="row">
+            <h2 id="lesson-title"></h2>
+            <button id="lesson-close" type="button">أغلق الدرس</button>
+          </div>
+          <div id="lesson-text"></div>
+          <div class="row">
+            <button id="lesson-check" class="main" type="button">تحقق</button>
+            <button id="lesson-answer" type="button">أرني الحل</button>
+            <button id="lesson-next" type="button" hidden>الدرس التالي</button>
+            <p id="lesson-result" role="status"></p>
+          </div>
+        </article>
+        <div id="editor"></div>
+      </section>
+
+      <section id="result" aria-label="الناتج">
+        <div class="row">
+          <h2>الناتج</h2>
+          <button id="clear" type="button">امسح</button>
+        </div>
+        <div id="output" role="log" aria-live="polite" tabindex="0"></div>
+        <form id="ask" hidden>
+          <label for="answer">البرنامج يسأل</label>
+          <input id="answer" dir="auto" autocomplete="off" autocapitalize="off" enterkeyhint="send" />
+          <button type="submit">أرسل</button>
+          <button id="end-input" type="button">لا مزيد</button>
+        </form>
+      </section>
+    </main>
+
+    <dialog id="examples" aria-labelledby="examples-title">
+      <div class="row"><h2 id="examples-title">أمثلة</h2><button data-close type="button">أغلق</button></div>
+      <h3>برامج</h3>
+      <ul id="examples-programs"></ul>
+      <h3>المكتبة</h3>
+      <ul id="examples-library"></ul>
+    </dialog>
+
+    <dialog id="lessons" aria-labelledby="lessons-title">
+      <div class="row"><h2 id="lessons-title">دروس</h2><button data-close type="button">أغلق</button></div>
+      <ol id="lessons-list"></ol>
+    </dialog>
+
+    <dialog id="settings" aria-labelledby="settings-title">
+      <div class="row"><h2 id="settings-title">إعدادات</h2><button data-close type="button">أغلق</button></div>
+      <label>المظهر
+        <select id="theme"><option value="auto">مثل الجهاز</option><option value="light">فاتح</option><option value="dark">داكن</option></select>
+      </label>
+      <label>حجم الخط
+        <select id="size"><option value="14">صغير</option><option value="16">متوسط</option><option value="20">كبير</option><option value="26">كبير جداً</option></select>
+      </label>
+      <label>سهما اليمين واليسار
+        <select id="movement"><option value="visual">يتحركان كما ترى على الشاشة</option><option value="logical">يتحركان بترتيب الكتابة</option></select>
+      </label>
+      <p id="engine"></p>
+    </dialog>
+  </body>
+</html>

@@ -185,6 +185,7 @@ impl Tree<'_> {
                 pattern,
                 iter,
                 body,
+                ..
             } => {
                 let over = self.eval(iter)?;
                 let mut it = self.iterate(&over, iter.span, true)?;
@@ -205,7 +206,9 @@ impl Tree<'_> {
                 return Ok(ControlFlow::Return(v));
             }
             StmtKind::FuncDecl(f) => {
+                let above = self.decorators(&f.decorators)?;
                 let made = self.function(f, None);
+                let made = self.decorate(above, made)?;
                 if let Some(name) = &f.name {
                     self.store(name, made);
                 }
@@ -223,7 +226,10 @@ impl Tree<'_> {
                 context,
                 name,
                 body,
+                ..
             } => return self.with_stmt(context, name.as_ref(), body),
+            // خارج النواة، ورفضها «run» قبل البدء.
+            StmtKind::Match { .. } => {}
             StmtKind::Raise { value, cause } => {
                 return Err(self.raise(value.as_ref(), cause.as_ref(), s.span)?)
             }

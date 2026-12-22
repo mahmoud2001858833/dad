@@ -378,13 +378,13 @@ impl Runtime {
             } else {
                 "القيمة"
             };
-            d = d.help(format!(
-                "لوضع قيمة داخل نص استخدم الاستيفاء: \"... {{{shown}}} ...\""
-            ));
             let looks_numeric = |v: &Value| matches!(v, Value::Str(s) if crate::number::parse_float(&s.as_str()).is_some());
             if looks_numeric(a) || looks_numeric(b) {
                 d = d.help("إن كان النص يحتوي عدداً وتريد الحساب به، فحوّله أولاً: عدد(...)");
             }
+            d = d.help(format!(
+                "لوضع قيمة داخل نص استخدم الاستيفاء: \"... {{{shown}}} ...\""
+            ));
         }
         if op != BinOp::Add && (text(a) || text(b)) {
             d = d.help("للحساب حوّل النص إلى عدد أولاً: عدد(...) أو عشري(...)");

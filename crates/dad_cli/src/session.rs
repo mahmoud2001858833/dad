@@ -6,8 +6,8 @@ use dad_diagnostics::{
     render_all, Diagnostic, FullRenderer, JsonRenderer, Renderer, SimpleRenderer,
 };
 use dad_loader::{read_source, Loaded, Loader, Shared};
-use dad_runtime::{Engine, Runtime, Stop, NATIVE_MODULES};
-use dad_span::FileId;
+use dad_runtime::{Engine, Runtime, Stop};
+use dad_span::{FileId, SourceMap};
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -42,7 +42,12 @@ impl Session {
         if let Some(n) = opts.max_depth {
             interp.max_calls = n;
         }
-        let loader = Loader::new(interp.builtin_ids(), NATIVE_MODULES);
+        interp.show_error = match opts.format {
+            Format::Full => |sm, d| show(sm, std::slice::from_ref(d), Format::Full),
+            Format::Simple => |sm, d| show(sm, std::slice::from_ref(d), Format::Simple),
+            Format::Json => |sm, d| show(sm, std::slice::from_ref(d), Format::Json),
+        };
+        let loader = Loader::new(interp.builtin_ids(), interp.install(dad_std::MODULES));
         Session {
             interp,
             loader,
@@ -89,19 +94,7 @@ impl Session {
     }
 
     pub fn show(&self, diags: &[Diagnostic]) {
-        if diags.is_empty() {
-            return;
-        }
-        let color =
-            io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-        let renderer: &dyn Renderer = match self.format {
-            Format::Full => &FullRenderer { color },
-            Format::Simple => &SimpleRenderer,
-            Format::Json => &JsonRenderer,
-        };
-        let sm = &self.interp.sm;
-        let text = render_all(diags, sm, renderer, self.format == Format::Json);
-        let _ = io::stderr().write_all(text.as_bytes());
+        show(&self.interp.sm, diags, self.format);
     }
 
     /// يعرض التشخيصات، ويرجع رمز الخروج: ١ عند وجود خطأ، والتحذيرات لا تُحسب.
@@ -126,6 +119,21 @@ impl Session {
             Err(Stop::Error(d)) => self.finish(&[*d]),
         }
     }
+}
+
+fn show(sm: &SourceMap, diags: &[Diagnostic], format: Format) {
+    if diags.is_empty() {
+        return;
+    }
+    let color =
+        io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let renderer: &dyn Renderer = match format {
+        Format::Full => &FullRenderer { color },
+        Format::Simple => &SimpleRenderer,
+        Format::Json => &JsonRenderer,
+    };
+    let text = render_all(diags, sm, renderer, format == Format::Json);
+    let _ = io::stderr().write_all(text.as_bytes());
 }
 
 /// إشارة واحدة لكل الجلسات، لأن النظام لا يقبل إلا معالجاً واحداً لـ Ctrl+C.

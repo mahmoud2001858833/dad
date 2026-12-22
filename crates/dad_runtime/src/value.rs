@@ -1,4 +1,5 @@
 pub use crate::fields::Attrs;
+use crate::generator::generator;
 pub use crate::heap::Gc;
 use crate::heap::{Heap, Marker, Pool, Trace};
 use crate::iter::IterObj;
@@ -44,6 +45,8 @@ pub enum Value {
     Iter(Gc<IterObj>),
     /// مرجع لا يمنع تحرير ما يشير إليه.
     Weak(Gc<Weak>),
+    /// مورد من Rust: ملف مفتوح، أو اتصال. وحدات المكتبة وحدها تعرف ما فيه.
+    Handle(Gc<Handle>),
 }
 
 /// مجموعة قابلة للتغيير. `locks` عدد الحلقات التي تمر عليها الآن، وعندها لا يتغير عدد عناصرها.
@@ -201,6 +204,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Module(a), Module(b)) => a == b,
         (Iter(a), Iter(b)) => a.same(b),
         (Weak(a), Weak(b)) => a.same(b),
+        (Handle(a), Handle(b)) => a.same(b),
         (Float(a), Float(b)) if a.is_nan() && b.is_nan() => true,
         _ => crate::ops::compare_numbers(a, b) == Some(std::cmp::Ordering::Equal),
     }
@@ -431,6 +435,9 @@ pub struct NativeFn {
     pub func: fn(&mut Runtime, &Args) -> Eval<Value>,
     /// مثال استعمال يظهر في رسائل الخطأ وفي مساعدة().
     pub example: &'static str,
+    /// شرحها لمساعدة() وموقع التوثيق، ورأسها. فارغان للدوال الملحقة بالأنواع.
+    pub doc: &'static str,
+    pub head: &'static str,
     /// دالة ملحقة تأخذ الكائن الذي قبل النقطة.
     pub method: bool,
 }
@@ -581,6 +588,32 @@ impl Weak {
     }
 }
 
+/// ما تحفظه وحدة من المكتبة بين استدعاء وآخر. لا قيم فيه، فلا يحتاج تتبعاً.
+///
+/// يُغلق ما فيه عند تحرير المقبض، لكن متى؟ لا أحد يعلم. فعلى المكتبة أن تغلقه بنفسها.
+pub struct Handle {
+    kind: Cell<&'static str>,
+    pub data: RefCell<Option<Box<dyn std::any::Any>>>,
+}
+
+impl Handle {
+    pub fn holding<T: 'static>(kind: &'static str, data: T) -> Value {
+        Value::Handle(Gc::new(Handle {
+            kind: Cell::new(kind),
+            data: RefCell::new(Some(Box::new(data))),
+        }))
+    }
+
+    pub fn kind(&self) -> &'static str {
+        self.kind.get()
+    }
+
+    /// يعمل على ما فيه. None إن كان من نوع آخر، أو أُغلق.
+    pub fn with<T: 'static, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        self.data.borrow_mut().as_mut()?.downcast_mut::<T>().map(f)
+    }
+}
+
 impl std::fmt::Debug for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.type_name())
@@ -651,8 +684,13 @@ impl Value {
             Value::Function(_) | Value::Native(_) | Value::Bound(_) => "دالة",
             Value::Class(_) => "صنف",
             Value::Module(_) => "وحدة",
-            Value::Iter(_) => "مكرر",
+            Value::Iter(_) => match generator(self) {
+                Some(g) if g.is_async() => "عملية",
+                Some(_) => "مولد",
+                None => "مكرر",
+            },
             Value::Weak(_) => "مرجع_ضعيف",
+            Value::Handle(_) => "مقبض",
             Value::Instance(i) => return Cow::Owned(i.class().info().name.clone()),
         })
     }
@@ -693,8 +731,12 @@ impl Value {
             Value::Function(f) => format!("<دالة {}>", f.get().name),
             Value::Native(f) => format!("<دالة {}>", f.name),
             Value::Class(c) => format!("<صنف {}>", c.info().name),
-            Value::Iter(_) => "<مكرر>".into(),
+            Value::Iter(_) => match generator(self) {
+                Some(g) => format!("<{} {}>", self.type_name(), g.name()),
+                None => "<مكرر>".into(),
+            },
             Value::Weak(_) => "<مرجع_ضعيف>".into(),
+            Value::Handle(h) => format!("<{}>", h.kind()),
             _ => return None,
         })
     }
@@ -727,6 +769,7 @@ impl Value {
             Value::Instance(g) => m.mark(g),
             Value::Iter(g) => m.mark(g),
             Value::Weak(g) => m.mark(g),
+            Value::Handle(g) => m.mark(g),
         }
     }
 
@@ -753,6 +796,7 @@ impl Value {
             Value::Instance(g) => g.marked(),
             Value::Iter(g) => g.marked(),
             Value::Weak(g) => g.marked(),
+            Value::Handle(g) => g.marked(),
         }
     }
 }
@@ -1089,6 +1133,21 @@ impl Trace for Weak {
     }
     fn clear(&self) {
         self.0.set(None);
+    }
+}
+
+impl Trace for Handle {
+    const LEAF: bool = true;
+    fn pool(h: &Heap) -> &Pool<Self> {
+        &h.handles
+    }
+    fn trace(&self, _: &mut Marker) {}
+    fn fill(&self, new: Self) {
+        self.kind.set(new.kind.get());
+        self.data.replace(new.data.into_inner());
+    }
+    fn clear(&self) {
+        self.data.take();
     }
 }
 

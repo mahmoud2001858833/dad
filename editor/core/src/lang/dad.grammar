@@ -1,0 +1,87 @@
+// قواعد التلوين والطي والإزاحة. ليست القواعد الرسمية: تقبل الشيفرة الناقصة والخاطئة، لأنها تعمل أثناء الكتابة.
+// الكلمات كلها من words.ts، لأن «إذا» تفتح كتلة في أول السطر فقط، وفي وسطه تعبير شرطي.
+
+@top Program { item* }
+
+@skip { space | newline | Comment | DocComment | BlockComment }
+
+item { Block | Stray { End | Middle } | piece }
+
+Block { (Open | DefOpen) (Middle | Block | piece)* End }
+
+piece { Paren | List | Dict | leaf }
+inner { Paren | List | Dict | leaf }
+
+Paren { "(" inner* ")" }
+List { "[" inner* "]" }
+Dict { "{" inner* "}" }
+
+leaf {
+  Keyword | Constant | WordOperator | Builtin | Self | Call | Property | Definition | Name
+  | Number | String | Guillemets | LongString | Operator | Punctuation | Decorator
+}
+
+@skip {} {
+  String[isolate="auto"] { stringOpen (Escape | Interpolation | stringText)* stringClose }
+  Guillemets[@name=String,isolate="auto"] { guilOpen (GuilEscape | GuilInterpolation | guilText)* guilClose }
+  LongString[isolate="auto"] { longOpen (LongEscape | LongInterpolation | longText)* longClose }
+}
+Interpolation[isolate="rtl"] { holeOpen inner* "}" }
+GuilInterpolation[@name=Interpolation,isolate="rtl"] { guilHoleOpen inner* "}" }
+LongInterpolation[@name=Interpolation,isolate="rtl"] { longHoleOpen inner* "}" }
+
+@local tokens {
+  stringClose { $["\n] }
+  holeOpen { "{" }
+  Escape { "\\" ("u{" $[0-9a-fA-F]* "}" | ![\n]) | "{{" | "}}" }
+  @precedence { Escape, holeOpen }
+  @else stringText
+}
+
+@local tokens {
+  guilClose { $[»\n] }
+  guilHoleOpen { "{" }
+  GuilEscape[@name=Escape] { "\\" ("u{" $[0-9a-fA-F]* "}" | ![\n]) | "{{" | "}}" }
+  @precedence { GuilEscape, guilHoleOpen }
+  @else guilText
+}
+
+@local tokens {
+  longClose { '"""' }
+  longHoleOpen { "{" }
+  LongEscape[@name=Escape] { "\\" ("u{" $[0-9a-fA-F]* "}" | ![\n]) | "{{" | "}}" }
+  @precedence { LongEscape, longHoleOpen }
+  @else longText
+}
+
+@external tokens words from "./words" {
+  Open DefOpen Middle End Keyword Constant WordOperator Builtin Self Call Property Definition
+  Name[isolate="auto"] Decorator
+}
+
+@external tokens comments from "./words" { BlockComment[isolate="auto"] }
+
+@tokens {
+  space { $[ \t\r\u200b-\u200f\u061c\ufeff]+ }
+  newline { "\n" }
+  DocComment[isolate="auto"] { "##" ![\n]* }
+  Comment[isolate="auto"] { "#" (![#\n[] ![\n]*)? }
+  @precedence { DocComment, Comment }
+
+  digit { $[0-9٠-٩۰-۹] }
+  Number[isolate="ltr"] {
+    "0x" $[0-9a-fA-F_]+ | digit (digit | "_")* ($[.٫] digit (digit | "_")*)? ($[eE] $[+\-]? digit+)?
+  }
+
+  longOpen { '"""' }
+  stringOpen { '"' }
+  guilOpen { "«" }
+  @precedence { longOpen, stringOpen }
+
+  Operator { ($[+\-*/%=<>!|&~^]+) }
+  Punctuation { $[,،.:;؛] }
+  "(" ")" "[" "]" "{" "}"
+  @precedence { Number, Operator, Punctuation }
+}
+
+@detectDelim

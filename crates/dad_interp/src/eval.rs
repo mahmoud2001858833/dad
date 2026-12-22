@@ -140,6 +140,10 @@ impl Tree<'_> {
                 self.tree.scope = scope;
                 result?;
                 Ok(match out {
+                    // عناصرها محسوبة هنا كلها، والآلة الافتراضية تحسبها عند طلبها.
+                    Out::List(items) if *kind == CompKind::Generator => Value::Iter(
+                        dad_runtime::IterObj::new(dad_runtime::Iter::List(items, 0, false)),
+                    ),
                     Out::List(items) => Value::List(items),
                     Out::Dict(d) => Value::Dict(d),
                 })

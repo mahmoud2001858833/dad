@@ -1,12 +1,15 @@
 //! الدوال المدمجة ومنشئات الأنواع.
 
-use crate::call::example;
-use crate::iter::IterObj;
+use crate::generator::{generator, stopped, Resume, Step};
+use crate::heap::Gc;
+use crate::iter::{Iter, IterObj};
 use crate::number::{parse_float, parse_int};
 use crate::ops::{error, from_big, to_float};
 use crate::raise::{Raise, What};
 use crate::types::Types;
-use crate::value::{Args, Map, NativeFn, Range, Shared, Value, Weak};
+use crate::value::{
+    Args, Body, FuncInfo, FuncKind, Function, Map, NativeFn, Range, Shared, Value, Weak,
+};
 use crate::{Eval, Runtime};
 use dad_ast::{BinOp, CmpOp};
 use dad_diagnostics::{Diagnostic, ErrorCode};
@@ -15,6 +18,7 @@ use dad_span::{Interner, Span, Symbol};
 use num_bigint::BigInt;
 use num_traits::FromPrimitive;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// هل ينتظر البرنامج الآن أن يكتب المستخدم سطراً؟ عندها لا توجد نقطة آمنة قريبة.
@@ -50,6 +54,8 @@ const fn named(
         func,
         example,
         method: false,
+        doc: "",
+        head: "",
     }
 }
 
@@ -174,6 +180,29 @@ pub static BUILTINS: &[NativeFn] = &[
     native("اخرج", 0, Some(1), "اخرج() أو اخرج(١)", exit),
 ];
 
+/// كل دالة مدمجة ومثال استعمالها، ومعها النوع الذي تلحق به إن كانت بعد نقطة. لخادم اللغة.
+pub fn described() -> Vec<(Option<&'static str>, &'static NativeFn)> {
+    let free = [BUILTINS, DECORATORS, CONSTRUCTORS].map(|all| (None, all));
+    let methods = [
+        ("نص", crate::strings::METHODS),
+        ("قائمة", crate::collections::LIST),
+        ("صف", crate::collections::TUPLE),
+        ("قاموس", crate::collections::DICT),
+        ("مجموعة", crate::collections::SET),
+    ];
+    let methods = methods.map(|(ty, all)| (Some(ty), all));
+    let groups = free.into_iter().chain(methods);
+    groups
+        .flat_map(|(ty, all)| all.iter().map(move |f| (ty, f)))
+        .collect()
+}
+
+static DECORATORS: &[NativeFn] = &[
+    native("خاصية", 1, Some(1), "@خاصية", property),
+    native("ثابتة", 1, Some(1), "@ثابتة", static_method),
+    native("صنفية", 1, Some(1), "@صنفية", class_method),
+];
+
 static CONSTRUCTORS: &[NativeFn] = &[
     native("مرجع_ضعيف", 1, Some(1), "مرجع_ضعيف(الكائن)", weak),
     native("نص", 1, Some(1), "نص(٥)", to_text),
@@ -261,17 +290,17 @@ pub fn constructor(name: &str) -> Option<&'static NativeFn> {
     CONSTRUCTORS.iter().find(|f| f.name == name)
 }
 
-/// كل الأسماء المدمجة وأرقامها: الدوال ثم الأصناف.
+/// كل الأسماء المدمجة وأرقامها: الدوال ثم الأصناف ثم المزخرفات.
 pub fn table(names: &mut Interner, types: &Types) -> (Vec<Value>, HashMap<Symbol, u32>) {
-    let functions = BUILTINS
-        .iter()
-        .map(|f| (f.name.to_owned(), Value::Native(f)));
+    let named = |f: &'static NativeFn| (f.name.to_owned(), Value::Native(f));
+    let functions = BUILTINS.iter().map(named);
+    let decorators = DECORATORS.iter().map(named);
     let classes = types.named();
     let classes = classes
         .iter()
         .map(|c| (c.info().name.clone(), Value::Class(**c)));
     let (mut values, mut ids) = (vec![], HashMap::new());
-    for (name, v) in functions.chain(classes) {
+    for (name, v) in functions.chain(classes).chain(decorators) {
         let sym = names.intern_as(&normalize_ident(&name), &name);
         ids.insert(sym, values.len() as u32);
         values.push(v);
@@ -306,7 +335,12 @@ fn optional(i: &mut Runtime, a: &Args) -> Eval<Vec<Value>> {
 }
 
 fn bad_argument(i: &Runtime, name: &str, v: &Value, span: Span, wants: &str) -> Box<Raise> {
-    match BUILTINS.iter().chain(CONSTRUCTORS).find(|f| f.name == name) {
+    match BUILTINS
+        .iter()
+        .chain(CONSTRUCTORS)
+        .chain(DECORATORS)
+        .find(|f| f.name == name)
+    {
         Some(f) => i.wrong_argument(f, v, span, wants),
         None => error(ErrorCode::BAD_ARGUMENT, wants)
             .label(span, wants)
@@ -319,7 +353,10 @@ fn bad_argument(i: &Runtime, name: &str, v: &Value, span: Span, wants: &str) -> 
 fn sum(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (v, span) = first(a);
     let mut total = a.get(1).copied().unwrap_or(Value::Int(0));
-    for x in i.collect(&v, span)? {
+    let it = i.iterate(&v, span, false)?;
+    let mut walk = i.walk(it);
+    walk.carry(&[total]);
+    while let Some(x) = walk.next(i, span)? {
         if x.as_str().is_some() && a.get(1).is_none() {
             return Err(
                 error(ErrorCode::TYPE_MISMATCH, "«مجموع» تجمع الأعداد لا النصوص")
@@ -329,6 +366,7 @@ fn sum(i: &mut Runtime, a: &Args) -> Eval<Value> {
             );
         }
         total = i.binary(BinOp::Add, &total, &x, span, span)?;
+        walk.carry(&[total]);
     }
     Ok(total)
 }
@@ -342,9 +380,9 @@ fn smallest(i: &mut Runtime, a: &Args) -> Eval<Value> {
 }
 
 fn extreme(i: &mut Runtime, a: &Args, op: CmpOp, name: &str) -> Eval<Value> {
-    let items = match a.positional.len() {
-        1 => i.collect(&a.positional[0], a.at(0))?,
-        _ => a.positional.to_vec(),
+    let (items, at) = match a.positional {
+        [one] => (*one, a.at(0)),
+        all => (Value::tuple(all.to_vec()), a.span),
     };
     let find = |i: &Runtime, name: &str| {
         let found = a.named.iter().find(|(n, _, _)| i.names.resolve(*n) == name);
@@ -352,16 +390,19 @@ fn extreme(i: &mut Runtime, a: &Args, op: CmpOp, name: &str) -> Eval<Value> {
     };
     let key = find(i, "المفتاح");
     let mut best: Option<(Value, Value)> = None;
-    let each = i.heap.each();
-    for v in items {
-        // العناصر وُلدت قبل الحلقة، فلا نحمل مما بعدها إلا مفتاحين.
-        each.ready();
+    let it = i.iterate(&items, at, false)?;
+    let mut walk = i.walk(it);
+    while let Some(v) = walk.next(i, at)? {
+        walk.each.keep(v);
         let k = match &key {
-            Some((f, at)) => i.call_user(f, v, *at)?,
+            Some((f, at)) => {
+                walk.each.ready();
+                i.call_user(f, v, *at)?
+            }
             None => v,
         };
-        each.keep(k);
-        each.ready();
+        walk.each.keep(k);
+        walk.each.ready();
         let better = match &best {
             None => true,
             Some((b, _)) => i.compare(op, &k, b, a.span, a.span)?,
@@ -369,9 +410,9 @@ fn extreme(i: &mut Runtime, a: &Args, op: CmpOp, name: &str) -> Eval<Value> {
         if better {
             best = Some((k, v));
         }
-        each.forget();
-        if let Some((k, _)) = best {
-            each.keep(k);
+        match best {
+            Some((k, v)) => walk.carry(&[k, v]),
+            None => walk.carry(&[]),
         }
     }
     match (best, find(i, "الافتراضي")) {
@@ -420,27 +461,33 @@ fn numbered(i: &mut Runtime, a: &Args) -> Eval<Value> {
             ))
         }
     };
-    let items = i.collect(&v, span)?.into_iter().enumerate();
-    let pairs = items.map(|(n, v)| {
-        let n = BigInt::from(start) + BigInt::from(n);
-        Value::tuple(vec![from_big(n), v])
-    });
-    Ok(Value::list(pairs.collect()))
+    let source = lazy(i, &v, span)?;
+    Ok(iter(Iter::Numbered(source, i128::from(start))))
+}
+
+/// مكرر على القيمة، لا يأخذ منها شيئاً الآن.
+fn lazy(i: &mut Runtime, v: &Value, at: Span) -> Eval<Gc<IterObj>> {
+    Ok(match i.iterate(v, at, false)? {
+        Iter::Shared(i) => i,
+        it => IterObj::new(it),
+    })
+}
+
+fn iter(it: Iter) -> Value {
+    Value::Iter(IterObj::new(it))
 }
 
 /// يتوقف عند أقصر مجموعة.
 fn zip(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let mut all = vec![];
     for (v, at) in a.each() {
-        all.push(i.collect(v, at)?);
+        all.push(lazy(i, v, at)?);
     }
-    let shortest = all.iter().map(Vec::len).min().unwrap_or(0);
-    let row = |n: usize| Value::tuple(all.iter().map(|x| x[n]).collect());
-    Ok(Value::list((0..shortest).map(row).collect()))
+    Ok(iter(Iter::Zip(all.into())))
 }
 
 /// «خريطة» و«مصفّاة»: الدالة أولاً ثم العناصر.
-fn function_and_items(i: &mut Runtime, a: &Args, name: &str) -> Eval<(Value, Vec<Value>)> {
+fn function_and_items(i: &mut Runtime, a: &Args, name: &str) -> Eval<(Value, Gc<IterObj>)> {
     let (f, at) = first(a);
     let callable = match &f {
         Value::Function(_) | Value::Native(_) | Value::Bound(_) | Value::Class(_) => true,
@@ -450,34 +497,18 @@ fn function_and_items(i: &mut Runtime, a: &Args, name: &str) -> Eval<(Value, Vec
     if !callable {
         return Err(bad_argument(i, name, &f, at, "دالة، ثم العناصر بعدها"));
     }
-    let items = i.collect(a.get(1).unwrap_or(&Value::Null), a.at(1))?;
+    let items = lazy(i, a.get(1).unwrap_or(&Value::Null), a.at(1))?;
     Ok((f, items))
 }
 
 fn map(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (f, items) = function_and_items(i, a, "خريطة")?;
-    let out = Shared::new(Vec::with_capacity(items.len()));
-    let each = i.heap.each();
-    for v in items {
-        each.ready();
-        let made = i.call_user(&f, v, a.span)?;
-        out.data.borrow_mut().push(made);
-    }
-    Ok(Value::List(out))
+    Ok(iter(Iter::Map(f, items)))
 }
 
 fn filter(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (f, items) = function_and_items(i, a, "مصفّاة")?;
-    let mut out = vec![];
-    let each = i.heap.each();
-    for v in items {
-        each.ready();
-        let keep = i.call_user(&f, v, a.span)?;
-        if i.answer(&keep, "الدالة المعطاة لمصفّاة", a.at(0))? {
-            out.push(v);
-        }
-    }
-    Ok(Value::list(out))
+    Ok(iter(Iter::Filter(f, a.at(0), items)))
 }
 
 fn any(i: &mut Runtime, a: &Args) -> Eval<Value> {
@@ -491,16 +522,9 @@ fn all(i: &mut Runtime, a: &Args) -> Eval<Value> {
 /// يتوقف عند أول عنصر يساوي `stop`.
 fn until(i: &mut Runtime, a: &Args, stop: bool) -> Eval<Value> {
     let (v, span) = first(a);
-    let mut it = i.iterate(&v, span, false)?;
-    let each = i.heap.each();
-    if let crate::iter::Iter::User(v) = &it {
-        each.keep(*v);
-    }
-    loop {
-        each.ready();
-        let Some(v) = i.advance(&mut it, span)? else {
-            break;
-        };
+    let it = i.iterate(&v, span, false)?;
+    let mut walk = i.walk(it);
+    while let Some(v) = walk.next(i, span)? {
         if i.boolean(&v, span)? == stop {
             return Ok(Value::Bool(stop));
         }
@@ -530,6 +554,39 @@ fn is_a(i: &mut Runtime, a: &Args) -> Eval<Value> {
         }
     }
     Ok(Value::Bool(false))
+}
+
+fn property(i: &mut Runtime, a: &Args) -> Eval<Value> {
+    as_kind(i, a, "خاصية", FuncKind::Property)
+}
+
+fn static_method(i: &mut Runtime, a: &Args) -> Eval<Value> {
+    as_kind(i, a, "ثابتة", FuncKind::Static)
+}
+
+fn class_method(i: &mut Runtime, a: &Args) -> Eval<Value> {
+    as_kind(i, a, "صنفية", FuncKind::ClassMethod)
+}
+
+/// الدالة نفسها، لكنها تُستدعى من الكائن أو الصنف بطريقة أخرى.
+fn as_kind(i: &mut Runtime, a: &Args, name: &str, kind: FuncKind) -> Eval<Value> {
+    let (v, at) = first(a);
+    let Value::Function(f) = &v else {
+        return Err(bad_argument(i, name, &v, at, "دالة من دوال الصنف"));
+    };
+    let f = f.get();
+    let mut info = FuncInfo::clone(&f.info);
+    info.kind = kind;
+    Ok(Value::function(Function {
+        name: f.name.clone(),
+        info: Rc::new(info),
+        module: f.module,
+        owner: f.owner,
+        body: match &f.body {
+            Body::Tree(d, s) => Body::Tree(d.clone(), *s),
+            Body::Code(c, u) => Body::Code(c.clone(), u.clone()),
+        },
+    }))
 }
 
 fn attr_name(i: &mut Runtime, a: &Args, name: &str) -> Eval<Symbol> {
@@ -594,7 +651,7 @@ fn help(i: &mut Runtime, a: &Args) -> Eval<Value> {
             let head = format!("دالة {}\n", i.signature(&f));
             head + &doc.map_or("بلا شرح. اكتبه فوق الدالة بعد ##\n".into(), |d| d + "\n")
         }
-        Value::Native(f) => format!("دالة مدمجة: {}\n{}\n", f.name, example(f)),
+        Value::Native(f) => crate::bridge::describe(f),
         v => {
             let class = match v {
                 Value::Class(c) => *c,
@@ -630,17 +687,26 @@ fn iterator(i: &mut Runtime, a: &Args) -> Eval<Value> {
     // مكرر الكائن الذي يعرّف «التالي» هو الكائن نفسه.
     let it = i.iterate(&v, span, false)?;
     Ok(match it {
-        crate::iter::Iter::User(v) => v,
-        crate::iter::Iter::Shared(s) => Value::Iter(s),
-        it => Value::Iter(IterObj::new(it)),
+        Iter::User(v) => v,
+        Iter::Shared(s) => Value::Iter(s),
+        it => iter(it),
     })
 }
 
 fn next(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (v, span) = first(a);
+    let other = a.get(1).copied().unwrap_or(Value::Null);
+    if let Some(g) = generator(&v).filter(|g| !g.is_async()) {
+        let _aside = i.heap.step_aside(&[other]);
+        return match (i.resume(g, Resume::Send(Value::Null), span)?, a.get(1)) {
+            (Step::Yield(v), _) => Ok(v),
+            (Step::Done(_), Some(v)) => Ok(*v),
+            (Step::Done(v), None) => Err(stopped(v, span)),
+        };
+    }
     let mut it = match &v {
-        Value::Iter(s) => crate::iter::Iter::Shared(*s),
-        Value::Instance(x) if x.class().find(i.syms.next).is_some() => crate::iter::Iter::User(v),
+        Value::Iter(s) if generator(&v).is_none() => Iter::Shared(*s),
+        Value::Instance(x) if x.class().find(i.syms.next).is_some() => Iter::User(v),
         _ => {
             return Err(bad_argument(
                 i,
@@ -651,13 +717,11 @@ fn next(i: &mut Runtime, a: &Args) -> Eval<Value> {
             ))
         }
     };
+    let _aside = i.heap.step_aside(&[v, other]);
     match (i.advance(&mut it, span)?, a.get(1)) {
         (Some(v), _) => Ok(v),
         (None, Some(v)) => Ok(*v),
-        (None, None) => Err(error(ErrorCode::STOP_ITERATION, "انتهت عناصر المكرر")
-            .label(span, "لا يوجد عنصر تالٍ")
-            .help("أعط قيمة بديلة: التالي(المكرر، عدم)")
-            .into()),
+        (None, None) => Err(stopped(Value::Null, span)),
     }
 }
 

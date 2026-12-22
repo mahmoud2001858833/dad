@@ -2,8 +2,8 @@
 
 use crate::{Found, Resolver};
 use dad_ast::Ident;
-use dad_diagnostics::{closest, foreign_word, Diagnostic, ErrorCode};
-use dad_lexer::{keyword, keyword_text, KEYWORDS};
+use dad_diagnostics::{closest, foreign_word, Diagnostic, ErrorCode, IN_LIBRARY, LIBRARY};
+use dad_lexer::{keyword, keyword_text, normalize_ident, KEYWORDS};
 use dad_span::{Span, Symbol};
 
 impl Resolver<'_> {
@@ -41,6 +41,18 @@ impl Resolver<'_> {
                     .fix("افصل الواو", name.span, format!("و {tail}"));
             }
         }
+        // موجود في المكتبة، ولم يُستورد.
+        let same = |n: &str| normalize_ident(n) == normalized;
+        if let Some(module) = LIBRARY.iter().find(|m| !called && same(m)) {
+            return d.help(format!(
+                "«{module}» من المكتبة. اكتب في أول الملف: استورد {module}"
+            ));
+        }
+        if let Some((function, module)) = IN_LIBRARY.iter().find(|(f, _)| called && same(f)) {
+            return d.help(format!(
+                "«{function}» في وحدة «{module}». اكتب في أول الملف: من {module} استورد {function}"
+            ));
+        }
         let visible = self.visible();
         let candidates = visible
             .iter()
@@ -50,6 +62,11 @@ impl Resolver<'_> {
             // معرّف في كتلة أو دالة أخرى؟ عندها المشكلة في المكان لا في الاسم.
             return if called {
                 d.help("تأكد من كتابة اسم الدالة")
+            } else if self.printed_alone(name.span) {
+                d.help(format!(
+                    "إن كنت تقصد نصاً فضعه بين علامتي تنصيص: اطبع(\"{shown}\")"
+                ))
+                .help("وإن كان متغيراً فعرّفه قبل هذا السطر")
             } else {
                 d.help(
                     "تأكد من كتابة الاسم، وأنه معرّف قبل هذا السطر وفي هذه الكتلة أو كتلة تحيط بها",
@@ -77,6 +94,17 @@ impl Resolver<'_> {
             name.span,
             written.clone(),
         )
+    }
+
+    /// «اطبع(مرحبا)»: اسم وحده بين القوسين. الأغلب أن علامتي التنصيص نُسيتا.
+    fn printed_alone(&self, at: Span) -> bool {
+        let src = &self.cx.sm.file(at.file).src;
+        let before = src.get(..at.start as usize).unwrap_or("");
+        let after = src.get(at.end as usize..).unwrap_or("");
+        // إن كُتب من قبل فقد يكون معرّفاً في كتلة أخرى، والمشكلة في المكان.
+        !before.contains(self.cx.sm.text(at))
+            && before.trim_end().ends_with("اطبع(")
+            && after.trim_start().starts_with(')')
     }
 
     /// كل الأسماء المرئية من هنا، الأقرب أولاً، بترتيب ثابت. ومعها مكان التعريف.

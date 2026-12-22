@@ -212,17 +212,39 @@ impl Compiler<'_> {
             } => {
                 let start = match kind {
                     CompKind::Dict => Op::BuildDict,
-                    CompKind::List | CompKind::Generator => Op::BuildList,
+                    CompKind::List => Op::BuildList,
+                    CompKind::Generator => {
+                        self.lazy(element, clauses, e.span);
+                        return None;
+                    }
                 };
                 self.op(start, &[e.span]);
                 let (base, before) = (self.f().next_local, self.captured());
-                let make = Element {
-                    dict: *kind == CompKind::Dict,
-                    element,
-                    value: value.as_deref(),
+                let make = match value.as_deref() {
+                    Some(v) => Element::Pair(element, v),
+                    None => Element::Item(element),
                 };
                 self.clauses(clauses, &make, 0, None);
                 self.clear(base, before);
+            }
+            ExprKind::Yield { value, from } => {
+                match value {
+                    Some(v) => {
+                        self.expr(v);
+                    }
+                    None => self.op(Op::LoadNull, &[e.span]),
+                }
+                if *from {
+                    let at = value.as_ref().map_or(e.span, |v| v.span);
+                    self.op(Op::GetSource, &[at]);
+                    self.delegate(at);
+                } else {
+                    self.op(Op::Yield, &[e.span]);
+                }
+            }
+            ExprKind::Await(inner) => {
+                self.expr(inner);
+                self.wait(inner.span);
             }
             _ => self.op(Op::LoadNull, &[e.span]),
         }
@@ -437,14 +459,20 @@ impl Compiler<'_> {
     ) {
         match clauses.split_first() {
             None => {
-                self.expr(make.element);
-                let at = [make.element.span];
-                if let (true, Some(v)) = (make.dict, make.value) {
-                    self.op(Op::DictKey, &at);
-                    self.expr(v);
-                    self.emit(Op::DictInsert, inside, &at);
-                } else {
-                    self.emit(Op::ListAppend, inside, &at);
+                let (Element::Item(e) | Element::Pair(e, _) | Element::Yield(e)) = make;
+                self.expr(e);
+                let at = [e.span];
+                match make {
+                    Element::Pair(_, v) => {
+                        self.op(Op::DictKey, &at);
+                        self.expr(v);
+                        self.emit(Op::DictInsert, inside, &at);
+                    }
+                    Element::Item(_) => self.emit(Op::ListAppend, inside, &at),
+                    Element::Yield(_) => {
+                        self.op(Op::Yield, &at);
+                        self.op(Op::Pop, &[]);
+                    }
                 }
             }
             Some((CompClause::If(cond), rest)) => {
@@ -457,31 +485,43 @@ impl Compiler<'_> {
             }
             Some((CompClause::For { pattern, iter }, rest)) => {
                 self.expr(iter);
-                self.op(Op::GetIter, &[iter.span]);
-                let (base, before) = (self.f().next_local, self.captured());
-                let top = self.here();
-                let (step, end) = (self.label(), self.label());
-                self.jump(Op::ForIter, end, &[iter.span]);
-                let count = pattern.names.len() as u32;
-                self.open(count);
-                self.unpack(pattern, iter.span);
-                self.clauses(rest, make, inside + 1, Some(step));
-                self.close(count);
-                self.place(step);
-                if self.captured_since(before, base) {
-                    self.emit(Op::CloseUpvalue, base, &[]);
-                }
-                self.jump(Op::Loop, top, &[iter.span]);
-                self.place(end);
-                self.op(Op::EndIter, &[]);
+                self.each(pattern, iter.span, rest, make, inside);
             }
         }
     }
+
+    /// حلقة على القيمة التي على القمة.
+    pub fn each(
+        &mut self,
+        pattern: &Pattern,
+        at: Span,
+        rest: &[CompClause],
+        make: &Element<'_>,
+        inside: u32,
+    ) {
+        self.op(Op::GetIter, &[at]);
+        let (base, before) = (self.f().next_local, self.captured());
+        let top = self.here();
+        let (step, end) = (self.label(), self.label());
+        self.jump(Op::ForIter, end, &[at]);
+        let count = pattern.names.len() as u32;
+        self.open(count);
+        self.unpack(pattern, at);
+        self.clauses(rest, make, inside + 1, Some(step));
+        self.close(count);
+        self.place(step);
+        if self.captured_since(before, base) {
+            self.emit(Op::CloseUpvalue, base, &[]);
+        }
+        self.jump(Op::Loop, top, &[at]);
+        self.place(end);
+        self.op(Op::EndIter, &[]);
+    }
 }
 
-/// ما نضيفه إلى المجموعة في كل دورة.
-struct Element<'a> {
-    dict: bool,
-    element: &'a Expr,
-    value: Option<&'a Expr>,
+/// ما نفعله في كل دورة.
+pub enum Element<'a> {
+    Item(&'a Expr),
+    Pair(&'a Expr, &'a Expr),
+    Yield(&'a Expr),
 }

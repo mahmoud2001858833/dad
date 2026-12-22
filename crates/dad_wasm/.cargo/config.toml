@@ -1,0 +1,6 @@
+[build]
+target-dir = "../../target/web"
+
+[target.wasm32-unknown-unknown]
+# يطابق STACK_SIZE في dad_runtime.
+rustflags = ["-C", "link-arg=-zstack-size=16777216"]

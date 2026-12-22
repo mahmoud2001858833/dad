@@ -12,11 +12,14 @@ use blocks::OpenBlock;
 use dad_ast::Program;
 use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_lexer::{Token, TokenKind};
-use dad_span::Interner;
+use dad_span::{Interner, Span};
 use std::collections::HashMap;
 
 /// أقصى تداخل للأقواس والكتل.
 pub const MAX_NESTING: usize = 256;
+
+/// في أول ملف وحدة: تصلح كلمات اللغة أسماء لدوالها وما تستورده، لأن مستخدمها يكتبها بعد نقطة.
+const LIBRARY: &str = "# ضاد: أسماء محجوزة";
 
 /// `src` هو نص الملف الذي أُخذت منه الرموز.
 pub fn parse(tokens: Vec<Token>, src: &str, names: &mut Interner) -> (Program, Vec<Diagnostic>) {
@@ -26,7 +29,13 @@ pub fn parse(tokens: Vec<Token>, src: &str, names: &mut Interner) -> (Program, V
         .filter(|t| !t.kind.is_comment())
         .collect();
     if toks.is_empty() {
-        return (Program { stmts: vec![] }, vec![]);
+        return (
+            Program {
+                stmts: vec![],
+                beyond_core: None,
+            },
+            vec![],
+        );
     }
     let mut p = Parser {
         toks,
@@ -44,9 +53,13 @@ pub fn parse(tokens: Vec<Token>, src: &str, names: &mut Interner) -> (Program, V
         in_class: false,
         in_handler: false,
         loops: 0,
+        above: vec![],
         robbed: vec![],
+        beyond: None,
+        library: src.lines().take(5).any(|l| l.trim() == LIBRARY),
     };
-    let program = p.program();
+    let mut program = p.program();
+    program.beyond_core = p.beyond;
     (program, p.diags)
 }
 
@@ -60,7 +73,9 @@ fn docs(tokens: &[Token], src: &str) -> HashMap<usize, String> {
             TokenKind::DocComment => {
                 let range = t.span.start as usize..t.span.end as usize;
                 let raw = src.get(range).unwrap_or("");
-                doc.push_str(raw.trim_start_matches('#').trim());
+                let line = raw.trim_start_matches('#').trim_end();
+                // المسافات بعد الأولى إزاحة مقصودة، كما في قائمة المعاملات.
+                doc.push_str(line.strip_prefix(' ').unwrap_or(line));
                 doc.push('\n');
             }
             TokenKind::Comment => {}
@@ -119,6 +134,12 @@ pub(crate) struct Parser<'a> {
     /// داخل فرع «التقط»، حيث «ارفع» وحدها تعيد رفع الخطأ.
     in_handler: bool,
     loops: usize,
+    /// أسماء المزخرفات المكتوبة فوق الدالة التي نقرؤها الآن.
+    above: Vec<String>,
     /// كتل أغلقتها «انتهى» أقل إزاحة منها، فالأرجح أن «انتهى» الخاصة بها ناقصة.
     robbed: Vec<OpenBlock>,
+    /// أول ميزة خارج النواة.
+    beyond: Option<(Span, &'static str)>,
+    /// في أوله السطر `LIBRARY`.
+    library: bool,
 }

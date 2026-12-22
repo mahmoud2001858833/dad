@@ -1,0 +1,42 @@
+# مساحة عمل مستقلة: ميزة web تبدّل نظام الملفات والساعة، وcargo يوحّد الميزات داخل المساحة
+# الواحدة، فلو كانت مع dad_cli لصارت نسخة الجهاز بلا ملفات حقيقية.
+[workspace]
+
+[package]
+name = "dad_wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.100"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[features]
+gc-stress = ["dad_std/gc-stress", "dad_runtime/gc-stress", "dad_vm/gc-stress", "dad_lsp/gc-stress"]
+
+[dependencies]
+dad_ast = { path = "../dad_ast" }
+dad_diagnostics = { path = "../dad_diagnostics" }
+dad_host = { path = "../dad_host", features = ["web"] }
+dad_loader = { path = "../dad_loader" }
+dad_lexer = { path = "../dad_lexer" }
+dad_lsp = { path = "../dad_lsp" }
+dad_runtime = { path = "../dad_runtime" }
+dad_span = { path = "../dad_span" }
+dad_std = { path = "../dad_std", default-features = false, features = ["web"] }
+dad_vm = { path = "../dad_vm" }
+serde_json = "1"
+wasm-bindgen = "0.2"
+
+# الحجم أهم من السرعة في صفحة تُفتح على هاتف.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -8,13 +8,14 @@
 mod assemble;
 mod expr;
 mod func;
+mod matching;
 mod stmt;
 mod uses;
 
 use assemble::Draft;
 use dad_ast::Program;
 use dad_bytecode::{
-    ArgSite, CallSite, ClassInfo, CodeObject, Constant, FuncInfo, FuncKind, ImportSite,
+    ArgSite, CallSite, ClassInfo, CodeObject, Constant, Flow, FuncInfo, FuncKind, ImportSite,
     ImportedName, UpvalueDesc,
 };
 use dad_span::{Interner, Span, Symbol};
@@ -38,6 +39,7 @@ pub fn compile(
         doc: None,
         params: vec![],
         kind: FuncKind::Normal,
+        flow: Flow::Normal,
     };
     let mut c = Compiler {
         names,

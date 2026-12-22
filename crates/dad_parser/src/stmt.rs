@@ -3,7 +3,7 @@
 use crate::Parser;
 use dad_ast::*;
 use dad_diagnostics::{Diagnostic, ErrorCode};
-use dad_lexer::{keyword_text, normalize_ident, TokenKind};
+use dad_lexer::{keyword_text, TokenKind};
 use dad_span::Span;
 use std::rc::Rc;
 use TokenKind::*;
@@ -14,7 +14,12 @@ impl Parser<'_> {
         loop {
             self.skip_newlines();
             match self.peek() {
-                Eof => return Program { stmts },
+                Eof => {
+                    return Program {
+                        stmts,
+                        beyond_core: None,
+                    }
+                }
                 KwEnd => {
                     let span = self.here();
                     self.report(
@@ -141,7 +146,8 @@ impl Parser<'_> {
                 StmtKind::Del(list)
             }
             KwWith => self.with_stmt(),
-            KwMatch | KwAsync => self.not_yet_block(),
+            KwMatch => self.match_stmt(),
+            KwAsync => self.async_func(),
             At => self.decorated(),
             _ if self.in_class && self.at_operator_decl() => self.operator_decl(),
             KwElse | KwCatch | KwFinally | KwCase => self.misplaced_branch(),
@@ -212,6 +218,17 @@ impl Parser<'_> {
             self.fail(d);
             return StmtKind::Error;
         }
+        if matches!(self.peek(), Ident(_)) && !self.at_line_break() && self.stuck_and().is_none() {
+            let (first, second) = (self.text(name.span), self.text(self.here()));
+            let joined = format!("{first}_{second}");
+            let at = name.span.to(self.here());
+            let d = Diagnostic::error(ErrorCode::UNEXPECTED, "الاسم كلمة واحدة بلا مسافات")
+                .label(at, "هذه أكثر من كلمة")
+                .help(format!("صلها بشرطة سفلية: {joined}"))
+                .fix(format!("اكتبها «{joined}»"), at, joined);
+            self.fail(d);
+            return StmtKind::Error;
+        }
         if !self.expect(&Eq, "«=»") {
             return StmtKind::Error;
         }
@@ -225,6 +242,24 @@ impl Parser<'_> {
     }
 
     pub fn type_expr(&mut self) -> TypeExpr {
+        let first = self.one_type();
+        if self.panic || !self.at(&Pipe) {
+            return first;
+        }
+        let start = first.span;
+        let mut args = vec![first];
+        while !self.panic && self.eat(&Pipe) {
+            args.push(self.one_type());
+        }
+        TypeExpr {
+            name: None,
+            union: true,
+            args,
+            span: start.to(self.previous()),
+        }
+    }
+
+    fn one_type(&mut self) -> TypeExpr {
         let start = self.here();
         let name = if self.eat(&KwNull) {
             None
@@ -237,6 +272,7 @@ impl Parser<'_> {
             while !self.panic && !matches!(self.peek(), RBracket | Eof | Newline) {
                 let fallback = TypeExpr {
                     name: None,
+                    union: false,
                     args: vec![],
                     span: self.here(),
                 };
@@ -249,6 +285,7 @@ impl Parser<'_> {
         }
         TypeExpr {
             name,
+            union: false,
             args,
             span: start.to(self.previous()),
         }
@@ -442,8 +479,20 @@ impl Parser<'_> {
         let open = self.open_block("لكل");
         let start = self.pos;
         self.bump();
+        let is_async = self.async_word();
         let pattern = self.pattern();
-        self.expect(&KwIn, "«في» بعد متغير الحلقة");
+        if self.at(&KwFrom) {
+            let d = Diagnostic::error(
+                ErrorCode::UNEXPECTED,
+                "الحلقة تمر على عناصر شيء، وبعد متغيرها «في»",
+            )
+            .label(self.here(), "ضع هنا «في»")
+            .help("للأعداد المتتالية استخدم مدى: لكل س في مدى(١، ٦) تمر على ١ إلى ٥")
+            .note("النهاية في مدى غير داخلة");
+            self.fail(d);
+        } else {
+            self.expect(&KwIn, "«في» بعد متغير الحلقة");
+        }
         let iter = if self.panic {
             Expr {
                 kind: ExprKind::Error,
@@ -459,6 +508,7 @@ impl Parser<'_> {
             pattern,
             iter,
             body,
+            is_async,
         }
     }
 
@@ -581,53 +631,79 @@ impl Parser<'_> {
         self.func_rest(open, start, Some(dad_ast::Ident::new(sym, span)), params)
     }
 
-    /// @خاصية ثم دالة في السطر التالي.
+    /// @مزخرف، واحد أو أكثر، ثم دالة أو صنف.
     fn decorated(&mut self) -> StmtKind {
         let mut decorators = vec![];
         let first = self.pos;
         while self.at(&At) {
-            let at = self.bump().span;
-            let Some(name) = self.ident("اسم المزخرف") else {
-                return StmtKind::Error;
-            };
-            let known = matches!(self.names.resolve(name.sym), "خاصية" | "ثابتة" | "صنفية");
-            if !known || !self.in_class {
-                let shown = self.text(name.span).to_owned();
-                let mut d = Diagnostic::error(
-                    ErrorCode::SYNTAX_NOT_YET,
-                    if known {
-                        format!("«@{shown}» خارج أي صنف")
-                    } else {
-                        format!("المزخرف «@{shown}» غير مدعوم بعد")
-                    },
-                )
-                .label(at.to(name.span), "مزخرف في غير مكانه");
-                d = d.help("المتاح اليوم داخل الأصناف: @خاصية و@ثابتة و@صنفية");
-                self.fail(d);
+            self.bump();
+            decorators.push(self.expr());
+            if self.panic {
                 return StmtKind::Error;
             }
-            decorators.push(name);
-            if decorators.len() > 1 {
-                self.report(
-                    Diagnostic::error(
-                        ErrorCode::SYNTAX_NOT_YET,
-                        "أكثر من مزخرف على دالة واحدة غير مدعوم",
-                    )
-                    .label(name.span, "المزخرف الثاني")
-                    .help("اختر واحداً منها"),
-                );
+            if !self.at(&Newline) {
+                self.unexpected("سطر جديد بعد المزخرف");
+                return StmtKind::Error;
             }
             self.skip_newlines();
         }
+        let doc = self.docs.get(&first).cloned();
+        let names = decorators.iter().map(|d| match &d.kind {
+            ExprKind::Name(n) => self.names.resolve(n.sym).to_owned(),
+            _ => String::new(),
+        });
+        self.above = names.collect();
+        let made = match self.peek() {
+            KwFunc if *self.peek_next() != LParen => self.func_decl(),
+            KwAsync => self.async_func(),
+            KwClass => self.class_decl(),
+            _ => {
+                self.unexpected("«دالة» أو «صنف» بعد المزخرف");
+                self.above.clear();
+                return StmtKind::Error;
+            }
+        };
+        match made {
+            StmtKind::FuncDecl(mut f) => {
+                if let Some(f) = Rc::get_mut(&mut f) {
+                    f.decorators = decorators;
+                    f.doc = f.doc.take().or(doc);
+                }
+                StmtKind::FuncDecl(f)
+            }
+            StmtKind::ClassDecl(mut c) => {
+                c.decorators = decorators;
+                c.doc = c.doc.take().or(doc);
+                StmtKind::ClassDecl(c)
+            }
+            other => other,
+        }
+    }
+
+    /// «غير_متزامن» بعد «لكل» أو «مع».
+    fn async_word(&mut self) -> bool {
+        let at = self.here();
+        let yes = self.eat(&KwAsync);
+        if yes {
+            self.beyond_core(at, "البرمجة غير المتزامنة");
+        }
+        yes
+    }
+
+    fn async_func(&mut self) -> StmtKind {
+        let first = self.pos;
+        let at = self.here();
+        self.async_word();
         if !self.at(&KwFunc) || *self.peek_next() == LParen {
-            self.unexpected("«دالة» بعد المزخرف");
+            self.unexpected("«دالة» بعد «غير_متزامن»");
             return StmtKind::Error;
         }
         let doc = self.docs.get(&first).cloned();
         match self.func_decl() {
             StmtKind::FuncDecl(mut f) => {
                 if let Some(f) = Rc::get_mut(&mut f) {
-                    f.decorators = decorators;
+                    f.is_async = true;
+                    f.head = at.to(f.head);
                     f.doc = f.doc.take().or(doc);
                 }
                 StmtKind::FuncDecl(f)
@@ -636,12 +712,352 @@ impl Parser<'_> {
         }
     }
 
+    // ───── المطابقة ─────
+
+    fn match_stmt(&mut self) -> StmtKind {
+        self.beyond_core(self.here(), "طابق");
+        let open = self.open_block("طابق");
+        let start = self.pos;
+        self.bump();
+        let subject = self.expr_list();
+        self.header_end(start, "طابق");
+        let before = self.block(&[KwCase, KwEnd]);
+        if let Some(s) = before.stmts.first() {
+            self.diags.push(
+                Diagnostic::error(ErrorCode::UNEXPECTED, "بعد «طابق» تأتي الحالات مباشرة")
+                    .label(s.span, "هذه الجملة لا تتبع أي حالة")
+                    .help("ابدأ بـ «حالة»، مثل: حالة ١"),
+            );
+        }
+        let mut cases = vec![];
+        while self.at(&KwCase) {
+            let start = self.pos;
+            let at = self.bump().span;
+            let pattern = self.case_list();
+            self.whole_case(&pattern);
+            let guard = (!self.panic && self.eat(&KwIf)).then(|| self.condition());
+            let span = at.to(self.previous());
+            self.header_end(start, "حالة");
+            let body = self.block(&[KwCase, KwEnd]);
+            cases.push(Case {
+                pattern,
+                guard,
+                body,
+                span,
+            });
+        }
+        if cases.is_empty() && before.stmts.is_empty() && self.at(&KwEnd) {
+            self.report(
+                Diagnostic::error(ErrorCode::BAD_CASE, "«طابق» بلا أي «حالة»")
+                    .label(self.toks[start].span, "ماذا نفعل بهذه القيمة؟")
+                    .help("أضف حالة واحدة على الأقل، مثل: حالة ١"),
+            );
+        }
+        self.close_block(open);
+        StmtKind::Match { subject, cases }
+    }
+
+    /// بعد النمط سطر جديد أو «إذا» فقط، وكل اسم فيه مرة واحدة.
+    fn whole_case(&mut self, p: &CasePattern) {
+        if self.panic {
+            return;
+        }
+        if !self.at_line_break() && !self.at(&KwIf) {
+            let found = self.found();
+            let d = Diagnostic::error(ErrorCode::BAD_CASE, format!("انتهى نمط «حالة» قبل {found}"))
+                .label(self.here(), "ليس جزءاً من النمط")
+                .help("النمط يصف شكل القيمة، فلا حساب فيه. للشروط اكتب: حالة س إذا س > ٥")
+                .help("وللبدائل ضع بينها |، مثل: حالة ١ | ٢");
+            self.fail(d);
+            return;
+        }
+        let names = p.captures();
+        for (i, n) in names.iter().enumerate() {
+            if let Some(first) = names[..i].iter().find(|m| m.sym == n.sym) {
+                let shown = self.text(n.span).to_owned();
+                self.report(
+                    Diagnostic::error(
+                        ErrorCode::BAD_CASE,
+                        format!("الاسم «{shown}» مرتين في نمط واحد"),
+                    )
+                    .label(n.span, "أي القيمتين يأخذ؟")
+                    .secondary(first.span, "التقط قيمة هنا")
+                    .help(format!("سمّه اسماً آخر، ثم قارن: إذا {shown} == {shown}_٢")),
+                );
+            }
+        }
+    }
+
+    /// حالة أ، ب: صف بلا أقواس.
+    fn case_list(&mut self) -> CasePattern {
+        let start = self.here();
+        let first = self.case_item();
+        if self.panic || !(self.at(&Comma) || first.1) {
+            return first.0;
+        }
+        let mut items = vec![first];
+        while !self.panic && self.eat(&Comma) && !self.at_line_break() {
+            items.push(self.case_item());
+        }
+        self.sequence(items, start)
+    }
+
+    fn sequence(&mut self, items: Vec<(CasePattern, bool)>, start: Span) -> CasePattern {
+        let mut stars = items.iter().enumerate().filter(|(_, (_, star))| *star);
+        let star = stars.next().map(|(i, _)| i);
+        if let Some((_, (p, _))) = stars.next() {
+            self.report(
+                Diagnostic::error(ErrorCode::BAD_CASE, "أكثر من نجمة في نمط واحد")
+                    .label(p.span, "لا نعرف كم عنصراً تأخذ كل نجمة")
+                    .help("اترك نجمة واحدة فقط"),
+            );
+        }
+        CasePattern {
+            kind: CaseKind::List {
+                items: items.into_iter().map(|(p, _)| p).collect(),
+                star,
+            },
+            span: start.to(self.previous()),
+        }
+    }
+
+    /// نمط، وهل قبله نجمة؟
+    fn case_item(&mut self) -> (CasePattern, bool) {
+        let start = self.here();
+        if !self.eat(&Star) {
+            return (self.case_pattern(), false);
+        }
+        let kind = match self.ident("اسم يأخذ بقية العناصر، أو _") {
+            Some(n) => self.capture(n),
+            None => CaseKind::Any,
+        };
+        let span = start.to(self.previous());
+        (CasePattern { kind, span }, true)
+    }
+
+    fn capture(&self, n: dad_ast::Ident) -> CaseKind {
+        match self.names.resolve(n.sym) {
+            "_" => CaseKind::Any,
+            _ => CaseKind::Capture(n),
+        }
+    }
+
+    /// نمط أو بدائل تفصلها |
+    fn case_pattern(&mut self) -> CasePattern {
+        let start = self.here();
+        let fallback = CasePattern {
+            kind: CaseKind::Any,
+            span: start,
+        };
+        let first = self.nested(fallback.clone(), Self::one_case);
+        if self.panic || !self.at(&Pipe) {
+            return first;
+        }
+        let mut all = vec![first];
+        while !self.panic && self.eat(&Pipe) {
+            all.push(self.nested(fallback.clone(), Self::one_case));
+        }
+        let span = start.to(self.previous());
+        let sorted = |p: &CasePattern| {
+            let mut names: Vec<u32> = p.captures().iter().map(|n| n.sym.0).collect();
+            names.sort_unstable();
+            names
+        };
+        if let Some(odd) = all.iter().find(|p| sorted(p) != sorted(&all[0])) {
+            self.report(
+                Diagnostic::error(ErrorCode::BAD_CASE, "البدائل لا تلتقط الأسماء نفسها")
+                    .label(odd.span, "أسماؤه تختلف عن البديل الأول")
+                    .secondary(all[0].span, "البديل الأول")
+                    .help("إن طابق أحدهما بقي اسم في الآخر بلا قيمة. اكتب حالتين منفصلتين"),
+            );
+        }
+        CasePattern {
+            kind: CaseKind::Or(all),
+            span,
+        }
+    }
+
+    fn one_case(&mut self) -> CasePattern {
+        let start = self.here();
+        let fail = CasePattern {
+            kind: CaseKind::Any,
+            span: start,
+        };
+        let kind = match self.peek().clone() {
+            LBracket | LParen => {
+                let list = self.at(&LBracket);
+                let (close, text) = if list { (RBracket, "]") } else { (RParen, ")") };
+                let open = self.open_bracket();
+                let mut items = vec![];
+                let mut comma = false;
+                while !self.panic && !self.at(&close) && !matches!(self.peek(), Eof | Newline) {
+                    items.push(self.case_item());
+                    if self.panic || !self.eat(&Comma) {
+                        break;
+                    }
+                    comma = true;
+                }
+                self.close_bracket(open, &close, text);
+                if !list && !comma && items.len() == 1 && !items[0].1 {
+                    return items.remove(0).0;
+                }
+                return self.sequence(items, start);
+            }
+            LBrace => self.dict_case(),
+            TokenKind::Ident(_) => {
+                let Some(name) = self.ident("نمط") else {
+                    return fail;
+                };
+                if !matches!(self.peek(), Dot | LParen) {
+                    self.capture(name)
+                } else {
+                    let mut e = Expr {
+                        kind: ExprKind::Name(name),
+                        span: name.span,
+                    };
+                    while !self.panic && self.eat(&Dot) {
+                        let Some(name) = self.attr_name("اسم الخاصية") else {
+                            return fail;
+                        };
+                        let span = e.span.to(name.span);
+                        e = Expr {
+                            kind: ExprKind::Attr {
+                                obj: Box::new(e),
+                                name,
+                            },
+                            span,
+                        };
+                    }
+                    if self.at(&LParen) {
+                        self.class_case(e)
+                    } else {
+                        CaseKind::Value(e)
+                    }
+                }
+            }
+            // خطأ(...) صنف الأخطاء العام.
+            KwFalse if *self.peek_next() == LParen => {
+                self.bump();
+                let mut e = Expr {
+                    kind: ExprKind::Bool(false),
+                    span: start,
+                };
+                self.error_class_in(&mut e);
+                self.class_case(e)
+            }
+            Int(_) | Float(_) | Minus | StrStart | KwTrue | KwFalse | KwNull => {
+                CaseKind::Value(self.case_value())
+            }
+            _ => {
+                let found = self.found();
+                let d = Diagnostic::error(
+                    ErrorCode::BAD_CASE,
+                    format!("توقعت نمطاً بعد «حالة»، لكن وجدت {found}"),
+                )
+                .label(start, "ليس نمطاً")
+                .help("النمط قيمة ثابتة، أو اسم، أو [قائمة]، أو {قاموس}، أو صنف(...)، أو _")
+                .help("للشروط العامة اكتب: حالة س إذا س > ٥");
+                self.fail(d);
+                return fail;
+            }
+        };
+        CasePattern {
+            kind,
+            span: start.to(self.previous()),
+        }
+    }
+
+    /// عدد أو نص أو صح أو خطأ أو عدم.
+    fn case_value(&mut self) -> Expr {
+        let e = self.signed_atom();
+        let fixed = match &e.kind {
+            ExprKind::Str(parts) => {
+                let text = |p: &dad_ast::StrPart| matches!(p, dad_ast::StrPart::Text(_));
+                parts.iter().all(text)
+            }
+            ExprKind::Unary { expr, .. } => {
+                matches!(expr.kind, ExprKind::Int(_) | ExprKind::Float(_))
+            }
+            _ => true,
+        };
+        if !fixed && !self.panic {
+            self.report(
+                Diagnostic::error(ErrorCode::BAD_CASE, "قيمة النمط يجب أن تكون ثابتة")
+                    .label(e.span, "تُحسب أثناء التشغيل")
+                    .help("التقط القيمة باسم ثم قارنها: حالة س إذا س == ..."),
+            );
+        }
+        e
+    }
+
+    fn dict_case(&mut self) -> CaseKind {
+        let open = self.open_bracket();
+        let (mut pairs, mut rest) = (vec![], None);
+        while !self.panic && !matches!(self.peek(), RBrace | Eof | Newline) {
+            if self.eat(&StarStar) {
+                rest = self.ident("اسم يأخذ بقية القاموس");
+                self.eat(&Comma);
+                break;
+            }
+            let key = match self.peek() {
+                Int(_) | Float(_) | Minus | StrStart | KwTrue | KwFalse | KwNull => {
+                    self.case_value()
+                }
+                _ => {
+                    self.unexpected("مفتاح ثابت مثل \"الاسم\"");
+                    break;
+                }
+            };
+            if !self.expect(&Colon, "«:» بين المفتاح ونمط قيمته") {
+                break;
+            }
+            pairs.push((key, self.case_pattern()));
+            if self.panic || !self.eat(&Comma) {
+                break;
+            }
+        }
+        self.close_bracket(open, &RBrace, "}");
+        CaseKind::Dict { pairs, rest }
+    }
+
+    fn class_case(&mut self, class: Expr) -> CaseKind {
+        let open = self.open_bracket();
+        let (mut positional, mut named) = (vec![], vec![]);
+        while !self.panic && !matches!(self.peek(), RParen | Eof | Newline) {
+            if matches!(self.peek(), TokenKind::Ident(_)) && *self.peek_next() == Eq {
+                if let Some(name) = self.ident("اسم الخاصية") {
+                    self.bump();
+                    named.push((name, self.case_pattern()));
+                }
+            } else {
+                let p = self.case_pattern();
+                if !named.is_empty() {
+                    self.report(
+                        Diagnostic::error(ErrorCode::BAD_CASE, "نمط بلا اسم بعد نمط مسمى")
+                            .label(p.span, "انقله قبل الأنماط المسماة")
+                            .help("الترتيب: نقطة(٠، ص = ٥)"),
+                    );
+                }
+                positional.push(p);
+            }
+            if self.panic || !self.eat(&Comma) {
+                break;
+            }
+        }
+        self.close_bracket(open, &RParen, ")");
+        CaseKind::Class {
+            class,
+            positional,
+            named,
+        }
+    }
+
     fn func_decl(&mut self) -> StmtKind {
         let open = self.open_block("دالة");
         let start = self.pos;
         self.bump();
         // داخل الصنف تُستدعى الدالة بعد نقطة، فلا التباس مع كلمات اللغة.
-        let name = if self.in_class && *self.peek_next() == LParen {
+        let name = if (self.in_class || self.library) && *self.peek_next() == LParen {
             self.attr_name("اسم الدالة")
         } else {
             self.ident("اسم الدالة")
@@ -669,9 +1085,10 @@ impl Parser<'_> {
         let head = self.toks[start].span.to(self.previous());
         if self.in_class && !self.panic {
             if let Some(name) = name {
-                self.check_self(start, name, &params);
+                self.check_self(name, &params);
             }
         }
+        self.above.clear();
         self.header_end(start, "دالة");
         let saved = (self.loops, self.in_function, self.in_class, self.in_handler);
         (self.loops, self.in_function, self.in_class, self.in_handler) = (0, true, false, false);
@@ -682,6 +1099,8 @@ impl Parser<'_> {
             Some(name) => StmtKind::FuncDecl(Rc::new(FuncDecl {
                 name: Some(name),
                 decorators: vec![],
+                is_async: false,
+                generator: false,
                 doc: self.docs.get(&start).cloned(),
                 head,
                 params,
@@ -693,31 +1112,23 @@ impl Parser<'_> {
     }
 
     /// أشهر خطأ في الأصناف: نسيان «ذات».
-    fn check_self(&mut self, start: usize, name: dad_ast::Ident, params: &[Param]) {
+    fn check_self(&mut self, name: dad_ast::Ident, params: &[Param]) {
         let first = params.first();
-        let decorator = self.toks[..start]
-            .iter()
-            .rev()
-            .find(|t| t.kind != Newline)
-            .filter(|t| matches!(t.kind, TokenKind::Ident(_)))
-            .filter(|t| self.src[..t.span.start as usize].trim_end().ends_with('@'))
-            .map(|t| normalize_ident(self.text(t.span)));
-        let ok = match decorator.as_deref() {
-            Some("ثابتة") => true,
-            Some("صنفية") => first.is_some_and(|p| p.kind == ParamKind::Normal),
-            _ => first.is_some_and(|p| {
-                p.kind == ParamKind::Normal && self.names.resolve(p.name.sym) == "ذات"
-            }),
-        };
-        if ok {
-            return;
-        }
-        let shown = self.text(name.span).to_owned();
-        let own = if decorator.is_some_and(|d| d == "صنفية") {
+        let given = |n: &str| self.above.iter().any(|d| d == n);
+        let own = if given("صنفية") {
             "الصنف"
         } else {
             "ذات"
         };
+        let ok = given("ثابتة")
+            || first.is_some_and(|p| {
+                p.kind == ParamKind::Normal
+                    && (given("صنفية") || self.names.resolve(p.name.sym) == "ذات")
+            });
+        if ok {
+            return;
+        }
+        let shown = self.text(name.span).to_owned();
         let rest: Vec<&str> = params.iter().map(|p| self.text(p.name.span)).collect();
         let all = [&[own], rest.as_slice()].concat().join("، ");
         self.report(
@@ -817,6 +1228,7 @@ impl Parser<'_> {
         self.bump();
         let name = self.ident("اسم الصنف");
         let parent = (!self.panic && self.eat(&KwInherits)).then(|| self.class_expr());
+        self.above.clear();
         self.header_end(start, "صنف");
         let saved = (self.loops, self.in_function, self.in_class, self.in_handler);
         (self.loops, self.in_function, self.in_class, self.in_handler) = (0, false, true, false);
@@ -840,6 +1252,7 @@ impl Parser<'_> {
         self.close_block(open);
         match name {
             Some(name) => StmtKind::ClassDecl(ClassDecl {
+                decorators: vec![],
                 name,
                 parent,
                 doc: self.docs.get(&start).cloned(),
@@ -926,6 +1339,7 @@ impl Parser<'_> {
         let open = self.open_block("مع");
         let start = self.pos;
         self.bump();
+        let is_async = self.async_word();
         let context = self.expr();
         let name = if !self.panic && self.eat(&KwAs) {
             self.ident("اسم المورد")
@@ -945,6 +1359,7 @@ impl Parser<'_> {
             context,
             name,
             body,
+            is_async,
         }
     }
 
@@ -1001,7 +1416,15 @@ impl Parser<'_> {
             self.fail(d);
         }
         let mut names = vec![];
-        while let Some(name) = self.ident("اسم لاستيراده") {
+        loop {
+            // «من ملفات استورد احذف باسم امسح»: لا التباس لأن الاسم الجديد هو المستعمل.
+            let name = if self.library || *self.peek_next() == KwAs {
+                self.attr_name("اسم لاستيراده")
+            } else {
+                self.ident("اسم لاستيراده")
+            };
+            let Some(name) = name else { break };
+
             names.push(ImportName {
                 name,
                 alias: self.alias(),
@@ -1017,43 +1440,5 @@ impl Parser<'_> {
             names,
             targets: vec![],
         })
-    }
-
-    // ───── ميزات قادمة ─────
-
-    pub fn not_yet_keyword(&mut self) {
-        let word = keyword_text(self.peek()).unwrap_or("");
-        let d = Diagnostic::error(
-            ErrorCode::SYNTAX_NOT_YET,
-            format!("«{word}» غير مدعومة بعد"),
-        )
-        .label(self.here(), "ميزة قادمة")
-        .note("الكلمة محجوزة لإصدار قادم، لذلك لا تصلح اسماً لمتغير");
-        self.fail(d);
-    }
-
-    /// كتلة لا نفهم صياغتها بعد: خطأ واحد، ثم نتخطاها حتى «انتهى» الخاصة بها.
-    fn not_yet_block(&mut self) -> StmtKind {
-        self.not_yet_keyword();
-        self.panic = false;
-        let mut depth = 1;
-        self.bump();
-        while depth > 0 && *self.peek() != Eof {
-            let first = self.toks[self.pos].line_start;
-            let tok = self.toks[self.pos].kind.clone();
-            if first
-                && matches!(
-                    tok,
-                    KwIf | KwWhile | KwFor | KwClass | KwTry | KwMatch | KwWith | KwAsync
-                )
-                || (first && tok == KwFunc && *self.peek_next() != LParen)
-            {
-                depth += 1;
-            } else if first && tok == KwEnd {
-                depth -= 1;
-            }
-            self.bump();
-        }
-        StmtKind::Error
     }
 }

@@ -1,0 +1,23 @@
+{
+  "name": "dad-editor",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "core",
+    "web"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces",
+    "check": "npm run check --workspaces",
+    "dev": "npm run grammar -w core && cd web && vite",
+    "build": "npm run grammar -w core && cd web && vite build"
+  },
+  "devDependencies": {
+    "@lezer/generator": "^1.8.1",
+    "@types/node": "^26.6.12",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

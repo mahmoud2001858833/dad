@@ -4,6 +4,7 @@
 //! ليقول المفسّر «غير مدعوم بعد» بدل أن يقول المحلل «رمز غير متوقع».
 
 mod print;
+pub mod walk;
 
 pub use dad_lexer::IntLit;
 pub use print::print_program;
@@ -14,6 +15,8 @@ use std::rc::Rc;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
     pub stmts: Vec<Stmt>,
+    /// أول ميزة خارج «نواة اللغة»: مكانها واسمها. المفسّر الشجري لا ينفذ ما بعد النواة.
+    pub beyond_core: Option<(Span, &'static str)>,
 }
 
 /// أين توجد قيمة الاسم وقت التشغيل. يحسبها المحلل الدلالي قبل التنفيذ.
@@ -105,6 +108,8 @@ pub enum StmtKind {
         pattern: Pattern,
         iter: Expr,
         body: Block,
+        /// لكل غير_متزامن
+        is_async: bool,
     },
     Break,
     Continue,
@@ -122,6 +127,13 @@ pub enum StmtKind {
         context: Expr,
         name: Option<Ident>,
         body: Block,
+        /// مع غير_متزامن
+        is_async: bool,
+    },
+    /// طابق القيمة، ثم حالاتها بالترتيب.
+    Match {
+        subject: Expr,
+        cases: Vec<Case>,
     },
     Raise {
         value: Option<Expr>,
@@ -144,8 +156,11 @@ pub enum StmtKind {
 pub struct FuncDecl {
     /// None للدالة المجهولة، وجسمها عندئذ جملة «أرجع» واحدة.
     pub name: Option<Ident>,
-    /// `@خاصية` وأخواتها.
-    pub decorators: Vec<Ident>,
+    /// ما كُتب بعد @ فوق الدالة، من الأعلى إلى الأسفل.
+    pub decorators: Vec<Expr>,
+    pub is_async: bool,
+    /// فيها «أنتج»، فاستدعاؤها يرجع مولداً. يحسبه المحلل الدلالي.
+    pub generator: bool,
     /// تعليقات ## التي تسبق الدالة.
     pub doc: Option<String>,
     /// من بداية التعريف إلى نهاية رأسه.
@@ -157,6 +172,7 @@ pub struct FuncDecl {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassDecl {
+    pub decorators: Vec<Expr>,
     pub name: Ident,
     pub parent: Option<Expr>,
     pub doc: Option<String>,
@@ -170,6 +186,162 @@ pub struct CatchClause {
     pub name: Option<Ident>,
     pub body: Block,
     pub span: Span,
+}
+
+/// حالة نمط [إذا شرط]، ثم جملها.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Case {
+    pub pattern: CasePattern,
+    pub guard: Option<Expr>,
+    /// خاناتها الأولى للأسماء التي يلتقطها النمط.
+    pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CasePattern {
+    pub kind: CaseKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CaseKind {
+    /// `_` يطابق أي شيء ولا يحفظه.
+    Any,
+    /// اسم جديد يأخذ القيمة.
+    Capture(Ident),
+    /// عدد أو نص أو صح أو خطأ أو عدم، أو قيمة بعد نقطة مثل الألوان.أحمر.
+    Value(Expr),
+    /// `[أ، *الباقي، ب]`. مكان النجمة إن وُجدت، ونمطها Any أو Capture.
+    List {
+        items: Vec<CasePattern>,
+        star: Option<usize>,
+    },
+    /// `{"نوع": ن، **الباقي}`
+    Dict {
+        pairs: Vec<(Expr, CasePattern)>,
+        rest: Option<Ident>,
+    },
+    /// `نقطة(٠، ص = ع)`
+    Class {
+        class: Expr,
+        positional: Vec<CasePattern>,
+        named: Vec<(Ident, CasePattern)>,
+    },
+    Or(Vec<CasePattern>),
+}
+
+impl CasePattern {
+    /// الأسماء التي يلتقطها، بترتيب ظهورها. البدائل تلتقط الأسماء نفسها فنكتفي بأولها.
+    pub fn captures(&self) -> Vec<Ident> {
+        let mut out = vec![];
+        self.visit(&mut |p| match &p.kind {
+            CaseKind::Capture(n) => out.push(*n),
+            CaseKind::Dict { rest: Some(n), .. } => out.push(*n),
+            _ => {}
+        });
+        out
+    }
+
+    /// كل نمط فيه، ومنه هو. البدائل يُكتفى بأولها.
+    pub fn visit(&self, f: &mut dyn FnMut(&CasePattern)) {
+        f(self);
+        match &self.kind {
+            CaseKind::Any | CaseKind::Capture(_) | CaseKind::Value(_) => {}
+            CaseKind::List { items, .. } => items.iter().for_each(|p| p.visit(f)),
+            CaseKind::Dict { pairs, .. } => pairs.iter().for_each(|(_, p)| p.visit(f)),
+            CaseKind::Class {
+                positional, named, ..
+            } => {
+                positional.iter().for_each(|p| p.visit(f));
+                named.iter().for_each(|(_, p)| p.visit(f));
+            }
+            CaseKind::Or(all) => all.iter().take(1).for_each(|p| p.visit(f)),
+        }
+    }
+
+    /// يكتب أماكن الأسماء في كل البدائل.
+    pub fn each_name(&mut self, f: &mut dyn FnMut(&mut Ident)) {
+        match &mut self.kind {
+            CaseKind::Any | CaseKind::Value(_) => {}
+            CaseKind::Capture(n) => f(n),
+            CaseKind::List { items, .. } => items.iter_mut().for_each(|p| p.each_name(f)),
+            CaseKind::Dict { pairs, rest } => {
+                pairs.iter_mut().for_each(|(_, p)| p.each_name(f));
+                rest.iter_mut().for_each(f);
+            }
+            CaseKind::Class {
+                positional, named, ..
+            } => {
+                positional.iter_mut().for_each(|p| p.each_name(f));
+                named.iter_mut().for_each(|(_, p)| p.each_name(f));
+            }
+            CaseKind::Or(all) => all.iter_mut().for_each(|p| p.each_name(f)),
+        }
+    }
+
+    /// كل تعبير فيه: القيم والمفاتيح والأصناف.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        let mut out: Vec<&Expr> = vec![];
+        let mut work = vec![self];
+        while let Some(p) = work.pop() {
+            match &p.kind {
+                CaseKind::Any | CaseKind::Capture(_) => {}
+                CaseKind::Value(e) => out.push(e),
+                CaseKind::List { items, .. } | CaseKind::Or(items) => work.extend(items),
+                CaseKind::Dict { pairs, .. } => {
+                    for (k, p) in pairs {
+                        out.push(k);
+                        work.push(p);
+                    }
+                }
+                CaseKind::Class {
+                    class,
+                    positional,
+                    named,
+                } => {
+                    out.push(class);
+                    work.extend(positional);
+                    work.extend(named.iter().map(|(_, p)| p));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn exprs_mut(&mut self, f: &mut dyn FnMut(&mut Expr)) {
+        match &mut self.kind {
+            CaseKind::Any | CaseKind::Capture(_) => {}
+            CaseKind::Value(e) => f(e),
+            CaseKind::List { items, .. } | CaseKind::Or(items) => {
+                items.iter_mut().for_each(|p| p.exprs_mut(f));
+            }
+            CaseKind::Dict { pairs, .. } => {
+                for (k, p) in pairs {
+                    f(k);
+                    p.exprs_mut(f);
+                }
+            }
+            CaseKind::Class {
+                class,
+                positional,
+                named,
+            } => {
+                f(class);
+                positional.iter_mut().for_each(|p| p.exprs_mut(f));
+                named.iter_mut().for_each(|(_, p)| p.exprs_mut(f));
+            }
+        }
+    }
+
+    /// يطابق كل شيء، فلا يصل التنفيذ إلى ما بعده.
+    pub fn always(&self) -> bool {
+        match &self.kind {
+            CaseKind::Any | CaseKind::Capture(_) => true,
+            CaseKind::Or(all) => all.iter().any(CasePattern::always),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -244,8 +416,10 @@ pub struct Pattern {
 /// تلميح نوع. لا يؤثر على التنفيذ.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypeExpr {
-    /// None يعني النوع «عدم».
+    /// None يعني النوع «عدم»، أو الاتحاد إن كان `union`.
     pub name: Option<Ident>,
+    /// أ | ب: كل طرف في `args`.
+    pub union: bool,
     pub args: Vec<TypeExpr>,
     pub span: Span,
 }
@@ -317,6 +491,13 @@ pub enum ExprKind {
         then: Box<Expr>,
         else_: Box<Expr>,
     },
+    /// أنتج قيمة، أو: أنتج من مولد
+    Yield {
+        value: Option<Box<Expr>>,
+        from: bool,
+    },
+    /// انتظر عملية
+    Await(Box<Expr>),
     /// تعبير فيه خطأ نحوي سُجّل له تشخيص.
     Error,
 }

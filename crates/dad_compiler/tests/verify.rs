@@ -4,7 +4,7 @@ use dad_ast::BinOp;
 use dad_bytecode::{arith, verify, CodeObject, Constant, Op};
 use dad_diagnostics::Diagnostic;
 use dad_loader::{Loader, Shared};
-use dad_runtime::{Runtime, NATIVE_MODULES};
+use dad_runtime::Runtime;
 use dad_span::Span;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +17,7 @@ fn compile(name: &str, src: &str, path: Option<&Path>) -> Option<Vec<CodeObject>
         vec![],
         &dad_interp::TreeEngine,
     );
-    let mut loader = Loader::new(i.builtin_ids(), NATIVE_MODULES);
+    let mut loader = Loader::new(i.builtin_ids(), i.install(dad_std::MODULES));
     let file = i.sm.add(name, src);
     let mut shared = Shared {
         sm: &mut i.sm,

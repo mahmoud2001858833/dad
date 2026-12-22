@@ -1,12 +1,15 @@
 //! المرور على العناصر: مكان واحد يعرف كيف نمر على كل نوع.
 
-use crate::heap::{Gc, Heap, Marker, Pool, Trace};
-use crate::ops::error;
+use crate::generator::{generator, GenObj, Resume, Step};
+use crate::heap::{Each, Gc, Heap, Marker, Pool, Trace};
+use crate::ops::{error, from_big};
 use crate::value::{Args, DictObj, ListObj, Range, SetObj, Str, Tuple, Value};
 use crate::{Eval, Runtime};
 use dad_diagnostics::ErrorCode;
 use dad_span::{eastern, Span};
+use num_bigint::BigInt;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 pub enum Iter {
     Range(Range, u64),
@@ -19,19 +22,46 @@ pub enum Iter {
     Shared(Gc<IterObj>),
     /// كائن يعرّف «التالي».
     User(Value),
+    Generator(Gc<GenObj>),
+    /// الدالة، ومصدر ما نعطيها.
+    Map(Value, Gc<IterObj>),
+    /// الدالة ومكانها، والمصدر.
+    Filter(Value, Span, Gc<IterObj>),
+    Zip(Rc<[Gc<IterObj>]>),
+    /// المصدر، ورقم العنصر التالي.
+    Numbered(Gc<IterObj>, i128),
 }
 
 impl Iter {
     /// انتهى المرور، فيجوز تغيير عدد العناصر من جديد. التكرار لا يضر.
-    pub fn release(&mut self) {
-        let (locks, locked) = match self {
-            Iter::List(l, _, locked) => (&l.locks, locked),
-            Iter::Dict(d, _, locked) => (&d.locks, locked),
-            Iter::Set(s, _, locked) => (&s.locks, locked),
-            _ => return,
+    ///
+    /// يرجع: هل كان ممنوعاً؟
+    pub fn release(&mut self) -> bool {
+        let Some((locks, locked)) = self.lock() else {
+            return false;
         };
-        if std::mem::take(locked) {
+        let was = std::mem::take(locked);
+        if was {
             locks.set(locks.get().saturating_sub(1));
+        }
+        was
+    }
+
+    /// عكس [`Iter::release`].
+    pub fn hold(&mut self) {
+        if let Some((locks, locked)) = self.lock() {
+            if !std::mem::replace(locked, true) {
+                locks.set(locks.get() + 1);
+            }
+        }
+    }
+
+    fn lock(&mut self) -> Option<(&Cell<u32>, &mut bool)> {
+        match self {
+            Iter::List(l, _, locked) => Some((&l.object().locks, locked)),
+            Iter::Dict(d, _, locked) => Some((&d.object().locks, locked)),
+            Iter::Set(s, _, locked) => Some((&s.object().locks, locked)),
+            _ => None,
         }
     }
 }
@@ -67,6 +97,13 @@ impl Trace for IterObj {
             Iter::Set(g, ..) => m.mark(*g),
             Iter::Shared(g) => m.mark(*g),
             Iter::User(v) => v.mark(m),
+            Iter::Generator(g) => m.mark(*g),
+            Iter::Map(f, source) | Iter::Filter(f, _, source) => {
+                f.mark(m);
+                m.mark(*source);
+            }
+            Iter::Zip(all) => all.iter().for_each(|i| m.mark(*i)),
+            Iter::Numbered(source, _) => m.mark(*source),
         }
     }
     fn fill(&self, new: Self) {
@@ -74,6 +111,66 @@ impl Trace for IterObj {
         self.busy.set(false);
     }
     fn clear(&self) {}
+}
+
+/// ما نحتاجه من المكرر لحساب عنصره التالي. ننسخه حتى لا يبقى مستعاراً أثناء عمل المستخدم.
+enum Parts {
+    /// لا يشغّل أي شيفرة.
+    Plain,
+    User(Value),
+    Shared(Gc<IterObj>),
+    Generator(Gc<GenObj>),
+    Map(Value, Gc<IterObj>),
+    Filter(Value, Span, Gc<IterObj>),
+    Zip(Rc<[Gc<IterObj>]>),
+    Numbered(Gc<IterObj>, i128),
+}
+
+impl Iter {
+    fn parts(&self) -> Parts {
+        match self {
+            Iter::User(v) => Parts::User(*v),
+            Iter::Shared(i) => Parts::Shared(*i),
+            Iter::Generator(g) => Parts::Generator(*g),
+            Iter::Map(f, i) => Parts::Map(*f, *i),
+            Iter::Filter(f, at, i) => Parts::Filter(*f, *at, *i),
+            Iter::Zip(all) => Parts::Zip(all.clone()),
+            Iter::Numbered(i, n) => Parts::Numbered(*i, *n),
+            Iter::Range(..)
+            | Iter::Str(..)
+            | Iter::Tuple(..)
+            | Iter::List(..)
+            | Iter::Dict(..)
+            | Iter::Set(..) => Parts::Plain,
+        }
+    }
+}
+
+/// مرور على عناصر كثيرة دون جمعها في الذاكرة.
+pub struct Walk {
+    it: Iter,
+    pub each: Each,
+    own: Option<Value>,
+    count: u32,
+}
+
+impl Walk {
+    pub fn next(&mut self, rt: &mut Runtime, span: Span) -> Eval<Option<Value>> {
+        self.count = self.count.wrapping_add(1);
+        if self.count.is_multiple_of(1024) {
+            rt.tick(span)?;
+        }
+        self.each.ready();
+        let next = rt.advance(&mut self.it, span);
+        rt.heap.trust(false);
+        next
+    }
+
+    /// كل ما نحمله إلى الدورة التالية، وما قبله يُنسى.
+    pub fn carry(&self, all: &[Value]) {
+        self.each.forget();
+        self.own.iter().chain(all).for_each(|v| self.each.keep(*v));
+    }
 }
 
 impl Runtime {
@@ -126,7 +223,18 @@ impl Runtime {
                 count(&s.locks);
                 Iter::Set(s, 0, lock)
             }
-            Value::Iter(i) => Iter::Shared(i),
+            Value::Iter(i) => {
+                if generator(over).is_some_and(|g| g.is_async()) {
+                    return Err(error(
+                        ErrorCode::NOT_ITERABLE,
+                        "لا يمكن المرور على عملية غير متزامنة",
+                    )
+                    .label(span, "ناتجها لم يصل بعد")
+                    .help(format!("انتظرها أولاً: انتظر {}", self.sm.text(span)))
+                    .into());
+                }
+                Iter::Shared(i)
+            }
             v => {
                 let mut d = error(
                     ErrorCode::NOT_ITERABLE,
@@ -179,7 +287,7 @@ impl Runtime {
                 s.data.borrow().get_index(*i - 1).map(|k| k.value)
             }
             Iter::Shared(i) => return self.advance_shared(*i, span),
-            Iter::User(v) => return self.advance_user(*v, span),
+            it => return self.advance_calling(it.parts(), span),
         })
     }
 
@@ -191,20 +299,70 @@ impl Runtime {
                 .help("أنشئ مكرراً جديداً لكل مرور")
                 .into());
         }
-        let other = match &*i.iter.borrow() {
-            Iter::User(v) => Some(Ok(*v)),
-            Iter::Shared(inner) => Some(Err(*inner)),
-            _ => None,
-        };
-        let Some(other) = other else {
+        let parts = i.iter.borrow().parts();
+        if let Parts::Plain = parts {
             return self.advance(&mut i.iter.borrow_mut(), span);
-        };
+        }
+        if self.stack_low() {
+            return Err(self.too_nested(span));
+        }
         i.busy.set(true);
-        let next = match other {
-            Ok(v) => self.advance_user(v, span),
-            Err(inner) => self.advance_shared(inner, span),
-        };
+        let next = self.advance_calling(parts, span);
         i.busy.set(false);
+        if let (Iter::Numbered(_, n), Ok(Some(_))) = (&mut *i.iter.borrow_mut(), &next) {
+            *n += 1;
+        }
+        next
+    }
+
+    /// المكررات التي قد تشغّل شيفرة المستخدم.
+    fn advance_calling(&mut self, parts: Parts, span: Span) -> Eval<Option<Value>> {
+        let trusted = self.heap.trusted();
+        // المصدر نصل إليه من المكرر، وهو محمي إن كان كل ما عند المستدعي محمياً.
+        self.heap.trust(trusted);
+        let next = match parts {
+            Parts::Plain => Ok(None),
+            Parts::User(v) => self.advance_user(v, span),
+            Parts::Shared(i) => self.advance_shared(i, span),
+            Parts::Generator(g) => match self.resume(g, Resume::Send(Value::Null), span)? {
+                Step::Yield(v) => Ok(Some(v)),
+                Step::Done(_) => Ok(None),
+            },
+            Parts::Map(f, source) => match self.advance_shared(source, span)? {
+                Some(v) => {
+                    self.heap.trust(trusted);
+                    self.call_user(&f, v, span).map(Some)
+                }
+                None => Ok(None),
+            },
+            Parts::Filter(f, at, source) => loop {
+                let Some(v) = self.advance_shared(source, span)? else {
+                    break Ok(None);
+                };
+                self.tick(span)?;
+                // العنصر نحمله أثناء السؤال عنه، فلا نتعهد بشيء.
+                self.heap.trust(false);
+                let keep = self.call_user(&f, v, span)?;
+                if self.answer(&keep, "الدالة المعطاة لمصفّاة", at)? {
+                    break Ok(Some(v));
+                }
+            },
+            Parts::Zip(all) => {
+                let mut row = Vec::with_capacity(all.len());
+                for i in all.iter() {
+                    let Some(v) = self.advance_shared(*i, span)? else {
+                        return Ok(None);
+                    };
+                    self.heap.trust(false);
+                    row.push(v);
+                }
+                Ok(Some(Value::tuple(row)))
+            }
+            Parts::Numbered(source, n) => Ok(self
+                .advance_shared(source, span)?
+                .map(|v| Value::tuple(vec![from_big(BigInt::from(n)), v]))),
+        };
+        self.heap.trust(false);
         next
     }
 
@@ -229,32 +387,39 @@ impl Runtime {
             }
             _ => {}
         }
-        let mut it = self.iterate(over, span, false)?;
+        let it = self.iterate(over, span, false)?;
         match &it {
             Iter::List(l, ..) => return Ok(l.data.borrow().clone()),
             Iter::Tuple(t, _) => return Ok(t.get().clone()),
             _ => {}
         }
         let mut out = vec![];
-        let each = self.heap.each();
-        if let Iter::User(v) = &it {
-            each.keep(*v);
-        }
-        loop {
-            each.ready();
-            let Some(v) = self.advance(&mut it, span)? else {
-                break;
-            };
-            each.keep(v);
+        let mut walk = self.walk(it);
+        while let Some(v) = walk.next(self, span)? {
+            walk.each.keep(v);
             out.push(v);
-            if out.len() % 1024 == 0 {
-                self.tick(span)?;
-                if out.len() > crate::ops::MAX_ITEMS {
-                    return Err(crate::ops::too_many(span));
-                }
+            if out.len() > crate::ops::MAX_ITEMS {
+                return Err(crate::ops::too_many(span));
             }
         }
         Ok(out)
+    }
+
+    /// حلقة على المكرر في دالة مدمجة.
+    pub fn walk(&self, it: Iter) -> Walk {
+        let each = self.heap.each();
+        let own = match &it {
+            Iter::User(v) => Some(*v),
+            Iter::Shared(i) => Some(Value::Iter(*i)),
+            _ => None,
+        };
+        own.iter().for_each(|v| each.keep(*v));
+        Walk {
+            it,
+            each,
+            own,
+            count: 0,
+        }
     }
 
     /// يوزع عناصر القيمة على `wants` أسماء. `names` مكان الأسماء كلها.

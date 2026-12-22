@@ -54,7 +54,8 @@ impl Parser<'_> {
             return self.sync(start);
         }
         if !self.eat(&Newline) && !self.at(&Eof) {
-            let d = self.stuck_and().unwrap_or_else(|| {
+            let extra = self.then_word();
+            let d = extra.or_else(|| self.stuck_and()).unwrap_or_else(|| {
                 Diagnostic::error(
                     ErrorCode::EXTRA_AFTER_STMT,
                     format!("كتلة «{word}» تبدأ من سطر جديد"),
@@ -72,6 +73,28 @@ impl Parser<'_> {
                 self.pos -= 2;
             }
         }
+    }
+
+    /// «إذا س > ٠ فإن»: كلمة من الكلام العادي في آخر رأس الكتلة.
+    fn then_word(&self) -> Option<Diagnostic> {
+        let span = self.here();
+        let word = self.text(span);
+        if !matches!(
+            word,
+            "فإن" | "فان" | "إذن" | "اذن" | "افعل" | "نفذ" | "then" | "do"
+        ) || !matches!(self.peek_next(), Newline | Eof)
+        {
+            return None;
+        }
+        Some(
+            Diagnostic::error(
+                ErrorCode::EXTRA_AFTER_STMT,
+                format!("لا حاجة إلى «{word}» هنا"),
+            )
+            .label(span, "احذف هذه الكلمة")
+            .help("نهاية السطر تكفي لبدء الكتلة، وكلمة «انتهى» تغلقها")
+            .fix(format!("احذف «{word}»"), span, ""),
+        )
     }
 
     /// جمل الكتلة حتى واحدة من `ends`، أو نهاية الملف. لا يستهلك كلمة النهاية.

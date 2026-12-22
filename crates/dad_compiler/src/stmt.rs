@@ -9,24 +9,34 @@ use dad_bytecode::{
 use dad_span::Span;
 use std::rc::Rc;
 
+/// دالة تُعرَّف قبل بدء البرنامج. المزخرفة تنتظر دورها، لأن مزخرفها شيفرة تعمل.
+fn hoists(s: &Stmt) -> Option<&Rc<FuncDecl>> {
+    match &s.kind {
+        StmtKind::FuncDecl(f) if f.decorators.is_empty() => Some(f),
+        _ => None,
+    }
+}
+
 impl Compiler<'_> {
     pub fn module(&mut self, p: &Program) {
         // دوال المستوى الأعلى مرفوعة: تُعرَّف أولاً، فيجوز استدعاؤها قبل مكان كتابتها.
         let mut hoisted = vec![];
         for s in &p.stmts {
-            if let StmtKind::FuncDecl(f) = &s.kind {
+            if let Some(f) = hoists(s) {
                 hoisted.push(self.function(f, None));
             }
         }
         let (mut first, mut again) = (hoisted.clone().into_iter(), hoisted.into_iter());
         for s in &p.stmts {
-            if let StmtKind::FuncDecl(f) = &s.kind {
+            if let Some(f) = hoists(s) {
                 self.define(f, first.next());
             }
         }
         for s in &p.stmts {
             match &s.kind {
-                StmtKind::FuncDecl(f) => self.define(f, again.next()),
+                StmtKind::FuncDecl(f) if f.decorators.is_empty() => {
+                    self.define(f, again.next());
+                }
                 StmtKind::Expr(e) if self.interactive => {
                     self.expr(e);
                     self.op(Op::PrintResult, &[e.span]);
@@ -111,6 +121,13 @@ impl Compiler<'_> {
                 pattern,
                 iter,
                 body,
+                is_async: true,
+            } => self.async_for(pattern, iter, body),
+            StmtKind::For {
+                pattern,
+                iter,
+                body,
+                ..
             } => {
                 self.expr(iter);
                 self.op(Op::GetIter, &[iter.span]);
@@ -149,7 +166,9 @@ impl Compiler<'_> {
                 context,
                 name,
                 body,
-            } => self.with_stmt(context, name.as_ref(), body),
+                is_async,
+            } => self.with_stmt(context, name.as_ref(), body, *is_async),
+            StmtKind::Match { subject, cases } => self.match_stmt(subject, cases),
             StmtKind::Raise { value: None, .. } => self.op(Op::RaiseAgain, &[s.span]),
             StmtKind::Raise {
                 value: Some(value),
@@ -186,12 +205,53 @@ impl Compiler<'_> {
 
     /// تعريف دالة. `made` رقمها إن تُرجمت من قبل.
     fn define(&mut self, f: &Rc<FuncDecl>, made: Option<u32>) {
+        f.decorators.iter().for_each(|d| {
+            self.expr(d);
+        });
         let i = made.unwrap_or_else(|| self.function(f, None));
         self.emit(Op::MakeClosure, i, &[f.head]);
+        self.decorate(&f.decorators);
         match &f.name {
             Some(name) => self.store(name),
             None => self.op(Op::Pop, &[]),
         }
+    }
+
+    /// على القمة المزخرفات ثم ما تزخرفه. الأقرب إليه يعمل أولاً.
+    fn decorate(&mut self, all: &[Expr]) {
+        for d in all.iter().rev() {
+            self.call_plain(1, d.span);
+        }
+    }
+
+    /// ```text
+    ///     [المصدر] GET_ASYNC_ITER
+    /// أعلى: ASYNC_NEXT، وانتظار الناتج      ← محمي إلى «انتهى المكرر»
+    ///     [الجسم] LOOP أعلى
+    /// انتهى المكرر: END_ASYNC_ITER
+    /// نهاية: END_ITER
+    /// ```
+    fn async_for(&mut self, pattern: &Pattern, iter: &Expr, body: &Block) {
+        let at = iter.span;
+        self.expr(iter);
+        self.op(Op::GetAsyncIter, &[at]);
+        let top = self.here();
+        let (end, stop) = (self.label(), self.label());
+        self.f().level += 1;
+        let begin = self.at();
+        self.op(Op::AsyncNext, &[at]);
+        self.wait(at);
+        let to = self.at();
+        self.protect(begin, to, Action::Catch(stop.0));
+        self.body(body, true, top, end, at, |c| c.unpack(pattern, at));
+        self.f().level -= 1;
+        // نهاية الحلقة وُضعت قبل هنا، فنقفز من فوق المعالج.
+        let after = self.label();
+        self.jump(Op::Jump, after, &[]);
+        self.place(stop);
+        self.op(Op::EndAsyncIter, &[at]);
+        self.op(Op::EndIter, &[]);
+        self.place(after);
     }
 
     /// جسم حلقة بعد الشرط أو العنصر التالي. `fill` يضع متغيرات الحلقة.
@@ -341,6 +401,9 @@ impl Compiler<'_> {
 
     fn class(&mut self, c: &ClassDecl) {
         let name = self.names.shown(c.name.sym).to_owned();
+        c.decorators.iter().for_each(|d| {
+            self.expr(d);
+        });
         let at = c.parent.as_ref().map_or(c.name.span, |p| p.span);
         if let Some(p) = &c.parent {
             self.expr(p);
@@ -359,6 +422,17 @@ impl Compiler<'_> {
                     self.expr(value);
                     self.named(Op::SetClassAttr, name.sym, &[name.span]);
                 }
+                StmtKind::FuncDecl(f) if !f.decorators.is_empty() => {
+                    let Some(n) = &f.name else { continue };
+                    f.decorators.iter().for_each(|d| {
+                        self.expr(d);
+                    });
+                    self.emit(Op::Pick, f.decorators.len() as u32, &[]);
+                    let i = self.function(f, Some(&name));
+                    self.emit(Op::MakeOwned, i, &[f.head]);
+                    self.decorate(&f.decorators);
+                    self.named(Op::SetClassAttr, n.sym, &[n.span]);
+                }
                 StmtKind::FuncDecl(f) if f.name.is_some() => {
                     let i = self.function(f, Some(&name));
                     self.emit(Op::MakeMethod, i, &[f.head]);
@@ -366,6 +440,7 @@ impl Compiler<'_> {
                 _ => {}
             }
         }
+        self.decorate(&c.decorators);
         self.store(&c.name);
     }
 
@@ -414,15 +489,23 @@ impl Compiler<'_> {
     }
 
     /// مثل «حاول» مع «أخيراً»، وجسم «أخيراً» استدعاء «خروج». دالتها محفوظة في خانة مخفية.
-    fn with_stmt(&mut self, context: &Expr, name: Option<&Ident>, body: &Block) {
+    fn with_stmt(&mut self, context: &Expr, name: Option<&Ident>, body: &Block, is_async: bool) {
         let at = context.span;
         let slot = self.f().next_local;
         self.open(1);
         // الخانة ليست نطاقاً، فلا تدخل في حساب عمق الأسماء.
         self.f().scopes.pop();
         self.expr(context);
-        self.op(Op::WithOpen, &[at]);
+        let open = if is_async {
+            Op::WithOpenAsync
+        } else {
+            Op::WithOpen
+        };
+        self.op(open, &[at]);
         self.call_plain(0, at);
+        if is_async {
+            self.wait(at);
+        }
         self.op(Op::Swap, &[]);
         self.emit(Op::StoreLocal, slot, &[at]);
 
@@ -448,6 +531,9 @@ impl Compiler<'_> {
             c.emit(Op::LoadLocal, slot, &[at]);
             c.op(Op::WithArgs, &[at]);
             c.call_plain(3, at);
+            if is_async {
+                c.wait(at);
+            }
             c.op(Op::WithEnd, &[]);
         };
         self.finally(exit, begin, start, (base, before));
@@ -456,7 +542,7 @@ impl Compiler<'_> {
     }
 
     /// استدعاء ليس مكتوباً في البرنامج، ومكانه كله واحد.
-    fn call_plain(&mut self, count: usize, at: Span) {
+    pub fn call_plain(&mut self, count: usize, at: Span) {
         let arg = ArgSite {
             kind: ArgKind::Positional,
             span: at,

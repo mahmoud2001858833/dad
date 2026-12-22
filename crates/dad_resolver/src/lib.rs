@@ -11,7 +11,7 @@ mod names;
 use dad_ast::*;
 use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_span::{Interner, SourceMap, Span, Symbol};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +57,28 @@ pub struct Shadow {
     pub outer: Option<Span>,
 }
 
+/// ما يشير إليه اسم مكتوب في البرنامج.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// مكان تعريفه في الملف نفسه.
+    Def(Span),
+    Builtin,
+}
+
+/// تعريف في الملف، لخادم اللغة.
+#[derive(Clone, Copy, Debug)]
+pub struct Def {
+    pub name: Ident,
+    pub kind: Kind,
+    /// أين يُرى الاسم. None لأسماء المستوى الأعلى.
+    pub scope: Option<Span>,
+}
+
 #[derive(Default)]
 pub struct Facts {
+    /// كل تعريف وكل استعمال، بترتيب المرور. فارغان إلا إن طُلب الفهرس.
+    pub defs: Vec<Def>,
+    pub uses: Vec<(Ident, Target)>,
     pub unused: Vec<Unused>,
     pub shadows: Vec<Shadow>,
     /// كل اسم يبدأ بواو وباقيه اسم معروف في مكانه.
@@ -72,6 +92,8 @@ pub struct Context<'a> {
     pub builtins: &'a HashMap<Symbol, u32>,
     /// في الطرفية التفاعلية يجوز تعريف الاسم من جديد.
     pub interactive: bool,
+    /// سجّل كل اسم وما يشير إليه.
+    pub index: bool,
 }
 
 /// يحلل وحدة كاملة، ويكتب في كل اسم مكان قيمته.
@@ -88,7 +110,10 @@ pub fn resolve(
         scopes: vec![],
         functions: vec![],
         method: vec![],
+        bodies: vec![],
+        around: None,
         diags: vec![],
+        unassigned: HashSet::new(),
         facts: Facts::default(),
     };
     r.program(program);
@@ -119,6 +144,18 @@ struct Declared {
     global: Vec<Symbol>,
 }
 
+/// أين نحن من أقرب دالة؟
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Body {
+    /// جسم دالة. هل رأينا فيه «أنتج»؟
+    Normal {
+        yields: bool,
+    },
+    Async,
+    /// قيمة افتراضية أو تعبير كسول: تُحسب خارج الدالة التي كُتبت فيها.
+    Closed(&'static str),
+}
+
 struct Resolver<'a> {
     cx: &'a Context<'a>,
     module: &'a mut ModuleScope,
@@ -130,7 +167,13 @@ struct Resolver<'a> {
     functions: Vec<Declared>,
     /// هل كل دالة محيطة دالة صنف (فيعمل فيها «الأصل»)؟
     method: Vec<bool>,
+    /// ما يجوز في الدالة الحالية من «أنتج» و«انتظر».
+    bodies: Vec<Body>,
+    /// الجزء من الملف الذي نفتح فيه النطاق التالي، للفهرس.
+    around: Option<Span>,
     diags: Vec<Diagnostic>,
+    /// أُسند إليها ولم تُعرَّف، وقلنا ذلك.
+    unassigned: HashSet<Symbol>,
     facts: Facts,
 }
 
@@ -157,10 +200,12 @@ impl Resolver<'_> {
         for s in &p.stmts {
             declarations(s, &mut declared);
         }
+        // المزخرف يعمل عند الوصول إلى الدالة، فلا تكون جاهزة قبله.
+        let late: Vec<Symbol> = p.stmts.iter().filter_map(decorated).collect();
         let mut fresh: Vec<Ident> = vec![];
         for (name, kind) in declared {
             let old = fresh.iter().find(|n| n.sym == name.sym).copied();
-            let is_func = matches!(kind, Kind::Func);
+            let is_func = matches!(kind, Kind::Func) && !late.contains(&name.sym);
             if let Some(first) = old {
                 if self.is_blank(name) {
                     continue;
@@ -170,6 +215,7 @@ impl Resolver<'_> {
                 continue;
             }
             fresh.push(name);
+            self.defined(name, kind, None);
             if self.cx.builtins.contains_key(&name.sym) {
                 self.facts.shadows.push(Shadow { name, outer: None });
             }
@@ -241,6 +287,7 @@ impl Resolver<'_> {
                 continue;
             }
             self.note_shadow(name);
+            self.defined(name, kind, self.around);
             locals.push(Local {
                 sym: name.sym,
                 kind,
@@ -314,6 +361,47 @@ impl Resolver<'_> {
         }
     }
 
+    // ───── الفهرس ─────
+
+    fn defined(&mut self, name: Ident, kind: Kind, scope: Option<Span>) {
+        if self.cx.index {
+            self.facts.defs.push(Def { name, kind, scope });
+        }
+    }
+
+    fn used_at(&mut self, name: Ident) {
+        if !self.cx.index {
+            return;
+        }
+        let target = match self.find(name.sym) {
+            Some(Found::Local { index, slot }) => {
+                Target::Def(self.scopes[index].locals[slot].name.span)
+            }
+            Some(Found::Global(g)) => Target::Def(g.span),
+            Some(Found::Builtin(_)) => Target::Builtin,
+            Some(Found::IsMain) | None => return,
+        };
+        self.facts.uses.push((name, target));
+    }
+
+    /// أسماء الأصناف في التلميحات. لا أثر لها على التنفيذ، ولا يُبلَّغ هنا عن المجهول منها.
+    fn hint(&mut self, t: &TypeExpr) {
+        if self.cx.index {
+            t.name.iter().for_each(|n| self.used_at(*n));
+            t.args.iter().for_each(|a| self.hint(a));
+        }
+    }
+
+    fn within(&mut self, start: Span, end: Option<Span>) {
+        self.around = Some(match end {
+            Some(e) => Span {
+                end: e.start,
+                ..start
+            },
+            None => start,
+        });
+    }
+
     // ───── البحث ─────
 
     fn find(&self, sym: Symbol) -> Option<Found> {
@@ -346,7 +434,11 @@ impl Resolver<'_> {
     }
 
     fn name(&mut self, name: &mut Ident, called: bool) {
+        self.used_at(*name);
         let Some(found) = self.find(name.sym) else {
+            if self.unassigned.contains(&name.sym) {
+                return;
+            }
             let d = self.undefined(*name, called);
             self.diags.push(d);
             return;
@@ -404,12 +496,16 @@ impl Resolver<'_> {
 
     /// إسناد إلى اسم موجود: نتأكد أنه متغير، وأنه من هذه الدالة أو مصرّح به.
     fn assign_to(&mut self, name: &mut Ident) {
+        self.used_at(*name);
         let shown = self.shown(name.span);
         let Some(found) = self.find(name.sym) else {
             let d = self
                 .undefined(*name, false)
                 .note(format!("لتعريف متغير جديد استخدم «متغير {shown} = ...»"));
-            self.diags.push(d);
+            // مرة واحدة تكفي: كل استعمال بعدها سببه السطر نفسه.
+            if self.unassigned.insert(name.sym) {
+                self.diags.push(d);
+            }
             return;
         };
         let f = self.functions.last();
@@ -497,8 +593,17 @@ impl Resolver<'_> {
     }
 
     fn stmt(&mut self, s: &mut Stmt) {
+        let outside = self.around.replace(s.span);
+        self.one_stmt(s);
+        self.around = outside;
+    }
+
+    fn one_stmt(&mut self, s: &mut Stmt) {
         match &mut s.kind {
-            StmtKind::VarDecl { name, value, .. } => {
+            StmtKind::VarDecl {
+                name, value, ty, ..
+            } => {
+                ty.iter().for_each(|t| self.hint(t));
                 self.expr(value);
                 self.place(name);
             }
@@ -515,6 +620,10 @@ impl Resolver<'_> {
                         self.assign_target(target);
                         if self.diags.len() == before {
                             self.name(&mut read, false);
+                            // الاسم مكتوب مرة واحدة، قراءةً وإسناداً.
+                            if self.cx.index {
+                                self.facts.uses.pop();
+                            }
                         }
                         return;
                     }
@@ -530,11 +639,26 @@ impl Resolver<'_> {
                 branches,
                 else_block,
             } => {
-                for (cond, body) in branches {
+                let whole = s.span;
+                let last = else_block.as_ref().and_then(|b| b.stmts.first());
+                let last = last.map(|s| s.span);
+                let starts: Vec<Span> = branches.iter().map(|(c, _)| c.span).collect();
+                for (i, (cond, body)) in branches.iter_mut().enumerate() {
                     self.expr(cond);
+                    let start = Span {
+                        end: whole.end,
+                        ..starts[i]
+                    };
+                    self.within(start, starts.get(i + 1).copied().or(last));
                     self.block(body);
                 }
                 if let Some(b) = else_block {
+                    let start = last.unwrap_or(whole);
+                    let start = Span {
+                        end: whole.end,
+                        ..start
+                    };
+                    self.within(start, None);
                     self.block(b);
                 }
             }
@@ -546,7 +670,11 @@ impl Resolver<'_> {
                 pattern,
                 iter,
                 body,
+                is_async,
             } => {
+                if *is_async {
+                    self.awaits(s.span, "لكل غير_متزامن");
+                }
                 self.expr(iter);
                 let mut given: Vec<_> = pattern.names.iter_mut().map(|n| (n, Kind::Loop)).collect();
                 self.block_with(&mut given, body);
@@ -558,6 +686,7 @@ impl Resolver<'_> {
             }
             StmtKind::FuncDecl(f) => {
                 if let Some(f) = Rc::get_mut(f) {
+                    f.decorators.iter_mut().for_each(|d| self.expr(d));
                     // الاسم جاهز قبل الجسم، فتستدعي الدالة نفسها.
                     if let Some(name) = &mut f.name {
                         self.place(name);
@@ -585,10 +714,33 @@ impl Resolver<'_> {
                 context,
                 name,
                 body,
+                is_async,
             } => {
+                if *is_async {
+                    self.awaits(s.span, "مع غير_متزامن");
+                }
                 self.expr(context);
                 let mut given: Vec<_> = name.iter_mut().map(|n| (n, Kind::Loop)).collect();
                 self.block_with(&mut given, body);
+            }
+            StmtKind::Match { subject, cases } => {
+                self.expr(subject);
+                for c in cases {
+                    let mut names = c.pattern.captures();
+                    let mut given: Vec<_> = names.iter_mut().map(|n| (n, Kind::Loop)).collect();
+                    self.open(&mut given, &c.body.stmts);
+                    c.pattern.each_name(&mut |n| {
+                        // البديل الثاني في «أ | ب» يستعمل الاسم الذي عرّفه الأول.
+                        if !names.iter().any(|d| d.span == n.span) {
+                            self.used_at(*n);
+                        }
+                        self.place(n);
+                    });
+                    c.pattern.exprs_mut(&mut |e| self.expr(e));
+                    c.guard.iter_mut().for_each(|e| self.expr(e));
+                    c.body.stmts.iter_mut().for_each(|s| self.stmt(s));
+                    c.body.slots = self.close();
+                }
             }
             StmtKind::Import(i) => match i {
                 ImportStmt::Module { path, alias, .. } => {
@@ -603,8 +755,14 @@ impl Resolver<'_> {
                     }
                 }
             },
-            StmtKind::Nonlocal(names) => names.iter().for_each(|n| self.declare_outer(*n)),
-            StmtKind::Global(names) => names.iter().for_each(|n| self.declare_global(*n)),
+            StmtKind::Nonlocal(names) => names.iter().for_each(|n| {
+                self.used_at(*n);
+                self.declare_outer(*n);
+            }),
+            StmtKind::Global(names) => names.iter().for_each(|n| {
+                self.declare_global(*n);
+                self.used_at(*n);
+            }),
             StmtKind::Assert { cond, message } => {
                 self.expr(cond);
                 message.iter_mut().for_each(|e| self.expr(e));
@@ -714,6 +872,9 @@ impl Resolver<'_> {
     // ───── الدوال والأصناف ─────
 
     fn func(&mut self, f: &mut FuncDecl, method: bool) {
+        for t in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(&f.ret) {
+            self.hint(t);
+        }
         self.functions.push(Declared::default());
         self.method.push(method);
         let mut given: Vec<(&mut Ident, Kind)> = f
@@ -729,6 +890,7 @@ impl Resolver<'_> {
                 l.ready = false;
             }
         }
+        self.bodies.push(Body::Closed("القيمة الافتراضية"));
         for (i, p) in f.params.iter_mut().enumerate() {
             if let Some(d) = &mut p.default {
                 self.expr(d);
@@ -737,13 +899,20 @@ impl Resolver<'_> {
                 l.ready = true;
             }
         }
+        self.bodies.pop();
+        self.bodies.push(match f.is_async {
+            true => Body::Async,
+            false => Body::Normal { yields: false },
+        });
         f.body.stmts.iter_mut().for_each(|s| self.stmt(s));
         f.body.slots = self.close();
+        f.generator = self.bodies.pop() == Some(Body::Normal { yields: true });
         self.method.pop();
         self.functions.pop();
     }
 
     fn class(&mut self, c: &mut ClassDecl) {
+        c.decorators.iter_mut().for_each(|d| self.expr(d));
         if let Some(p) = &mut c.parent {
             self.expr(p);
         }
@@ -762,15 +931,60 @@ impl Resolver<'_> {
                 }
             }
             match &mut s.kind {
-                StmtKind::VarDecl { value, .. } => self.expr(value),
+                StmtKind::VarDecl { value, ty, .. } => {
+                    ty.iter().for_each(|t| self.hint(t));
+                    self.expr(value);
+                }
                 StmtKind::FuncDecl(f) => {
+                    self.around = Some(s.span);
                     if let Some(f) = Rc::get_mut(f) {
+                        f.decorators.iter_mut().for_each(|d| self.expr(d));
                         self.func(f, true);
                     }
                 }
                 _ => {}
             }
         }
+    }
+
+    fn yields(&mut self, at: Span) {
+        let d = match self.bodies.last_mut() {
+            Some(Body::Normal { yields }) => {
+                *yields = true;
+                return;
+            }
+            None => Diagnostic::error(ErrorCode::YIELD_OUTSIDE, "«أنتج» خارج أي دالة")
+                .label(at, "لا توجد دالة هنا")
+                .help("ضعها داخل دالة، فتصبح الدالة مولداً تأخذ منه القيم واحدة واحدة"),
+            Some(Body::Async) => {
+                Diagnostic::error(ErrorCode::YIELD_OUTSIDE, "«أنتج» داخل دالة غير متزامنة")
+                    .label(at, "الدالة إما مولد وإما غير متزامنة")
+                    .help("اجمع القيم في قائمة وأرجعها، أو ضعها في متزامن.طابور()")
+            }
+            Some(Body::Closed(place)) => {
+                Diagnostic::error(ErrorCode::YIELD_OUTSIDE, format!("«أنتج» داخل {place}"))
+                    .label(at, "لا مكان لها هنا")
+                    .help("انقلها إلى جملة مستقلة داخل الدالة")
+            }
+        };
+        self.diags.push(d);
+    }
+
+    fn awaits(&mut self, at: Span, word: &str) {
+        let message = match self.bodies.last() {
+            Some(Body::Async) => return,
+            Some(Body::Closed(place)) => format!("«{word}» داخل {place}"),
+            Some(Body::Normal { .. }) => format!("«{word}» داخل دالة عادية"),
+            None => format!("«{word}» خارج أي دالة"),
+        };
+        let mut d = Diagnostic::error(ErrorCode::AWAIT_OUTSIDE, message)
+            .label(at, "الانتظار يعمل مباشرة داخل دالة غير متزامنة فقط");
+        d = match self.bodies.last() {
+            Some(Body::Closed(_)) => d.help("احسب القيمة في متغير قبل هذا السطر"),
+            Some(_) => d.help("اكتب «غير_متزامن» قبل «دالة»"),
+            None => d.help("ضعه في دالة غير متزامنة، ثم شغّلها: متزامن.شغّل(رئيسية())"),
+        };
+        self.diags.push(d);
     }
 
     // ───── التعابير ─────
@@ -782,6 +996,14 @@ impl Resolver<'_> {
             | ExprKind::Bool(_)
             | ExprKind::Null
             | ExprKind::Error => {}
+            ExprKind::Yield { value, .. } => {
+                self.yields(e.span);
+                value.iter_mut().for_each(|e| self.expr(e));
+            }
+            ExprKind::Await(inner) => {
+                self.awaits(e.span, "انتظر");
+                self.expr(inner);
+            }
             ExprKind::Name(n) => self.name(n, false),
             ExprKind::Super => {
                 if self.method.last() != Some(&true) {
@@ -844,16 +1066,23 @@ impl Resolver<'_> {
                 }
             }
             ExprKind::Comp {
+                kind,
                 element,
                 value,
                 clauses,
-                ..
             } => {
                 let before = self.scopes.len();
+                let outside = self.around.replace(e.span);
+                let lazy = *kind == CompKind::Generator;
+                let mut first = lazy;
                 for c in clauses {
                     match c {
                         CompClause::For { pattern, iter } => {
                             self.expr(iter);
+                            // مصدر أول «لكل» يُحسب فوراً، وما بعده عند طلب العناصر.
+                            if std::mem::take(&mut first) {
+                                self.bodies.push(Body::Closed("تعبير كسول"));
+                            }
                             let mut given: Vec<_> =
                                 pattern.names.iter_mut().map(|n| (n, Kind::Loop)).collect();
                             self.open(&mut given, &[]);
@@ -868,11 +1097,17 @@ impl Resolver<'_> {
                 while self.scopes.len() > before {
                     self.close();
                 }
+                self.around = outside;
+                if lazy && !first {
+                    self.bodies.pop();
+                }
             }
             ExprKind::Lambda(f) => {
+                let outside = self.around.replace(e.span);
                 if let Some(f) = Rc::get_mut(f) {
                     self.func(f, false);
                 }
+                self.around = outside;
             }
             ExprKind::IfExpr { cond, then, else_ } => {
                 self.expr(cond);
@@ -880,6 +1115,14 @@ impl Resolver<'_> {
                 self.expr(else_);
             }
         }
+    }
+}
+
+/// اسم الدالة إن كان فوقها مزخرف.
+fn decorated(s: &Stmt) -> Option<Symbol> {
+    match &s.kind {
+        StmtKind::FuncDecl(f) if !f.decorators.is_empty() => f.name.map(|n| n.sym),
+        _ => None,
     }
 }
 

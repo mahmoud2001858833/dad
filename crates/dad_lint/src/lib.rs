@@ -1,15 +1,15 @@
 //! المدقق: نصائح عن شيفرة صحيحة لكنها غالباً ليست ما قصده كاتبها. رموزه تبدأ بـ «ق».
 
 mod ignore;
-mod walk;
+mod tasks;
 
+use dad_ast::walk::{walk_expr, walk_func, walk_stmt, Visitor};
 use dad_ast::*;
 use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_lexer::{strip_marks, Token, TokenKind};
 use dad_resolver::{Facts, Kind};
 use dad_span::{Interner, SourceMap, Span, Symbol};
 use std::collections::HashMap;
-use walk::{walk_expr, walk_func, walk_stmt, Visitor};
 
 /// ما نعرفه عن الملف بعد تحليله.
 pub struct File<'a> {
@@ -29,17 +29,20 @@ pub fn lint(f: &File<'_>, sm: &SourceMap, names: &Interner) -> Vec<Diagnostic> {
         names,
         classes: HashMap::new(),
         in_class: 0,
+        in_function: 0,
         out: vec![],
     };
     l.facts(f);
     l.spellings(f);
     l.classes(&f.program.stmts);
     l.block_rules(&f.program.stmts);
+    l.unused(&f.program.stmts);
     for s in &f.program.stmts {
         l.stmt(s);
     }
     let ignored = ignore::Ignored::read(f.src, f.tokens);
     let mut out = l.out;
+    out.extend(tasks::check(f.program, sm, names));
     out.retain(|d| !ignored.covers(d));
     out.sort_by_key(|d| d.labels.first().map_or(0, |l| l.span.start));
     out
@@ -51,6 +54,7 @@ struct Linter<'a> {
     /// أصناف المستوى الأعلى: الأب، وهل فيها «بناء».
     classes: HashMap<Symbol, (Option<Symbol>, bool)>,
     in_class: usize,
+    in_function: usize,
     out: Vec<Diagnostic>,
 }
 
@@ -262,6 +266,32 @@ impl Linter<'_> {
 
     // ───── الجمل والتعابير ─────
 
+    /// «أ + ب» وحدها في سطر: تُحسب ثم تضيع. الأغلب أن «أرجع» أو الإسناد نُسي.
+    fn unused(&mut self, stmts: &[Stmt]) {
+        for (i, s) in stmts.iter().enumerate() {
+            let StmtKind::Expr(e) = &s.kind else {
+                continue;
+            };
+            if !matches!(
+                e.kind,
+                ExprKind::Binary { .. } | ExprKind::Unary { .. } | ExprKind::Compare { .. }
+            ) {
+                continue;
+            }
+            let shown = self.sm.text(e.span);
+            let d = warn(ErrorCode::UNUSED_RESULT, "نتيجة هذا السطر تضيع")
+                .label(e.span, "تُحسب ولا يستعملها أحد");
+            let d = match (self.in_function > 0 && i + 1 == stmts.len(), &e.kind) {
+                (true, _) => d.help(format!("إن كانت ناتج الدالة فاكتب: أرجع {shown}")),
+                (_, ExprKind::Compare { .. }) => {
+                    d.help("المقارنة لا تغيّر شيئاً. لإعطاء قيمة استخدم = واحدة")
+                }
+                _ => d.help("احفظها في متغير أو اطبعها، أو احذف السطر"),
+            };
+            self.out.push(d);
+        }
+    }
+
     fn block_rules(&mut self, stmts: &[Stmt]) {
         for w in stmts.windows(2) {
             let word = match w[0].kind {
@@ -278,6 +308,38 @@ impl Linter<'_> {
                     .help("احذفه، أو انقله قبل ذلك السطر"),
             );
             return;
+        }
+    }
+
+    /// حالة بعد حالة تطابق كل شيء، أو بعد حالة تفحص القيمة نفسها.
+    fn cases(&mut self, cases: &[Case]) {
+        let mut before: Vec<&CasePattern> = vec![];
+        for c in cases {
+            let all = before.iter().find(|p| p.always());
+            let same = before.iter().find(|p| match (&p.kind, &c.pattern.kind) {
+                (CaseKind::Value(a), CaseKind::Value(b)) => a.kind == b.kind,
+                _ => false,
+            });
+            let found = match (all, same) {
+                (Some(p), _) => Some((p.span, "هذه الحالة تطابق كل قيمة")),
+                (_, Some(p)) => Some((p.span, "هذه الحالة تفحص القيمة نفسها")),
+                _ => None,
+            };
+            if let Some((first, why)) = found {
+                self.out.push(
+                    warn(
+                        ErrorCode::UNREACHABLE,
+                        "هذه الحالة لا يصل إليها التنفيذ أبداً",
+                    )
+                    .label(c.pattern.span, "حالة سابقة تأخذ كل ما تطابقه")
+                    .secondary(first, why)
+                    .help("احذفها، أو انقلها قبل تلك الحالة"),
+                );
+                return;
+            }
+            if c.guard.is_none() {
+                before.push(&c.pattern);
+            }
         }
     }
 
@@ -354,6 +416,7 @@ impl Visitor for Raises {
 impl Visitor for Linter<'_> {
     fn block(&mut self, b: &Block) {
         self.block_rules(&b.stmts);
+        self.unused(&b.stmts);
         for s in &b.stmts {
             self.stmt(s);
         }
@@ -367,10 +430,17 @@ impl Visitor for Linter<'_> {
                 }
             }
             StmtKind::While { cond, .. } => self.condition(cond, "طالما"),
+            StmtKind::Match { cases, .. } => self.cases(cases),
             StmtKind::Try { handlers, .. } => {
                 for h in handlers {
                     self.broad(h);
                 }
+            }
+            StmtKind::FuncDecl(_) => {
+                self.in_function += 1;
+                walk_stmt(self, s);
+                self.in_function -= 1;
+                return;
             }
             StmtKind::ClassDecl(c) => {
                 self.class(c);

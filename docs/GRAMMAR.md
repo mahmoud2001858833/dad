@@ -11,7 +11,7 @@ program     = { NEWLINE } { statement ( NEWLINE { NEWLINE } | EOF ) } ;
 block       = { NEWLINE } { statement NEWLINE { NEWLINE } } ;
 
 statement   = var_decl | assign | expr | if | while | for
-            | func_decl | class_decl | try | with | return | raise
+            | func_decl | class_decl | decorated | match | try | with | return | raise
             | import | scope | assert | del
             | "توقف" | "تابع" | "تجاوز" ;
 
@@ -27,11 +27,11 @@ if          = "اذا" expr NEWLINE block
               [ "والا" NEWLINE block ]
               "انتهي" ;
 while       = "طالما" expr NEWLINE block "انتهي" ;
-for         = "لكل" pattern "في" expr NEWLINE block "انتهي" ;
+for         = "لكل" [ "غير_متزامن" ] pattern "في" expr NEWLINE block "انتهي" ;
 pattern     = names | "(" names ")" ;
 names       = IDENT { "," IDENT } [ "," ] ;
 
-func_decl   = "دالة" IDENT "(" [ params ] ")" [ "->" type ] NEWLINE block "انتهي" ;
+func_decl   = [ "غير_متزامن" ] "دالة" IDENT "(" [ params ] ")" [ "->" type ] NEWLINE block "انتهي" ;
 params      = param { "," param } [ "," ] ;
 param       = IDENT [ ":" type ] [ "=" expr ]
             | "*" IDENT [ ":" type ]
@@ -41,7 +41,8 @@ return      = "ارجع" [ exprs ] ;
 class_decl  = "صنف" IDENT [ "يرث" expr ] NEWLINE
               { ( method | operator | var_decl | "تجاوز" ) NEWLINE { NEWLINE } }
               "انتهي" ;
-method      = [ "@" ( "خاصية" | "ثابتة" | "صنفية" ) NEWLINE ] func_decl ;
+method      = { "@" expr NEWLINE } func_decl ;
+decorated   = "@" expr NEWLINE { "@" expr NEWLINE } ( func_decl | class_decl ) ;
 operator    = "عامل" op_name "(" params ")" [ "->" type ] NEWLINE block "انتهي" ;
 op_name     = "+" | "-" | "*" | "/" | "//" | "%" | "**"
             | "==" | "!=" | "<" | ">" | "<=" | ">=" | "[" "]" | "[" "]" "=" ;
@@ -50,7 +51,7 @@ try         = "حاول" NEWLINE block
               { "التقط" expr [ "باسم" IDENT ] NEWLINE block }
               [ "اخيرا" NEWLINE block ]
               "انتهي" ;            (* يلزم «التقط» أو «أخيراً» واحد على الأقل *)
-with        = "مع" expr [ "باسم" IDENT ] NEWLINE block "انتهي" ;
+with        = "مع" [ "غير_متزامن" ] expr [ "باسم" IDENT ] NEWLINE block "انتهي" ;
 raise       = "ارفع" [ expr [ "بسبب" expr ] ] ;   (* «ارفع» وحدها داخل «التقط» فقط *)
 
 import      = "استورد" dotted [ "باسم" IDENT ]
@@ -61,7 +62,8 @@ dotted      = IDENT { "." IDENT } ;
 scope       = ( "خارجي" | "عام" ) IDENT { "," IDENT } ;
 assert      = "اكد" expr [ "," expr ] ;
 del         = "احذف" expr { "," expr } ;
-type        = ( IDENT | "عدم" ) [ "[" [ type { "," type } [ "," ] ] "]" ] ;
+type        = one_type { "|" one_type } ;
+one_type    = ( IDENT | "عدم" ) [ "[" [ type { "," type } [ "," ] ] "]" ] ;
 ```
 
 ## التعابير
@@ -69,7 +71,8 @@ type        = ( IDENT | "عدم" ) [ "[" [ type { "," type } [ "," ] ] "]" ] ;
 من الأقل أولوية إلى الأعلى:
 
 ```ebnf
-expr        = lambda | or [ "اذا" or "والا" expr ] ;
+expr        = yield | lambda | or [ "اذا" or "والا" expr ] ;
+yield       = "انتج" [ "من" expr | exprs ] ;
 lambda      = "دالة" "(" [ params ] ")" "=>" expr ;
 or          = and { "او" and } ;
 and         = not { "و" not } ;
@@ -82,7 +85,8 @@ inter       = sum { "&" sum } ;                (* تقاطعهما *)
 sum         = term { ( "+" | "-" ) term } ;
 term        = unary { ( "*" | "/" | "//" | "%" ) unary } ;
 unary       = ( "-" | "+" ) unary | power ;
-power       = primary [ "**" unary ] ;
+power       = await [ "**" unary ] ;
+await       = [ "انتظر" ] primary ;
 primary     = atom { "." NAME | "(" [ args ] ")" | "[" subscript "]" } ;
 
 args        = arg { "," arg } [ "," ] | expr comp_clauses ;
@@ -101,12 +105,29 @@ comprehension = "[" expr comp_clauses "]"
 comp_clauses = "لكل" pattern "في" or { "لكل" pattern "في" or | "اذا" or } ;
 ```
 
-## محجوزة لإصدار لاحق
+## المطابقة
 
-الكلمات `طابق` و`حالة` و`غير_متزامن` و`انتظر` و`أنتج` محجوزة، واستخدامها يعطي الخطأ ض٠٢١٥.
+```ebnf
+match       = "طابق" exprs NEWLINE case { case } "انتهي" ;
+case        = "حالة" cases [ "اذا" expr ] NEWLINE block ;
+cases       = item { "," item } [ "," ] ;      (* بفاصلة أو نجمة: صف بلا أقواس *)
+item        = case_pattern | "*" IDENT ;
+case_pattern = one_case { "|" one_case } ;
+one_case    = [ "-" ] ( INT | FLOAT ) | STRING | "صح" | "خطا" | "عدم"
+            | IDENT
+            | dotted_name [ "(" [ field { "," field } [ "," ] ] ")" ]
+            | "[" [ cases ] "]" | "(" [ cases ] ")"
+            | "{" [ key ":" case_pattern { "," key ":" case_pattern } ] [ "**" IDENT ] "}" ;
+field       = case_pattern | NAME "=" case_pattern ;
+dotted_name = IDENT { "." NAME } ;             (* بلا نقطة ولا قوسين: اسم يلتقط *)
+```
+
+النص في النمط بلا استيفاء. و`خطأ(...)` بقوسين صنف الأخطاء.
+
+## الكلمات في غير مكانها
 
 `عامل` و`بسبب` ليستا محجوزتين: لهما معنى في مكانهما وحده، وتصلحان اسمين في غيره. و`NAME` اسم بعد النقطة، ويجوز أن يكون كلمة مفتاحية.
 
 في `التقط` و`يرث` و`ارفع` و`هو_من` الكلمة `خطأ` تعني صنف الأخطاء، لا القيمة المنطقية.
 
-ليست في القواعد: كتابة المجموعة بين قوسين `{١، ٢}` (استخدم `مجموعة([١، ٢])`)، والمزخرفات غير الثلاثة المذكورة، واتحاد الأنواع بـ `|`.
+ليست في القواعد: كتابة المجموعة بين قوسين `{١، ٢}` (استخدم `مجموعة([١، ٢])`).

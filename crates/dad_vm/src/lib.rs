@@ -7,12 +7,15 @@
 //! المفسّر الشجري هو المرجع: ما اختلف عنه هنا فهو خطأ هنا.
 
 mod call;
+mod generator;
 mod prepare;
 mod run;
 mod unwind;
 
 use dad_ast::ModuleId;
-use dad_runtime::{Args, Engine, Eval, Frame, FrameKind, Func, Gc, Runtime, Value, MAX_DEPTH};
+use dad_runtime::{
+    Args, Engine, Eval, Frame, FrameKind, Func, Gc, GenObj, Resume, Runtime, Step, Value, MAX_DEPTH,
+};
 use dad_span::Span;
 use std::ops::{Deref, DerefMut};
 
@@ -33,6 +36,15 @@ impl Engine for VmEngine {
         vm.begin(f, &a, ret, FrameKind::Entry)?;
         let depth = std::mem::take(&mut vm.depth);
         let result = vm.execute(a.span);
+        vm.depth = depth;
+        result
+    }
+
+    fn resume(&self, rt: &mut Runtime, g: Gc<GenObj>, how: Resume, span: Span) -> Eval<Step> {
+        let _hold = rt.heap.hold_unless_trusted();
+        let mut vm = Vm(rt);
+        let depth = std::mem::take(&mut vm.depth);
+        let result = vm.resume_from_rust(g, how, span);
         vm.depth = depth;
         result
     }

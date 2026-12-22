@@ -2,7 +2,7 @@
 
 use crate::Vm;
 use dad_bytecode::Action;
-use dad_runtime::{Eval, FrameKind, Raise, Value};
+use dad_runtime::{By, Eval, FrameKind, Raise, Value};
 use dad_span::Span;
 
 impl Vm<'_> {
@@ -49,8 +49,15 @@ impl Vm<'_> {
                     }
                 }
             }
-            let Some(entry) = self.leave_frame(&mut r, called) else {
-                return Err(r);
+            let kind = self.leave_frame(&mut r, called);
+            let entry = match kind {
+                Some(FrameKind::Generator(g, by)) => {
+                    self.ended(g);
+                    r = self.leaked_stop(g, r, called);
+                    by == By::Engine
+                }
+                Some(FrameKind::Entry) | None => true,
+                Some(_) => false,
             };
             if entry {
                 return Err(r);
@@ -77,10 +84,13 @@ impl Vm<'_> {
         }
     }
 
-    /// يزيل الإطار الأعلى والخطأ يخرج منه، ويضيفه إلى السلسلة. يرجع: هل بدأه وقت التشغيل؟
-    fn leave_frame(&mut self, r: &mut Raise, called: Span) -> Option<bool> {
+    /// يزيل الإطار الأعلى والخطأ يخرج منه، ويضيفه إلى السلسلة.
+    fn leave_frame(&mut self, r: &mut Raise, called: Span) -> Option<FrameKind> {
         let frame = self.vm.frames.pop()?;
-        let entry = matches!(frame.kind, FrameKind::Entry);
+        let entry = matches!(
+            frame.kind,
+            FrameKind::Entry | FrameKind::Generator(_, By::Engine)
+        );
         self.close(frame.base);
         self.shrink(frame.ret);
         let called = if entry {
@@ -95,6 +105,6 @@ impl Vm<'_> {
                 r.leave(format!("«{}»", f.get().name), called);
             }
         }
-        Some(entry)
+        Some(frame.kind)
     }
 }

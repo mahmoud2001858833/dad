@@ -6,8 +6,8 @@ use dad_ast::{BinOp, CmpOp};
 use dad_bytecode::arith::{floats, ints, Num};
 use dad_bytecode::{Failure, Op};
 use dad_runtime::{
-    bind, too_many, Body, Bounds, Code, Eval, FrameKind, Fused, Gc, Instr, Iter, IterObj, Key, Map,
-    Raise, Shared, Up, Value, MAX_ITEMS,
+    bind, generator::generator, matching, too_many, Body, Bounds, By, Code, Eval, FrameKind, Fused,
+    Gc, Instr, Iter, IterObj, Key, Map, Raise, Shared, Up, Value, MAX_ITEMS,
 };
 use dad_span::{Span, Symbol};
 use std::rc::Rc;
@@ -211,6 +211,10 @@ impl Vm<'_> {
                         self.push(a);
                         self.push(b);
                     }
+                    Op::Pick => {
+                        let v = self.peek(arg);
+                        self.push(v);
+                    }
                     Op::Swap => {
                         let n = self.vm.stack.len();
                         self.vm.stack.swap(n - 1, n - 2);
@@ -353,16 +357,154 @@ impl Vm<'_> {
                         };
                         self.vm.stack.truncate(frame.ret);
                         self.calls -= usize::from(frame.func.is_some());
-                        if let FrameKind::Entry = frame.kind {
-                            return Ok(v);
+                        match frame.kind {
+                            FrameKind::Entry => return Ok(v),
+                            FrameKind::Generator(g, by) => {
+                                self.ended(g);
+                                if by == By::Engine {
+                                    return Ok(v);
+                                }
+                                if by == By::Send {
+                                    self.push(v);
+                                }
+                                if let Some(f) = self.vm.frames.last_mut() {
+                                    f.ip = f.code.instrs[f.ip - 1].arg as usize;
+                                }
+                            }
+                            kind => {
+                                let v = self.made(kind, v);
+                                self.push(v);
+                            }
                         }
-                        let v = self.made(frame.kind, v);
-                        self.push(v);
                         continue 'run;
                     }
                     Op::MakeClosure => {
                         let f = self.closure(&code.functions[arg], None);
                         self.push(Value::function(f));
+                    }
+
+                    // ───── المولدات والانتظار ─────
+                    Op::MakeGenerator => {
+                        let Some((kind, v)) = self.make_generator(ip) else {
+                            return Ok(Value::Null);
+                        };
+                        if let FrameKind::Entry = kind {
+                            return Ok(v);
+                        }
+                        let v = self.made(kind, v);
+                        self.push(v);
+                        continue 'run;
+                    }
+                    Op::MakeLazy => {
+                        let v = self.make_lazy(&code.functions[arg]);
+                        self.push(v.unwrap_or(Value::Null));
+                    }
+                    Op::CheckIter | Op::GetSource => {
+                        let v = self.pop();
+                        let v = ok!(self.source(&v, at!(0)));
+                        self.push(v);
+                    }
+                    Op::Yield | Op::YieldFrom => {
+                        let v = self.pop();
+                        if self.suspend(ip) == By::Engine {
+                            return Ok(v);
+                        }
+                        self.push(v);
+                        continue 'run;
+                    }
+                    Op::GetAwait => {
+                        let v = self.pop();
+                        let v = ok!(self.awaitable(&v, at!(0)));
+                        self.push(v);
+                    }
+                    Op::SendNext => {
+                        let sent = self.pop();
+                        let Value::Iter(source) = self.peek(0) else {
+                            self.push(Value::Null);
+                            ip = arg;
+                            continue;
+                        };
+                        if let Some(g) = generator(&Value::Iter(source)) {
+                            if let Some(f) = self.vm.frames.last_mut() {
+                                f.ip = ip;
+                            }
+                            if ok!(self.restart(g, sent, By::Send, at!(0))) {
+                                continue 'run;
+                            }
+                            self.push(Value::Null);
+                            ip = arg;
+                            continue;
+                        }
+                        if !matches!(sent, Value::Null) {
+                            break 'run self.cannot_send(at!(0));
+                        }
+                        match ok!(self.advance_shared(source, at!(0))) {
+                            Some(v) => self.push(v),
+                            None => {
+                                self.push(Value::Null);
+                                ip = arg;
+                            }
+                        }
+                    }
+                    Op::GetAsyncIter => {
+                        let v = self.pop();
+                        let v = ok!(self.async_iter(&v, at!(0)));
+                        self.push(v);
+                    }
+                    Op::AsyncNext => {
+                        let v = self.peek(0);
+                        let v = ok!(self.async_next(&v, at!(0)));
+                        self.push(v);
+                    }
+                    Op::EndAsyncIter => {
+                        if let Some(r) = self.vm.pending.pop() {
+                            if !self.raise_is(&r, "توقف_التكرار") {
+                                break 'run r;
+                            }
+                        }
+                    }
+
+                    // ───── المطابقة ─────
+                    Op::MatchLen => {
+                        let v = self.pop();
+                        let yes = matching::has_len(&v, arg & 0xffff, arg >> 16 != 0);
+                        self.push(Value::Bool(yes));
+                    }
+                    Op::MatchSplit => {
+                        let v = self.pop();
+                        let star = (arg >> 16).checked_sub(1);
+                        let all = matching::split(&v, arg & 0xffff, star);
+                        self.vm.stack.extend(all.into_iter().rev());
+                    }
+                    Op::MatchDict => {
+                        let v = self.pop();
+                        self.push(Value::Bool(matches!(v.base(), Value::Dict(_))));
+                    }
+                    Op::MatchKey => {
+                        let (key, v) = (self.pop(), self.pop());
+                        let v = ok!(self.match_key(&v, &key, at!(1)));
+                        self.push(v);
+                    }
+                    Op::MatchRest => {
+                        let keys = self.pop_many(arg);
+                        let v = self.pop();
+                        let v = ok!(self.match_rest(&v, &keys, at!(0)));
+                        self.push(v);
+                    }
+                    Op::MatchClass => {
+                        let (class, v) = (self.pop(), self.pop());
+                        let yes = ok!(self.match_class(&v, &class, at!(0)));
+                        self.push(Value::Bool(yes));
+                    }
+                    Op::MatchAttr => {
+                        let v = self.pop();
+                        let v = ok!(self.match_attr(&v, code.object.names[arg], at!(0)));
+                        self.push(v);
+                    }
+                    Op::MatchPosition => {
+                        let (class, v) = (self.pop(), self.pop());
+                        let v = ok!(self.match_position(&v, &class, arg, (at!(0), at!(1))));
+                        self.push(v);
                     }
 
                     // ───── الكائنات ─────
@@ -526,6 +668,12 @@ impl Vm<'_> {
                             }
                         }
                     }
+                    Op::MakeOwned => {
+                        if let Value::Class(c) = self.pop() {
+                            let f = self.closure(&code.functions[arg], Some(c));
+                            self.push(Value::function(f));
+                        }
+                    }
                     Op::SetClassAttr => {
                         let v = self.pop();
                         if let Value::Class(c) = self.peek(0) {
@@ -537,7 +685,10 @@ impl Vm<'_> {
                     Op::GetIter => {
                         let v = self.pop();
                         let it = ok!(self.iterate(&v, at!(0), true));
-                        self.push(Value::Iter(IterObj::new(it)));
+                        self.push(match it {
+                            Iter::Shared(it) => Value::Iter(it),
+                            it => Value::Iter(IterObj::new(it)),
+                        });
                     }
                     Op::ForIter => {
                         let Some(Value::Iter(it)) = self.vm.stack.last() else {
@@ -545,6 +696,7 @@ impl Vm<'_> {
                             continue;
                         };
                         let it = *it;
+                        let mut made = None;
                         let quick = match &mut *it.iter.borrow_mut() {
                             Iter::Range(r, n) if *n < r.len() => {
                                 *n += 1;
@@ -554,10 +706,24 @@ impl Vm<'_> {
                                 *n += 1;
                                 l.data.borrow().get(*n - 1).copied()
                             }
+                            Iter::Generator(g) => {
+                                made = Some(*g);
+                                None
+                            }
                             _ => None,
                         };
                         if let Some(v) = quick {
                             self.push(v);
+                            continue;
+                        }
+                        if let Some(g) = made {
+                            if let Some(f) = self.vm.frames.last_mut() {
+                                f.ip = ip;
+                            }
+                            if ok!(self.restart(g, Value::Null, By::For, at!(0))) {
+                                continue 'run;
+                            }
+                            ip = arg;
                             continue;
                         }
                         let next = self.advance_shared(it, at!(0));
@@ -638,7 +804,7 @@ impl Vm<'_> {
                         }
                         self.pop();
                     }
-                    Op::WithOpen => {
+                    Op::WithOpen | Op::WithOpenAsync => {
                         let v = self.pop();
                         let (enter, exit) = ok!(self.managed(&v, at!(0)));
                         self.push(exit);

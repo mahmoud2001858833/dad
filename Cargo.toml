@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# نسخة المتصفح تشغّل ميزة web في dad_host، فلو كانت هنا لتغيرت نسخة الجهاز معها.
+exclude = ["crates/dad_wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +11,7 @@ license = "MIT OR Apache-2.0"
 rust-version = "1.100"
 
 [workspace.dependencies]
+dad_host = { path = "crates/dad_host" }
 dad_span = { path = "crates/dad_span" }
 dad_diagnostics = { path = "crates/dad_diagnostics" }
 dad_lexer = { path = "crates/dad_lexer" }
@@ -20,9 +23,14 @@ dad_bytecode = { path = "crates/dad_bytecode" }
 dad_compiler = { path = "crates/dad_compiler" }
 dad_runtime = { path = "crates/dad_runtime" }
 dad_vm = { path = "crates/dad_vm" }
+dad_macros = { path = "crates/dad_macros" }
+dad_std = { path = "crates/dad_std" }
+dad_doc = { path = "crates/dad_doc" }
 dad_loader = { path = "crates/dad_loader" }
 dad_fmt = { path = "crates/dad_fmt" }
 dad_lint = { path = "crates/dad_lint" }
+dad_types = { path = "crates/dad_types" }
+dad_lsp = { path = "crates/dad_lsp" }
 ctrlc = "3"
 rustyline = { version = "17", features = ["derive"] }
 indexmap = "2"
@@ -32,6 +40,9 @@ num-integer = "0.1"
 num-traits = "0.2"
 proptest = "1"
 serde_json = "1"
+serde = "1"
+lsp-server = "0.10"
+lsp-types = "0.97"
 unicode-ident = "1"
 unicode-normalization = "0.1"
 unicode-width = "0.2"

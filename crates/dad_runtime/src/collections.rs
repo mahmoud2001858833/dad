@@ -93,6 +93,7 @@ impl Runtime {
             Value::Module(m) => simple(hashed(10, m)),
             Value::Iter(i) => simple(hashed(8, i.address())),
             Value::Weak(w) => simple(hashed(8, w.address())),
+            Value::Handle(h) => simple(hashed(8, h.address())),
             Value::Instance(i) => {
                 if let Some(f) = i.class().find(self.syms.hash) {
                     let v = self.call_method(v, &f, span, [])?;
@@ -653,6 +654,8 @@ macro_rules! method {
             func: $f,
             example: $example,
             method: true,
+            doc: "",
+            head: "",
         }
     };
 }
@@ -777,6 +780,8 @@ pub static LIST: &[NativeFn] = &[
         },
         example: "القائمة.رتّب() أو القائمة.رتّب(المفتاح = دالة(س) => س.العمر، معكوس = صح)",
         method: true,
+        doc: "",
+        head: "",
     },
     method!(
         "اعكس",

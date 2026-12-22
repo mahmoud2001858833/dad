@@ -3,7 +3,7 @@
 use crate::heap::Marker;
 use crate::raise::HIERARCHY;
 use crate::value::{Class, ClassInfo, Gc, Layout, NativeFn, Value};
-use crate::{builtins, class, collections, strings, Runtime};
+use crate::{builtins, class, collections, generator, strings, Runtime};
 use dad_lexer::normalize_ident;
 use dad_span::{Interner, Symbol};
 
@@ -16,6 +16,9 @@ pub struct Syms {
     pub contains: Symbol,
     pub iter: Symbol,
     pub next: Symbol,
+    pub wait: Symbol,
+    pub name: Symbol,
+    pub doc: Symbol,
     pub call: Symbol,
     pub hash: Symbol,
     pub enter: Symbol,
@@ -44,6 +47,9 @@ impl Syms {
             contains: s("يحتوي"),
             iter: s("مكرر"),
             next: s("التالي"),
+            wait: s("انتظار"),
+            name: s("الاسم"),
+            doc: s("الشرح"),
             call: s("استدعاء"),
             hash: s("تجزئة"),
             message: s("الرسالة"),
@@ -75,7 +81,10 @@ pub struct Types {
     pub class: Gc<Class>,
     pub module: Gc<Class>,
     pub iter: Gc<Class>,
+    pub generator: Gc<Class>,
+    pub coroutine: Gc<Class>,
     pub weak: Gc<Class>,
+    pub handle: Gc<Class>,
     /// بترتيب [`HIERARCHY`].
     pub errors: Vec<Gc<Class>>,
 }
@@ -120,7 +129,10 @@ impl Types {
             class: make("صنف", Closed, None, &[]),
             module: make("وحدة", Closed, None, &[]),
             iter: make("مكرر", Closed, None, &[]),
+            generator: make("مولد", Closed, None, generator::GENERATOR),
+            coroutine: make("عملية", Closed, None, &[]),
             weak: make("مرجع_ضعيف", Closed, m("مرجع_ضعيف"), builtins::WEAK),
+            handle: make("مقبض", Closed, None, &[]),
             errors: vec![],
         };
         for (name, parent) in HIERARCHY {
@@ -165,12 +177,15 @@ impl Types {
             class,
             module,
             iter,
+            generator,
+            coroutine,
             weak,
+            handle,
             errors,
         } = self;
         for c in [
             null, bool, int, float, str, range, list, tuple, dict, set, function, class, module,
-            iter, weak,
+            iter, generator, coroutine, weak, handle,
         ]
         .into_iter()
         .chain(errors)
@@ -223,8 +238,13 @@ impl Runtime {
             Value::Function(_) | Value::Native(_) | Value::Bound(_) => &t.function,
             Value::Class(_) => &t.class,
             Value::Module(_) => &t.module,
-            Value::Iter(_) => &t.iter,
+            Value::Iter(_) => match generator::generator(v) {
+                Some(g) if g.is_async() => &t.coroutine,
+                Some(_) => &t.generator,
+                None => &t.iter,
+            },
             Value::Weak(_) => &t.weak,
+            Value::Handle(_) => &t.handle,
             Value::Instance(i) => return i.class(),
         }
     }

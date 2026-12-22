@@ -9,6 +9,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+dad_host.workspace = true
 dad_span.workspace = true
 dad_diagnostics.workspace = true
 dad_lexer.workspace = true

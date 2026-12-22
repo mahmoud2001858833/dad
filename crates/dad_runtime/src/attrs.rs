@@ -19,6 +19,8 @@ static NOTHING: NativeFn = NativeFn {
     func: |_, _| Ok(Value::Null),
     example: "الأصل().بناء()",
     method: true,
+    doc: "",
+    head: "",
 };
 
 pub fn bind((func, this): Method) -> Value {
@@ -60,6 +62,11 @@ impl Runtime {
                     _ => (v, None),
                 }))
             }
+            Value::Function(_) | Value::Native(_) | Value::Bound(_) => {
+                if let Some(v) = self.about(o, name) {
+                    return Ok(Some((v, None)));
+                }
+            }
             Value::Instance(i) if !i.class().has_computed() => {
                 if let Some(v) = i.fields.borrow().get(name) {
                     return Ok(Some((*v, None)));
@@ -98,6 +105,20 @@ impl Runtime {
         }))
     }
 
+    /// «الاسم» و«الشرح» في الدوال.
+    fn about(&self, f: &Value, name: Symbol) -> Option<Value> {
+        let (full, doc) = match f {
+            Value::Function(f) => (f.get().name.to_string(), f.get().info.doc.clone()),
+            Value::Native(f) => (f.name.to_owned(), Some(f.doc.to_owned())),
+            Value::Bound(b) => return self.about(&b.get().func, name),
+            _ => return None,
+        };
+        if name == self.syms.name {
+            return Some(Value::text(full.rsplit('.').next().unwrap_or(&full)));
+        }
+        (name == self.syms.doc).then(|| Value::text(doc.unwrap_or_default()))
+    }
+
     /// قيمة موجودة فعلاً بعد النقطة، دون تشغيل أي شيفرة.
     pub fn stored(&self, o: &Value, name: Symbol) -> Option<Value> {
         match o {
@@ -131,7 +152,12 @@ impl Runtime {
                 all.extend(i.fields.borrow().keys());
                 class(i.class(), &mut all);
             }
-            _ => class(self.class_of(o), &mut all),
+            _ => {
+                class(self.class_of(o), &mut all);
+                if let Value::Function(_) | Value::Native(_) | Value::Bound(_) = o {
+                    all.extend([self.syms.name, self.syms.doc]);
+                }
+            }
         }
         let mut seen = std::collections::HashSet::new();
         all.retain(|s| seen.insert(*s));
@@ -171,6 +197,18 @@ impl Runtime {
                 .fix(format!("استبدل بـ «{best}»"), at, best);
         } else if let Value::Instance(_) = o {
             d = d.help(format!("إن كان حقلاً، فأنشئه في بناء: ذات.{shown} = ..."));
+        } else {
+            let mut all: Vec<&str> = all
+                .iter()
+                .map(|s| self.names.shown(*s))
+                .filter(|n| !n.starts_with('_') && !n.starts_with("عامل ") && *n != "بناء")
+                .collect();
+            let more = all.len() > 12;
+            all.truncate(12);
+            if !all.is_empty() {
+                let end = if more { "، وغيرها" } else { "" };
+                d = d.help(format!("الموجود: {}{end}", all.join("، ")));
+            }
         }
         Box::<Raise>::from(d).with("الخاصية", Value::text(shown))
     }

@@ -33,6 +33,22 @@ jobs:
       - run: rustup toolchain install 1.100 --profile minimal
       - run: cargo +1.100 test --all --locked
 
+  # نسخة المتصفح: على الجهاز أولاً، ثم تُبنى لـ wasm32 لنتأكد أنها تُترجم.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup toolchain install 1.100 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown && rustup default 1.100
+      - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+        working-directory: crates/dad_wasm
+      - run: cargo build --release --locked --target wasm32-unknown-unknown
+        working-directory: crates/dad_wasm
+      - run: cargo test --locked -p dad_host --features web && cargo build --locked
+      - run: npm ci --ignore-scripts && npm run check && npm test
+        working-directory: editor
+
   # الجامع يعمل بعد كل تخصيص، وكل مقبض يُفحص عند استعماله.
   gc-stress:
     runs-on: ubuntu-latest

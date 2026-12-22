@@ -1,10 +1,13 @@
 //! ما يخص الدالة التي نترجمها: التعليمات، والعلامات، والخانات، والملتقطات، والخروج من الكتل.
 
 use crate::assemble::{Ins, Label, Range};
-use crate::uses::uses_super;
+use crate::expr::Element;
+use crate::uses::{uses_super, uses_super_in};
 use crate::{Compiler, Func};
-use dad_ast::{Block, FuncDecl, Ident, ParamKind, Res};
-use dad_bytecode::{Action, CodeObject, Constant, FuncInfo, Op, UpvalueDesc};
+use dad_ast::{Block, CompClause, Expr, FuncDecl, Ident, ParamKind, Res};
+use dad_bytecode::{
+    Action, CodeObject, Constant, Flow, FuncInfo, FuncKind, Op, ParamInfo, UpvalueDesc,
+};
 use dad_span::{Span, Symbol};
 use std::rc::Rc;
 
@@ -346,8 +349,7 @@ impl Compiler<'_> {
             (Some(n), None) => self.names.shown(n.sym).to_owned(),
             (None, _) => "مجهولة".to_owned(),
         };
-        self.funcs
-            .push(Func::new(name, FuncInfo::of(f, self.names)));
+        self.funcs.push(Func::new(name, FuncInfo::of(f)));
         let count = f.params.len() as u32;
         if f.body.slots > 0 {
             // القيم المعطاة تصير خانات بترتيبها، ثم تأتي بقية أسماء الدالة.
@@ -381,12 +383,84 @@ impl Compiler<'_> {
         self.defaults(f);
         let start = self.at();
         self.f().draft.body_start = start;
+        if f.generator || f.is_async {
+            self.op(Op::MakeGenerator, &[f.head]);
+        }
         self.stmts(&f.body.stmts);
         self.op(Op::ReturnNull, &[]);
         let code = self.finish();
         let me = self.f();
         me.functions.push(code);
         me.functions.len() as u32 - 1
+    }
+
+    /// تعبير كسول: دالة صغيرة معاملها الأول مصدر أول «لكل»، والثاني كائن «الأصل» إن احتاجته.
+    pub fn lazy(&mut self, element: &Expr, clauses: &[CompClause], span: Span) {
+        let Some((CompClause::For { pattern, iter }, rest)) = clauses.split_first() else {
+            return self.op(Op::LoadNull, &[span]);
+        };
+        self.expr(iter);
+        self.op(Op::CheckIter, &[iter.span]);
+        let this = self.f().this.filter(|_| {
+            uses_super_in(element)
+                || rest.iter().any(|c| match c {
+                    CompClause::For { iter, .. } => uses_super_in(iter),
+                    CompClause::If(e) => uses_super_in(e),
+                })
+        });
+        if let Some(slot) = this {
+            self.emit(Op::LoadParam, slot, &[span]);
+        }
+        let count = 1 + u32::from(this.is_some());
+        let hidden = |name: Symbol| ParamInfo {
+            name,
+            kind: ParamKind::Normal,
+            default: None,
+        };
+        let info = FuncInfo {
+            name: None,
+            head: span,
+            doc: None,
+            params: vec![hidden(pattern.names[0].sym); count as usize],
+            kind: FuncKind::Normal,
+            flow: Flow::Generator,
+        };
+        // حدّ التداخل يحسبه من كتب التعبير، لا كل دالة وحدها.
+        let depth = self.f().depth;
+        self.funcs.push(Func::new("تعبير كسول".to_owned(), info));
+        let me = self.f();
+        me.depth = depth;
+        me.next_local = count;
+        me.local_names = vec![None; count as usize];
+        me.this = this.map(|_| 1);
+        self.emit(Op::LoadLocal, 0, &[iter.span]);
+        let make = Element::Yield(element);
+        self.each(pattern, iter.span, rest, &make, 0);
+        self.op(Op::ReturnNull, &[]);
+        let code = self.finish();
+        let me = self.f();
+        me.functions.push(code);
+        let i = me.functions.len() as u32 - 1;
+        self.emit(Op::MakeLazy, i, &[span]);
+    }
+
+    /// العملية التي على القمة تُنتظر، ويحل ناتجها محلها.
+    pub fn wait(&mut self, at: Span) {
+        self.op(Op::GetAwait, &[at]);
+        self.delegate(at);
+    }
+
+    /// `مصدر ← ناتجه الأخير`: كل ما يخرج من المصدر يخرج منا، وما يُرسل إلينا يصل إليه.
+    pub fn delegate(&mut self, at: Span) {
+        let done = self.label();
+        self.op(Op::LoadNull, &[]);
+        let top = self.here();
+        self.jump(Op::SendNext, done, &[at]);
+        self.op(Op::YieldFrom, &[at]);
+        self.jump(Op::Loop, top, &[at]);
+        self.place(done);
+        self.op(Op::Swap, &[]);
+        self.op(Op::Pop, &[]);
     }
 
     /// تُحسب عند كل استدعاء بترتيبها، فلا تتشارك الاستدعاءات قائمة واحدة.

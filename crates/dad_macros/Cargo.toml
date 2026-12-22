@@ -1,0 +1,18 @@
+[package]
+name = "dad_macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+dad_lexer.workspace = true
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

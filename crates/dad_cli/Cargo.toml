@@ -17,20 +17,25 @@ dad_parser.workspace = true
 dad_interp.workspace = true
 dad_runtime.workspace = true
 dad_vm.workspace = true
+dad_std.workspace = true
+dad_doc.workspace = true
 dad_loader.workspace = true
 dad_bytecode.workspace = true
 dad_compiler.workspace = true
 dad_fmt.workspace = true
 dad_lint.workspace = true
+dad_types.workspace = true
+dad_lsp.workspace = true
 rustyline.workspace = true
 ctrlc.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
+dad_doc.workspace = true
 serde_json.workspace = true
 
 [features]
-gc-stress = ["dad_runtime/gc-stress", "dad_vm/gc-stress", "dad_interp/gc-stress"]
+gc-stress = ["dad_lsp/gc-stress", "dad_std/gc-stress", "dad_runtime/gc-stress", "dad_vm/gc-stress", "dad_interp/gc-stress"]
 
 [[bin]]
 name = "dad"

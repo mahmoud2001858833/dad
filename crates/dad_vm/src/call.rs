@@ -155,6 +155,7 @@ impl Vm<'_> {
             None if f.method => a.shift(),
             None => {}
         }
+        self.heap.direct();
         self.call_native(f, a)
     }
 

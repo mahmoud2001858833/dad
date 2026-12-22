@@ -1,5 +1,6 @@
 //! الأمر `dad`: تشغيل البرامج وفحصها، وأوامر تشخيصية للمطورين.
 
+mod doc;
 mod files;
 mod repl;
 mod session;
@@ -104,6 +105,9 @@ enum Command {
     /// نصائح لتحسين شيفرة صحيحة
     #[command(help_template = SUB_HELP, override_usage = "dad lint [خيارات] [ملف أو مجلد]")]
     Lint(Paths),
+    /// فحص الأنواع: القيم التي لا تناسب النوع المكتوب لها أو العملية عليها
+    #[command(help_template = SUB_HELP, override_usage = "dad typecheck [خيارات] [ملف أو مجلد]")]
+    Typecheck(Paths),
     /// تشغيل دوال «اختبار_*» في ملفات «اختبار_*.dad»
     #[command(help_template = SUB_HELP, override_usage = "dad test [خيارات] [ملف أو مجلد]")]
     Test(Paths),
@@ -113,6 +117,24 @@ enum Command {
         /// رمز الخطأ، مثل ض٠٣٠١ أو 0301
         #[arg(value_name = "رمز", help_heading = "المدخلات")]
         code: String,
+    },
+    /// صفحات HTML من شرح الدوال المكتوب بعد ##
+    #[command(help_template = SUB_HELP, override_usage = "dad doc [خيارات] [وحدة أو ملف أو مجلد]")]
+    Doc {
+        /// اسم وحدة قياسية، أو مسار. بلا شيء: المكتبة القياسية كلها
+        #[arg(value_name = "وحدة", help_heading = "المدخلات")]
+        what: Option<String>,
+        /// المجلد الذي تُكتب فيه الصفحات
+        #[arg(short, long, value_name = "مجلد", default_value = "توثيق")]
+        #[arg(hide_default_value = true, help_heading = "الخيارات")]
+        out: PathBuf,
+    },
+    /// خادم اللغة للمحررات، يعمل عبر stdin وstdout
+    #[command(help_template = SUB_HELP, override_usage = "dad lsp")]
+    Lsp {
+        /// تضيفه بعض المحررات، ولا يغيّر شيئاً
+        #[arg(long, hide = true)]
+        stdio: bool,
     },
     /// طباعة رموز المحلل اللفظي (للمطورين)
     #[command(help_template = SUB_HELP, override_usage = "dad tokens [خيارات] <ملف>")]
@@ -256,7 +278,16 @@ fn real_main() -> ExitCode {
             digits,
         } => files::fmt_command(paths, check, digits, opts),
         Command::Lint(p) => files::lint_command(p, opts),
+        Command::Typecheck(p) => files::types_command(p, opts),
         Command::Test(p) => test::test_command(p, opts),
+        Command::Doc { what, out } => doc::doc_command(what, &out, opts),
+        Command::Lsp { .. } => match dad_lsp::stdio() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("توقف خادم اللغة: {why}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Tokens(i) => tokens_command(i, opts),
         Command::Ast(i) => ast_command(i, opts),
         Command::Dis(i) => dis_command(i, opts),

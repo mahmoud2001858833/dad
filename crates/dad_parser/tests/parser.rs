@@ -324,9 +324,11 @@ fn deep_nesting() {
 }
 
 #[test]
-fn upcoming_blocks_give_one_error() {
-    let src = "طابق س\n    حالة ١\n        إذا ص\n        انتهى\n    حالة _\n        اطبع(٢)\nانتهى\nمتغير\n";
-    assert_eq!(errors(src), [(215, 1, 1), (201, 8, 6)]);
+fn errors_inside_cases_do_not_spread() {
+    let src = "طابق س\n    حالة ١ +\n        إذا ص\n        انتهى\n    حالة _\n        اطبع(٢)\nانتهى\nمتغير\n";
+    let found = errors(src);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!((found[0].1, found[1]), (2, (201, 8, 6)));
 }
 
 fn pieces() -> impl Strategy<Value = String> {

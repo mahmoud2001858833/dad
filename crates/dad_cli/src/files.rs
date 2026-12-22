@@ -155,6 +155,61 @@ pub fn lint_command(input: Paths, opts: Options) -> ExitCode {
     }
 }
 
+pub fn types_command(input: Paths, opts: Options) -> ExitCode {
+    let mut s = Session::new(opts, vec![]);
+    let files = match sources(&mut s, input) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let (mut errors, mut ids) = (vec![], vec![]);
+    for (file, path) in files {
+        // ملف استورده ملف سابق محمّل من قبل.
+        if let Some(id) = path.as_deref().and_then(|p| s.loader.id(p)) {
+            ids.push(id);
+            continue;
+        }
+        let loaded = s.load(file, path.as_deref());
+        ids.push(loaded.id);
+        errors.extend(loaded.diags.into_iter().filter(Diagnostic::is_error));
+    }
+    if !errors.is_empty() {
+        eprintln!("فحص الأنواع يحتاج شيفرة صحيحة. أصلح هذه الأخطاء أولاً:\n");
+        return s.finish(&errors);
+    }
+    let modules = s.loader.modules.iter().map(|m| dad_types::Module {
+        name: m.name.clone(),
+        program: (!m.native).then(|| m.program.clone()),
+    });
+    let modules: Vec<_> = modules.collect();
+    let methods = s.interp.builtin_methods();
+    let methods: Vec<_> = methods
+        .into_iter()
+        .map(|(ty, names)| dad_types::Methods { ty, names })
+        .collect();
+    let cx = dad_types::Context {
+        sm: &s.interp.sm,
+        names: &s.interp.names,
+        modules: &modules,
+        methods: &methods,
+        errors: dad_runtime::HIERARCHY,
+    };
+    let found: Vec<_> = ids
+        .iter()
+        .flat_map(|id| dad_types::check(*id, &cx))
+        .collect();
+    let code = s.finish(&found);
+    if opts.format == Format::Json {
+        if found.is_empty() {
+            eprintln!("[]");
+        }
+    } else if found.is_empty() {
+        print_out("الأنواع سليمة\n");
+    } else {
+        let _ = writeln!(io::stderr(), "\nالمجموع: {}", count_errors(found.len()));
+    }
+    code
+}
+
 pub fn fmt_command(input: Paths, check: bool, digits: Digits, opts: Options) -> ExitCode {
     let mut s = Session::new(opts, vec![]);
     let files = match sources(&mut s, input) {

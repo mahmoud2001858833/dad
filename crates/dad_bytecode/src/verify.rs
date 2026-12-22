@@ -31,6 +31,8 @@ pub fn stack_effect(code: &CodeObject, op: Op, arg: u32) -> Effect {
         LoadConst | LoadNull | LoadTrue | LoadFalse | LoadUnset | LoadLocal | LoadParam
         | LoadUpvalue | LoadGlobal | LoadBuiltin | LoadIsMain | MakeClosure | BuildDict
         | Import | ImportFrom => same(0, 1),
+        MakeGenerator | EndAsyncIter => same(0, 0),
+        Pick => same(arg.saturating_add(1), 1),
         CloseUpvalue | ClearLocals | Jump | Loop | ReturnNull | SaveThis | RaiseAgain | Reraise
         | AssertFail | Fail | Extended => same(0, 0),
         StoreLocal | StoreUpvalue | StoreGlobal | Pop | JumpIfFalse | JumpIfTrue | JumpIfSet
@@ -54,8 +56,19 @@ pub fn stack_effect(code: &CodeObject, op: Op, arg: u32) -> Effect {
             jump: -2,
         },
         Neg | Pos | Not | CheckBool | CheckBound | SpreadList | SpreadDict | GetAttr | GetSuper
-        | Show | GetIter | MakeError | MakeCause | MatchError | MakeMethod => same(1, 0),
-        GetMethod | GetSuperMethod | DictKey | WithOpen => same(1, 1),
+        | Show | GetIter | MakeError | MakeCause | MatchError | MakeMethod | MakeOwned
+        | CheckIter | Yield | GetSource | GetAwait | GetAsyncIter | MatchLen | MatchDict
+        | MatchAttr => same(1, 0),
+        SendNext | YieldFrom => same(2, 0),
+        MatchKey | MatchClass | MatchPosition => same(2, -1),
+        MatchRest => same(arg.saturating_add(1), -n),
+        MatchSplit => same(1, (n & 0xffff) - 1),
+        MakeLazy => {
+            let taken = code.functions.get(arg as usize);
+            let taken = taken.map_or(0, |f| f.info.params.len() as u32);
+            same(taken, 1 - taken as i32)
+        }
+        GetMethod | GetSuperMethod | DictKey | WithOpen | WithOpenAsync | AsyncNext => same(1, 1),
         WithArgs => same(3, 3),
         WithEnd => same(3, -1),
         Call => same(args() + 1, -(args() as i32)),
@@ -216,7 +229,7 @@ fn operand(code: &CodeObject, i: &Instruction) -> Result<(), String> {
     if matches!(i.op, Op::Call | Op::CallMethod) && !site.is_some_and(plain) {
         return Err("استدعاء بسيط فيه قيم مسماة".into());
     }
-    if let Op::MakeClosure | Op::MakeMethod = i.op {
+    if let Op::MakeClosure | Op::MakeMethod | Op::MakeOwned | Op::MakeLazy = i.op {
         let f = &code.functions[i.arg as usize];
         for u in &f.upvalues {
             let limit = match u.local {

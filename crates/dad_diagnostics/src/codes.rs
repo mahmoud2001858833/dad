@@ -67,7 +67,7 @@ codes! {
     LOOP_CONTROL_OUTSIDE = 212, "0212.md";
     TOO_NESTED = 213, "0213.md";
     BAD_PARAMS = 214, "0214.md";
-    SYNTAX_NOT_YET = 215, "0215.md";
+    BEYOND_CORE = 215, "0215.md";
     EMPTY_INTERP = 216, "0216.md";
     NO_INITIAL_VALUE = 217, "0217.md";
     TRY_ALONE = 218, "0218.md";
@@ -77,6 +77,7 @@ codes! {
     BAD_OPERATOR = 222, "0222.md";
     CATCH_ALL = 223, "0223.md";
     IMPORT_ALL = 224, "0224.md";
+    BAD_CASE = 225, "0225.md";
     // الأسماء
     UNDEFINED = 301, "0301.md";
     REDEFINED = 302, "0302.md";
@@ -85,6 +86,8 @@ codes! {
     OUTER_ASSIGN = 305, "0305.md";
     BAD_SCOPE_DECL = 306, "0306.md";
     SUPER_OUTSIDE = 307, "0307.md";
+    YIELD_OUTSIDE = 308, "0308.md";
+    AWAIT_OUTSIDE = 309, "0309.md";
     // التشغيل
     TYPE_MISMATCH = 401, "0401.md";
     DIV_ZERO = 402, "0402.md";
@@ -110,9 +113,14 @@ codes! {
     INTERRUPTED = 423, "0423.md";
     STOP_ITERATION = 424, "0424.md";
     NOT_MANAGED = 425, "0425.md";
+    GENERATOR_STATE = 426, "0426.md";
     // الملفات
     FILE_READ = 501, "0501.md";
     FILE_ENCODING = 502, "0502.md";
+    FILE_ACTION = 503, "0503.md";
+    NETWORK = 504, "0504.md";
+    BAD_FORMAT = 505, "0505.md";
+    NOT_IN_BROWSER = 506, "0506.md";
     // الوحدات
     MODULE_NOT_FOUND = 601, "0601.md";
     AMBIGUOUS_MODULE = 602, "0602.md";
@@ -120,6 +128,12 @@ codes! {
     NAME_NOT_EXPORTED = 604, "0604.md";
     RELATIVE_OUTSIDE = 605, "0605.md";
     SHADOWS_STD = 606, "0606.md";
+    // مدقق الأنواع
+    WRONG_TYPE = 701, "0701.md";
+    UNKNOWN_TYPE = 702, "0702.md";
+    BAD_OPERANDS = 703, "0703.md";
+    BAD_CALL = 704, "0704.md";
+    NO_MEMBER = 705, "0705.md";
     // المدقق
     UNUSED_VARIABLE = 9001, "9001.md";
     UNUSED_IMPORT = 9002, "9002.md";
@@ -133,6 +147,9 @@ codes! {
     MISSING_SUPER = 9010, "9010.md";
     PRIVATE_ACCESS = 9011, "9011.md";
     SHADOWS_OUTER = 9012, "9012.md";
+    NOT_AWAITED = 9013, "9013.md";
+    BLOCKING_CALL = 9014, "9014.md";
+    UNUSED_RESULT = 9015, "9015.md";
 }
 
 /// يفهم «ض٠٣٠١» و«ض0301» و«0301» و«301».

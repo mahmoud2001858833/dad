@@ -1,0 +1,48 @@
+[package]
+name = "dad_std"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_host.workspace = true
+dad_macros.workspace = true
+dad_runtime.workspace = true
+dad_ast.workspace = true
+dad_loader.workspace = true
+dad_diagnostics.workspace = true
+dad_lexer.workspace = true
+dad_span.workspace = true
+indexmap.workspace = true
+num-bigint.workspace = true
+num-integer.workspace = true
+num-traits.workspace = true
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+icu_calendar = "2.4.0"
+sha2 = "0.11.3"
+sha1 = "0.11.0"
+md-5 = "0.11.0"
+base64 = "0.23.1"
+flate2 = "1.1.11"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
+regex = "1.13.2"
+
+# المتصفح يطلب الصفحات بنفسه، ولا يستطيع أن يكون خادماً.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tiny_http = { version = "0.12.0", default-features = false }
+ureq = { version = "3.6.0", default-features = false }
+
+# الساعة والمنطقة الزمنية من المتصفح.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["js"] }
+
+[features]
+web = ["dad_host/web"]
+default = ["https"]
+# بلا هذه الميزة لا تُبنى مكتبة التشفير، وتبقى http تعمل.
+https = ["ureq/rustls"]
+gc-stress = ["dad_runtime/gc-stress"]

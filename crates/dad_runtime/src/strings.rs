@@ -206,6 +206,8 @@ pub static METHODS: &[NativeFn] = &[
         func: fill,
         example: "\"٧\".املأ(٣، \"٠\") تعطي \"٠٠٧\"، والجهة: \"بداية\" أو \"نهاية\" أو \"وسط\"",
         method: true,
+        doc: "",
+        head: "",
     },
 ];
 

@@ -1,0 +1,35 @@
+// نصوص CodeMirror نفسه بالعربية. قارئ الشاشة يقرأ كثيراً منها.
+export const phrases: Record<string, string> = {
+  "Control character": "محرف تحكم",
+  "Selection deleted": "حُذف التحديد",
+  "Folded lines": "أسطر مطوية",
+  "Unfolded lines": "أسطر مفتوحة",
+  to: "إلى",
+  "folded code": "شيفرة مطوية",
+  unfold: "افتح الطي",
+  "Fold line": "اطوِ الكتلة",
+  "Unfold line": "افتح الكتلة",
+  "Go to line": "اذهب إلى السطر",
+  go: "اذهب",
+  Find: "ابحث",
+  Replace: "استبدل",
+  next: "التالي",
+  previous: "السابق",
+  all: "الكل",
+  "match case": "طابق حالة الأحرف",
+  "by word": "كلمة كاملة",
+  regexp: "نمط",
+  replace: "استبدل",
+  "replace all": "استبدل الكل",
+  close: "أغلق",
+  "current match": "النتيجة الحالية",
+  "replaced $ matches": "استُبدلت $ نتيجة",
+  "replaced match on line $": "استُبدلت نتيجة في السطر $",
+  "on line": "في السطر",
+  Diagnostics: "الأخطاء",
+  "No diagnostics": "لا أخطاء",
+  Completions: "الاقتراحات",
+};
+
+const digits = "٠١٢٣٤٥٦٧٨٩";
+export const eastern = (n: number | string) => String(n).replace(/\d/g, (d) => digits[+d]);

@@ -2,7 +2,7 @@
 
 use crate::{Op, Operand};
 use dad_ast::{FuncDecl, ModuleId, ParamKind};
-use dad_span::{Interner, Span, Symbol};
+use dad_span::{Span, Symbol};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodeObject {
@@ -51,6 +51,17 @@ pub enum FuncKind {
     ClassMethod,
 }
 
+/// ماذا يحدث عند استدعاء الدالة؟
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    /// تعمل إلى آخرها.
+    Normal,
+    /// فيها «أنتج»: ترجع مولداً.
+    Generator,
+    /// غير_متزامن: ترجع عملية تُنتظر.
+    Async,
+}
+
 /// ما نعرفه عن الدالة من رأسها.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FuncInfo {
@@ -60,19 +71,13 @@ pub struct FuncInfo {
     pub head: Span,
     pub doc: Option<String>,
     pub params: Vec<ParamInfo>,
+    /// يغيّره المزخرف: ينشئ دالة أخرى بالشيفرة نفسها.
     pub kind: FuncKind,
+    pub flow: Flow,
 }
 
 impl FuncInfo {
-    pub fn of(f: &FuncDecl, names: &Interner) -> FuncInfo {
-        let kind = f
-            .decorators
-            .first()
-            .map_or(FuncKind::Normal, |d| match names.resolve(d.sym) {
-                "ثابته" | "ثابتة" => FuncKind::Static,
-                "صنفيه" | "صنفية" => FuncKind::ClassMethod,
-                _ => FuncKind::Property,
-            });
+    pub fn of(f: &FuncDecl) -> FuncInfo {
         let params = f.params.iter().map(|p| ParamInfo {
             name: p.name.sym,
             kind: p.kind,
@@ -83,7 +88,12 @@ impl FuncInfo {
             head: f.head,
             doc: f.doc.clone(),
             params: params.collect(),
-            kind,
+            kind: FuncKind::Normal,
+            flow: match (f.is_async, f.generator) {
+                (true, _) => Flow::Async,
+                (_, true) => Flow::Generator,
+                _ => Flow::Normal,
+            },
         }
     }
 }

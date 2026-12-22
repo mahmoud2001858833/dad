@@ -108,6 +108,9 @@ ops! {
     /// `أ ب ج ← ج أ ب`
     RotThree "ROT_THREE" None;
 
+    /// `← قيمة`: نسخة من القيمة التي تبعد هذا القدر عن القمة.
+    Pick "PICK" Distance;
+
     // ───── الحساب والمقارنة ─────
     /// `أ ب ← ناتج`، وكذلك أخواتها.
     Add "ADD" None;
@@ -224,6 +227,8 @@ ops! {
     MakeClass "MAKE_CLASS" Class;
     /// `صنف ← صنف`، بعد إضافة الدالة إليه.
     MakeMethod "MAKE_METHOD" Function;
+    /// `صنف ← دالة`: دالة من دوال الصنف، لم تُضف إليه بعد لأن فوقها مزخرفاً.
+    MakeOwned "MAKE_OWNED" Function;
     /// `صنف قيمة ← صنف`
     SetClassAttr "SET_CLASS_ATTR" Name;
 
@@ -234,6 +239,48 @@ ops! {
     ForIter "FOR_ITER" Forward;
     /// `مكرر ←`، ويسمح بتغيير المجموعة من جديد.
     EndIter "END_ITER" None;
+
+    // ───── المولدات والانتظار ─────
+    /// أول تعليمة في جسم المولد: ينتقل الإطار إلى كائن المولد، ويرجع المولد إلى المستدعي.
+    MakeGenerator "MAKE_GENERATOR" None;
+    /// `قيم... ← مولد`: تعبير كسول، وقيمه معاملات دالته.
+    MakeLazy "MAKE_LAZY" Function;
+    /// `قيمة ← قيمة`، وخطأ إن لم يمكن المرور عليها.
+    CheckIter "CHECK_ITER" None;
+    /// `قيمة ← مُرسَل`: يتوقف المولد هنا، ويكمل بما أُرسل إليه.
+    Yield "YIELD" None;
+    /// `قيمة ← مصدر`: لـ «أنتج من».
+    GetSource "GET_SOURCE" None;
+    /// `عملية ← مصدر`: لـ «انتظر».
+    GetAwait "GET_AWAIT" None;
+    /// `مصدر مُرسَل ← مصدر ناتج`: ناتج جديد من المصدر، أو قفزة ومعها ناتجه الأخير.
+    SendNext "SEND_NEXT" Forward;
+    /// `مصدر قيمة ← مصدر مُرسَل`: مثل `Yield`، والأخطاء المرسلة تذهب إلى المصدر.
+    YieldFrom "YIELD_FROM" None;
+    /// `قيمة ← مكرر`: لـ «لكل غير_متزامن».
+    GetAsyncIter "GET_ASYNC_ITER" None;
+    /// `مكرر ← مكرر عملية`
+    AsyncNext "ASYNC_NEXT" None;
+    /// الخطأ المعلق نهاية مكرر غير متزامن. غيره يتابع طريقه.
+    EndAsyncIter "END_ASYNC_ITER" None;
+
+    // ───── المطابقة ─────
+    /// `قيمة ← منطقي`: قائمة أو صف بهذا الطول؟ النصف الأعلى واحد إن كان في النمط نجمة.
+    MatchLen "MATCH_LEN" Count;
+    /// `قيمة ← عناصر...`، وأولها عند القمة. النصف الأعلى مكان النجمة زائد واحد.
+    MatchSplit "MATCH_SPLIT" Count;
+    /// `قيمة ← منطقي`: قاموس؟
+    MatchDict "MATCH_DICT" None;
+    /// `قاموس مفتاح ← قيمة أو فراغ`
+    MatchKey "MATCH_KEY" None;
+    /// `قاموس مفاتيح... ← قاموس`: ما بقي بعد هذه المفاتيح.
+    MatchRest "MATCH_REST" Count;
+    /// `قيمة صنف ← منطقي`
+    MatchClass "MATCH_CLASS" None;
+    /// `كائن ← قيمة أو فراغ`
+    MatchAttr "MATCH_ATTR" Name;
+    /// `كائن صنف ← قيمة أو فراغ`: خاصية باسم معامل «بناء» الذي رقمه كذا.
+    MatchPosition "MATCH_POSITION" Count;
 
     // ───── الاستثناءات ─────
     /// `قيمة ← كائن خطأ`
@@ -262,6 +309,8 @@ ops! {
     AbandonFinally "ABANDON_FINALLY" None;
     /// `كائن ← خروج دخول`: دالتا «مع» مربوطتين بالكائن.
     WithOpen "WITH_OPEN" None;
+    /// مثلها لـ «مع غير_متزامن».
+    WithOpenAsync "WITH_OPEN_ASYNC" None;
     /// `قيمة سبب خروج ← قيمة سبب خروج نوع خطأ أثر`، وكلها عدم إن لم يكن خطأ معلق.
     WithArgs "WITH_ARGS" None;
     /// `قيمة سبب ناتج ← قيمة سبب`. إن كان الناتج صح يُبتلع الخطأ المعلق.

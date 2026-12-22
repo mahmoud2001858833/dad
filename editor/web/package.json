@@ -1,0 +1,18 @@
+{
+  "name": "@dad/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@dad/core": "*",
+    "@fontsource/noto-kufi-arabic": "^5.3.1",
+    "@fontsource/noto-sans-arabic": "^5.3.1"
+  }
+}

@@ -59,6 +59,10 @@ impl Printer<'_> {
     }
 
     fn ty(&self, t: &TypeExpr) -> String {
+        if t.union {
+            let all: Vec<_> = t.args.iter().map(|a| self.ty(a)).collect();
+            return all.join(" | ");
+        }
         let mut s = t.name.map_or("عدم".to_owned(), |n| {
             self.names.resolve(n.sym).to_owned()
         });
@@ -162,9 +166,15 @@ impl Printer<'_> {
                 pattern,
                 iter,
                 body,
+                is_async,
             } => {
+                let word = if *is_async {
+                    "لكل غير_متزامن"
+                } else {
+                    "لكل"
+                };
                 self.node(
-                    &format!("لكل «{}»", self.name_list(&pattern.names, "، ")),
+                    &format!("{word} «{}»", self.name_list(&pattern.names, "، ")),
                     at,
                 );
                 self.nest(|p| {
@@ -188,16 +198,20 @@ impl Printer<'_> {
                     .as_ref()
                     .map_or(String::new(), |t| format!(" -> {}", self.ty(t)));
                 let name = f.name.map_or(String::new(), |n| self.name(n));
-                for d in &f.decorators {
-                    self.line(&format!("@{}", self.names.resolve(d.sym)));
-                }
-                self.node(&format!("دالة {name}{ret}"), at);
+                self.decorators(&f.decorators);
+                let word = if f.is_async {
+                    "غير_متزامن دالة"
+                } else {
+                    "دالة"
+                };
+                self.node(&format!("{word} {name}{ret}"), at);
                 self.nest(|p| {
                     p.params(&f.params);
                     p.block("الجسم", &f.body);
                 });
             }
             StmtKind::ClassDecl(c) => {
+                self.decorators(&c.decorators);
                 self.node(&format!("صنف {}", self.name(c.name)), at);
                 self.nest(|p| {
                     if let Some(e) = &c.parent {
@@ -233,12 +247,34 @@ impl Printer<'_> {
                 context,
                 name,
                 body,
+                is_async,
             } => {
                 let name = name.map_or(String::new(), |n| format!(" باسم {}", self.name(n)));
-                self.node(&format!("مع{name}"), at);
+                let word = if *is_async {
+                    "مع غير_متزامن"
+                } else {
+                    "مع"
+                };
+                self.node(&format!("{word}{name}"), at);
                 self.nest(|p| {
                     p.part("المورد", |p| p.expr(context));
                     p.block("الجسم", body);
+                });
+            }
+            StmtKind::Match { subject, cases } => {
+                self.node("طابق", at);
+                self.nest(|p| {
+                    p.expr(subject);
+                    for c in cases {
+                        p.node("حالة", c.span);
+                        p.nest(|p| {
+                            p.case(&c.pattern);
+                            if let Some(g) = &c.guard {
+                                p.part("إذا", |p| p.expr(g));
+                            }
+                            p.block("الجسم", &c.body);
+                        });
+                    }
                 });
             }
             StmtKind::Import(ImportStmt::Module { path, alias, .. }) => {
@@ -277,6 +313,66 @@ impl Printer<'_> {
                 self.nest(|p| targets.iter().for_each(|t| p.expr(t)));
             }
             StmtKind::Error => self.node("جملة خاطئة", at),
+        }
+    }
+
+    fn decorators(&mut self, all: &[Expr]) {
+        for d in all {
+            match &d.kind {
+                ExprKind::Name(n) => self.line(&format!("@{}", self.names.resolve(n.sym))),
+                _ => self.part("@", |p| p.expr(d)),
+            }
+        }
+    }
+
+    fn case(&mut self, c: &CasePattern) {
+        let at = c.span;
+        match &c.kind {
+            CaseKind::Any => self.node("أي شيء", at),
+            CaseKind::Capture(n) => self.node(&format!("التقاط {}", self.name(*n)), at),
+            CaseKind::Value(e) => self.expr(e),
+            CaseKind::List { items, star } => {
+                self.node("نمط قائمة", at);
+                self.nest(|p| {
+                    for (i, c) in items.iter().enumerate() {
+                        if *star == Some(i) {
+                            p.part("*", |p| p.case(c));
+                        } else {
+                            p.case(c);
+                        }
+                    }
+                });
+            }
+            CaseKind::Dict { pairs, rest } => {
+                self.node("نمط قاموس", at);
+                self.nest(|p| {
+                    for (k, c) in pairs {
+                        p.part("مفتاح", |p| p.expr(k));
+                        p.part("قيمة", |p| p.case(c));
+                    }
+                    if let Some(n) = rest {
+                        p.line(&format!("** {}", p.name(*n)));
+                    }
+                });
+            }
+            CaseKind::Class {
+                class,
+                positional,
+                named,
+            } => {
+                self.node("نمط صنف", at);
+                self.nest(|p| {
+                    p.expr(class);
+                    positional.iter().for_each(|c| p.case(c));
+                    for (n, c) in named {
+                        p.part(&format!("{} =", p.name(*n)), |p| p.case(c));
+                    }
+                });
+            }
+            CaseKind::Or(all) => {
+                self.node("بدائل", at);
+                self.nest(|p| all.iter().for_each(|c| p.case(c)));
+            }
         }
     }
 
@@ -441,6 +537,14 @@ impl Printer<'_> {
                     p.part("عندها", |p| p.expr(then));
                     p.part("وإلا", |p| p.expr(else_));
                 });
+            }
+            ExprKind::Yield { value, from } => {
+                self.node(if *from { "أنتج من" } else { "أنتج" }, at);
+                self.nest(|p| value.iter().for_each(|e| p.expr(e)));
+            }
+            ExprKind::Await(e) => {
+                self.node("انتظر", at);
+                self.nest(|p| p.expr(e));
             }
             ExprKind::Error => self.node("تعبير خاطئ", at),
         }

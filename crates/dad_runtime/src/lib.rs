@@ -4,13 +4,16 @@
 //! لا يعرف أيهما يعمل، وعندما يحتاج تشغيل دالة كتبها المستخدم يطلب ذلك من [`Engine`].
 
 mod attrs;
+pub mod bridge;
 mod builtins;
 mod call;
 mod class;
 mod collections;
 mod fields;
+pub mod generator;
 mod heap;
 mod iter;
+pub mod matching;
 mod modules;
 mod number;
 mod ops;
@@ -24,11 +27,13 @@ mod value;
 mod with;
 
 pub use attrs::{bind, Method};
+pub use bridge::Native;
+pub use builtins::described;
 pub use builtins::reading_input;
 pub use collections::Bounds;
+pub use generator::{generator, GenObj, GenState, Resume, Saved, Step};
 pub use heap::{heap, Each, Gc, Heap, Hold, Stats};
 pub use iter::{Iter, IterObj};
-pub use modules::NATIVE_MODULES;
 pub use ops::{error, from_big, too_many, MAX_ITEMS};
 pub use raise::{Eval, Raise, Stop, What, HIERARCHY};
 pub use value::*;
@@ -36,9 +41,9 @@ pub use value::*;
 use dad_ast::{FuncDecl, ModuleId, Program};
 use dad_diagnostics::ErrorCode;
 use dad_lexer::normalize_ident;
-use dad_loader::Module;
+use dad_loader::{Module, NativeModule};
 use dad_span::{Interner, SourceMap, Span, Symbol};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,21 +54,28 @@ use types::{Syms, Types};
 pub const MAX_DEPTH: usize = 10_000;
 
 /// حجم المكدس المطلوب للخيط الذي يعمل فيه المفسّر والمحلل النحوي.
+/// في wasm32 تحدده إعدادات الربط في crates/dad_wasm، ومكدس المتصفح نفسه أصغر منه بكثير.
+#[cfg(not(target_arch = "wasm32"))]
 pub const STACK_SIZE: usize = 512 * 1024 * 1024;
+#[cfg(target_arch = "wasm32")]
+pub const STACK_SIZE: usize = 16 * 1024 * 1024;
 
 /// ما نتركه من المكدس لبناء رسالة الخطأ وعرضها.
-const STACK_RESERVE: usize = 32 * 1024 * 1024;
+const STACK_RESERVE: usize = STACK_SIZE / 16;
 
 /// يقرأ سطراً من الإدخال ويضيفه إلى النص، مثل `Stdin::read_line`.
 pub type ReadLine = Box<dyn FnMut(&mut String) -> std::io::Result<usize>>;
 
 /// محرك تنفيذ: كيف تعمل شيفرة المستخدم.
-pub trait Engine {
+pub trait Engine: Sync {
     /// أقصى عدد من الاستدعاءات المتداخلة، إن لم يطلب المستخدم غيره.
     fn max_calls(&self) -> usize;
 
     /// يستدعي دالة وينتظر ناتجها. الكائن الذي قبل النقطة في `a.this`.
     fn call(&self, rt: &mut Runtime, f: Gc<Func>, a: Args<'_>) -> Eval<Value>;
+
+    /// يكمل مولداً متوقفاً إلى أن يتوقف من جديد أو ينتهي.
+    fn resume(&self, rt: &mut Runtime, g: Gc<GenObj>, how: Resume, span: Span) -> Eval<Step>;
 
     /// ينفذ وحدة. `interactive` تطبع ناتج كل جملة تعبير، كما في الطرفية التفاعلية.
     fn run(&self, rt: &mut Runtime, id: ModuleId, interactive: bool) -> Eval<()>;
@@ -99,6 +111,33 @@ pub enum FrameKind {
     Entry,
     /// دالة «بناء»: الناتج هو الكائن، مهما أرجعت.
     Construct(Value),
+    /// جسم مولد. عند توقفه يعود الإطار إليه، والقيمة إلى من استأنفه.
+    Generator(Gc<GenObj>, By),
+}
+
+/// من استأنف المولد؟
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    /// وقت التشغيل، وعنده تنتهي حلقة التنفيذ.
+    Engine,
+    /// تعليمة `ForIter`، وعند انتهاء المولد نقفز إلى هدفها.
+    For,
+    /// تعليمة `SendNext`، وعند انتهائه نضع ما أرجعه ونقفز إلى هدفها.
+    Send,
+}
+
+/// ما تحتاجه حلقة الأحداث من كائنات. الحلقة نفسها في مكتبة `dad_std`.
+#[derive(Default)]
+pub struct Events {
+    /// حان دورها.
+    pub ready: VecDeque<Value>,
+    /// تنتظر حدثاً برقمه.
+    pub waiting: HashMap<i64, Value>,
+    /// كل مهمة لم تنته، بترتيب إنشائها.
+    pub tasks: BTreeMap<i64, Value>,
+    /// كم من الجاهزين بقي قبل أن نلتفت إلى الأحداث.
+    pub turn: usize,
+    pub last: i64,
 }
 
 /// حالة الآلة الافتراضية.
@@ -141,7 +180,9 @@ pub struct Runtime {
     /// يصبح صح عند ضغط Ctrl+C.
     interrupt: Arc<AtomicBool>,
     /// معاملات سطر الأوامر، تقرؤها الوحدة «نظام».
-    args: Vec<String>,
+    pub args: Vec<String>,
+    /// الوحدات المكتوبة بـ Rust التي يستطيع البرنامج استيرادها.
+    natives: &'static [&'static Native],
     /// طباعة الأعداد بالأرقام الغربية، يغيّرها ضبط_الأرقام.
     western: bool,
     engine: &'static dyn Engine,
@@ -165,6 +206,9 @@ pub struct Runtime {
     pub tree: TreeFrame,
     pub vm: Machine,
     pub heap: &'static Heap,
+    pub events: Events,
+    /// كيف نعرض خطأ لا يوقف البرنامج.
+    pub show_error: fn(&SourceMap, &dad_diagnostics::Diagnostic),
     /// هل نطبع سطراً عن كل جمع؟
     gc_log: bool,
     /// رؤوس الدوال التي رآها المفسّر الشجري. المفتاح عنوان التعريف، ونبقيه حياً حتى لا يتكرر.
@@ -211,6 +255,7 @@ impl Runtime {
             input,
             interrupt,
             args,
+            natives: &[],
             western: false,
             depth: 0,
             calls: 0,
@@ -221,7 +266,9 @@ impl Runtime {
             vm: Machine::default(),
             infos: HashMap::new(),
             heap,
-            gc_log: std::env::var_os("DAD_GC_LOG").is_some_and(|v| v == "1"),
+            events: Events::default(),
+            show_error: |_, d| dad_host::error(&format!("{}\n", d.message)),
+            gc_log: dad_host::env::var("DAD_GC_LOG").is_some_and(|v| v == "1"),
             handling: None,
             showing: vec![],
             modules: vec![],
@@ -231,6 +278,16 @@ impl Runtime {
             types,
             syms,
         }
+    }
+
+    /// يضيف وحدات المكتبة. الوصف الذي يحتاجه المحمّل في الناتج.
+    pub fn install(&mut self, natives: &'static [&'static Native]) -> Vec<NativeModule> {
+        self.natives = natives;
+        let info = |m: &&Native| NativeModule {
+            name: m.name,
+            names: m.names,
+        };
+        natives.iter().map(info).collect()
     }
 
     /// أرقام الأسماء المدمجة، يحتاجها المحلل الدلالي.
@@ -329,6 +386,66 @@ impl Runtime {
         result.map(|_| ()).map_err(|r| self.finish(r))
     }
 
+    /// ينفذ وحدة (وما تستورده) ثم `work`، بلا برنامج رئيسي حولهما. يستعمله العمّال.
+    /// مع الخطأ اسم صنفه ثم أسماء أصوله.
+    pub fn call_apart<T>(
+        &mut self,
+        module: Option<ModuleId>,
+        work: impl FnOnce(&mut Runtime) -> Eval<T>,
+    ) -> Result<T, (Stop, Vec<String>)> {
+        self.start(ModuleId(u32::MAX));
+        let first = module.map_or(Ok(()), |id| self.run_module(id));
+        let result = first.and_then(|()| work(self));
+        let _ = self.out.flush();
+        result.map_err(|r| {
+            let class = self.raised_class(&r);
+            let info = class.info();
+            let above = info.mro.iter().map(|c| c.info().name.clone());
+            let names = std::iter::once(info.name.clone()).chain(above).collect();
+            drop(info);
+            (self.finish(r), names)
+        })
+    }
+
+    /// قيمة اسم في المستوى الأعلى من وحدة.
+    pub fn top_level(&self, id: ModuleId, name: &str) -> Option<Value> {
+        let m = &self.modules[id.0 as usize];
+        let slot = m.slots.get(&self.names.find(name)?)?;
+        let v = m.globals.get(*slot as usize)?;
+        (!matches!(v, Value::Unset)).then_some(*v)
+    }
+
+    /// الوحدة التي عُرّفت هذه القيمة في مستواها الأعلى، واسمها فيها بشكله المطبَّع.
+    pub fn place_of(&self, f: &Value) -> Option<(ModuleId, String)> {
+        let Value::Function(f) = f else { return None };
+        let own = f.get().module.0 as usize;
+        // وحدتها أولاً: غيرها قد يكون استوردها فقط.
+        let order = std::iter::once(own).chain((0..self.modules.len()).filter(|i| *i != own));
+        for i in order {
+            let m = &self.modules[i];
+            for (name, slot) in &m.slots {
+                let same =
+                    |v: &Value| matches!(v, Value::Function(g) if g.address() == f.address());
+                if m.globals.get(*slot as usize).is_some_and(same) {
+                    return Some((ModuleId(i as u32), self.names.resolve(*name).to_owned()));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn engine(&self) -> &'static dyn Engine {
+        self.engine
+    }
+
+    pub fn western(&self) -> bool {
+        self.western
+    }
+
+    pub fn set_western(&mut self, western: bool) {
+        self.western = western;
+    }
+
     /// الأسماء بعد النقطة لقيمة في المستوى الأعلى، لإكمال الكتابة في الطرفية.
     pub fn completions(&self, id: ModuleId, path: &[&str]) -> Vec<String> {
         let Some((first, rest)) = path.split_first() else {
@@ -370,6 +487,28 @@ impl Runtime {
             .collect()
     }
 
+    /// أسماء الدوال الملحقة بكل نوع مدمج، بشكلها المطبَّع. يحتاجها مدقق الأنواع.
+    pub fn builtin_methods(&self) -> Vec<(&'static str, Vec<String>)> {
+        let t = &self.types;
+        let all = [
+            ("نص", t.str),
+            ("قائمة", t.list),
+            ("قاموس", t.dict),
+            ("مجموعة", t.set),
+            ("صف", t.tuple),
+            ("صحيح", t.int),
+            ("عشري", t.float),
+            ("منطقي", t.bool),
+            ("مدى", t.range),
+        ];
+        let names = |c: Gc<Class>| {
+            let attrs = c.attrs.borrow();
+            let names = attrs.keys();
+            names.map(|s| self.names.resolve(s).to_owned()).collect()
+        };
+        all.map(|(name, c)| (name, names(c))).to_vec()
+    }
+
     pub fn is_main(&self, id: ModuleId) -> bool {
         id == self.main
     }
@@ -378,11 +517,16 @@ impl Runtime {
         let (_, info) = self
             .infos
             .entry(Rc::as_ptr(f) as usize)
-            .or_insert_with(|| (f.clone(), Rc::new(FuncInfo::of(f, &self.names))));
+            .or_insert_with(|| (f.clone(), Rc::new(FuncInfo::of(f))));
         info.clone()
     }
 
-    fn sym(&mut self, name: &str) -> Symbol {
+    /// يعرض ما طُبع حتى الآن، قبل انتظار طويل.
+    pub fn flush(&mut self) {
+        let _ = self.out.flush();
+    }
+
+    pub fn sym(&mut self, name: &str) -> Symbol {
         self.names.intern_as(&normalize_ident(name), name)
     }
 
@@ -425,12 +569,14 @@ impl Runtime {
             types,
             tree,
             vm,
+            events,
             sm: _,
             names: _,
             out: _,
             input: _,
             interrupt: _,
             args: _,
+            natives: _,
             western: _,
             engine: _,
             max_calls: _,
@@ -442,6 +588,7 @@ impl Runtime {
             builtin_ids: _,
             syms: _,
             heap: _,
+            show_error: _,
             gc_log: _,
             infos: _,
         } = self;
@@ -488,8 +635,10 @@ impl Runtime {
             if let Some(f) = func {
                 m.mark(*f);
             }
-            if let FrameKind::Construct(v) = kind {
-                m.values([v]);
+            match kind {
+                FrameKind::Call | FrameKind::Entry => {}
+                FrameKind::Construct(v) => m.values([v]),
+                FrameKind::Generator(g, _) => m.mark(*g),
             }
         }
         for (_, u) in open {
@@ -498,6 +647,25 @@ impl Runtime {
         for r in pending {
             r.mark(m);
         }
+        let Events {
+            ready,
+            waiting,
+            tasks,
+            turn: _,
+            last: _,
+        } = events;
+        m.values(ready);
+        m.values(waiting.values());
+        m.values(tasks.values());
+    }
+
+    /// آخر سطر كتبه المستخدم في سلسلة الاستدعاء الحالية، لا سطر من المكتبة القياسية.
+    pub fn user_place(&self) -> Option<Span> {
+        self.vm.frames.iter().rev().find_map(|f| {
+            let place = f.code.places.get(f.ip.checked_sub(1)?)?;
+            let at = *f.code.spans.get(*place as usize)?;
+            (!dad_loader::is_std(&self.sm.file(at.file).name)).then_some(at)
+        })
     }
 
     /// هل اقترب مكدس الخيط من نهايته؟

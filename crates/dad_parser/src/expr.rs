@@ -52,6 +52,9 @@ impl Parser<'_> {
             if p.at(&KwFunc) {
                 return p.lambda();
             }
+            if p.at(&KwYield) {
+                return p.yield_expr();
+            }
             let then = p.binary(OR);
             if p.panic || !p.at(&KwIf) || (p.brackets > 0 && p.starts_statement(p.pos)) {
                 return then;
@@ -199,6 +202,7 @@ impl Parser<'_> {
                 self.fail(d);
                 return self.error_expr();
             }
+            KwAwait => return self.await_expr(),
             _ => return self.postfix(),
         };
         let start = self.bump().span;
@@ -332,7 +336,32 @@ impl Parser<'_> {
         args
     }
 
+    /// «س++» و«س--» من لغات أخرى.
+    fn step(&self) -> Option<Diagnostic> {
+        let [.., name, a, b] = self.toks.get(..self.pos)? else {
+            return None;
+        };
+        let op = match (&a.kind, &b.kind) {
+            (Plus, Plus) => '+',
+            (Minus, Minus) => '-',
+            _ => return None,
+        };
+        if !self.at_line_break() || a.span.end != b.span.start || !matches!(name.kind, Ident(_)) {
+            return None;
+        }
+        let new = format!("{} {op}= ١", self.text(name.span));
+        let d = Diagnostic::error(ErrorCode::EXPECTED_VALUE, "تنقص قيمة هنا");
+        Some(
+            d.label(a.span.to(b.span), format!("«{op}{op}» غير موجودة في ضاد"))
+                .help(format!("اكتب: {new}"))
+                .fix(format!("استبدل بـ «{new}»"), name.span.to(b.span), new),
+        )
+    }
+
     pub fn missing_value(&mut self) {
+        if let Some(d) = self.step() {
+            return self.fail(d);
+        }
         let prev = self.pos.checked_sub(1).map(|i| self.toks[i].clone());
         let d = Diagnostic::error(ErrorCode::EXPECTED_VALUE, "تنقص قيمة هنا");
         let d = match prev {
@@ -374,7 +403,14 @@ impl Parser<'_> {
             LBrace => return self.dict(),
             KwFunc => return self.lambda(),
             KwYield | KwAwait => {
-                self.not_yet_keyword();
+                let word = keyword_text(self.peek()).unwrap_or("");
+                let d = Diagnostic::error(
+                    ErrorCode::EXPECTED_VALUE,
+                    format!("«{word}» لا تأتي هنا بلا أقواس"),
+                )
+                .label(span, "ضعها مع ما بعدها بين قوسين")
+                .help(format!("مثال: س + ({word} ...)"));
+                self.fail(d);
                 return self.error_expr();
             }
             Eq if matches!(
@@ -551,6 +587,37 @@ impl Parser<'_> {
         node(kind, start.to(self.previous()))
     }
 
+    /// أنتج، أو أنتج قيمة، أو أنتج من مولد. تصلح جملة، أو بعد «=»، أو بين قوسين.
+    fn yield_expr(&mut self) -> Expr {
+        let start = self.bump().span;
+        self.beyond_core(start, "المولدات");
+        let from = self.eat(&KwFrom);
+        let bare = !from
+            && (self.at_line_break() || matches!(self.peek(), RParen | RBracket | RBrace | Comma));
+        let value = (!bare).then(|| {
+            Box::new(if from || self.brackets > 0 {
+                self.expr()
+            } else {
+                self.expr_list()
+            })
+        });
+        node(ExprKind::Yield { value, from }, start.to(self.previous()))
+    }
+
+    /// انتظر عملية: أعلى من كل عوامل الحساب، فـ «انتظر أ + ب» تعني (انتظر أ) + ب.
+    fn await_expr(&mut self) -> Expr {
+        let start = self.bump().span;
+        self.beyond_core(start, "البرمجة غير المتزامنة");
+        let fallback = self.error_expr();
+        let e = self.nested(fallback, |p| p.prefix(POWER));
+        let span = start.to(e.span);
+        node(ExprKind::Await(Box::new(e)), span)
+    }
+
+    pub fn beyond_core(&mut self, at: Span, what: &'static str) {
+        self.beyond.get_or_insert((at, what));
+    }
+
     fn lambda(&mut self) -> Expr {
         let start = self.bump().span;
         if self.panic || !self.at(&LParen) {
@@ -571,6 +638,8 @@ impl Parser<'_> {
         let f = FuncDecl {
             name: None,
             decorators: vec![],
+            is_async: false,
+            generator: false,
             doc: None,
             head,
             params,
@@ -621,6 +690,16 @@ impl Parser<'_> {
         let span = self.bump().span;
         let sym = self.names.intern_as(&normalize_ident(word), word);
         Some(dad_ast::Ident::new(sym, span))
+    }
+
+    /// «خطأ» في مكان لا يصلح فيه إلا صنف.
+    pub fn error_class_in(&mut self, e: &mut Expr) {
+        e.kind = ExprKind::Name(self.error_class(e.span));
+    }
+
+    /// قيمة بسيطة، وقد تسبقها إشارة.
+    pub fn signed_atom(&mut self) -> Expr {
+        self.prefix(POWER)
     }
 
     fn error_class(&mut self, span: Span) -> dad_ast::Ident {

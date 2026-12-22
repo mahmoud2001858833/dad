@@ -1,6 +1,7 @@
 //! البحث عن ملفات الوحدات. الأسماء تُقارن بعد التطبيع، لأن أنظمة الملفات تخزن العربية
 //! بأشكال مختلفة: macOS قد يفكك الحروف (NFD)، وغيره يحفظها مركبة (NFC).
 
+use dad_host::fs;
 use dad_lexer::normalize_ident;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,14 @@ pub fn stem(p: &Path) -> String {
 
 /// المسار الحقيقي، لنعرف أن مسارين يشيران إلى الملف نفسه.
 pub fn real(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned())
+    if let Ok(real) = fs::canonicalize(p) {
+        return real;
+    }
+    // ملف حُذف أو لم يُحفظ بعد: مجلده موجود.
+    match (p.parent().map(fs::canonicalize), p.file_name()) {
+        (Some(Ok(dir)), Some(name)) => dir.join(name),
+        _ => p.to_owned(),
+    }
 }
 
 fn is_dad(p: &Path) -> bool {
@@ -38,7 +46,7 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
     } else {
         dir
     };
-    let Ok(read) = std::fs::read_dir(place) else {
+    let Ok(read) = fs::read_dir(place) else {
         return vec![];
     };
     let mut all: Vec<PathBuf> = read.flatten().map(|e| dir.join(e.file_name())).collect();
@@ -62,10 +70,10 @@ pub fn is_package(dir: &Path) -> bool {
 pub fn in_dir(dir: &Path, wanted: &str) -> Found {
     let mut found = entries(dir).into_iter().filter_map(|p| {
         if is_dad(&p) {
-            return (normalize_ident(&stem(&p)) == wanted && p.is_file()).then_some(p);
+            return (normalize_ident(&stem(&p)) == wanted && fs::is_file(&p)).then_some(p);
         }
         let name = p.file_name()?.to_string_lossy().into_owned();
-        if normalize_ident(&name) != wanted || !p.is_dir() {
+        if normalize_ident(&name) != wanted || !fs::is_dir(&p) {
             return None;
         }
         package_file(&p)
@@ -79,7 +87,7 @@ pub fn in_dir(dir: &Path, wanted: &str) -> Found {
 
 pub fn is_plain_dir(dir: &Path, wanted: &str) -> bool {
     entries(dir).iter().any(|p| {
-        p.is_dir()
+        fs::is_dir(p)
             && p.file_name()
                 .is_some_and(|n| normalize_ident(&n.to_string_lossy()) == wanted)
     })
@@ -89,7 +97,7 @@ pub fn is_plain_dir(dir: &Path, wanted: &str) -> bool {
 pub fn modules_in(dir: &Path) -> Vec<String> {
     entries(dir)
         .iter()
-        .filter(|p| !is_package_file(p) && (is_dad(p) || (p.is_dir() && is_package(p))))
+        .filter(|p| !is_package_file(p) && (is_dad(p) || (fs::is_dir(p) && is_package(p))))
         .map(|p| stem(p))
         .collect()
 }

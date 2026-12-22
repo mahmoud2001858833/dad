@@ -12,7 +12,9 @@
 use crate::value::Value;
 use std::cell::{Cell, RefCell};
 use std::ops::Deref;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use dad_host::time::Instant;
 
 /// أقل ما نخصصه قبل أن نفكر بالجمع.
 const FIRST_LIMIT: usize = 16 << 20;
@@ -277,9 +279,11 @@ heap! {
     classes: crate::value::Class,
     instances: crate::value::Instance,
     iters: crate::iter::IterObj,
+    generators: crate::generator::GenObj,
     upvalues: crate::value::Upvalue,
     scopes: crate::value::Scope,
     weaks: crate::value::Weak,
+    handles: crate::value::Handle,
 }
 
 #[derive(Default)]
@@ -293,6 +297,10 @@ pub(crate) struct Gauges {
     clock: Cell<u64>,
     /// ما وُلد قبل هذا الوقت لا يُحرَّر الآن.
     barrier: Cell<u64>,
+    /// الدالة المدمجة القادمة تستدعيها الآلة لا دالة Rust.
+    direct: Cell<bool>,
+    /// الحماية التي كانت قبل الدالة المدمجة الحالية، إن كان لها أن ترفع حمايتها.
+    behind: Cell<Option<u64>>,
     /// الحد الذي منع جمع مهملات كثيرة. نعيد المحاولة حين ننزل عنه.
     retry: Cell<u64>,
     /// الاستدعاء التالي لا يحتاج حماية جديدة.
@@ -390,6 +398,40 @@ impl Heap {
             return None;
         }
         Some(self.hold())
+    }
+
+    /// قبل دالة مدمجة تستدعيها الآلة مباشرة: ليس فوقها دالة Rust أخرى تحمل قيماً.
+    #[inline]
+    pub fn direct(&self) {
+        self.state.direct.set(true);
+    }
+
+    /// حماية قيم دالة مدمجة. ينتهي معها حقها في [`Heap::step_aside`].
+    #[inline]
+    pub(crate) fn hold_native(&'static self) -> NativeHold {
+        let s = &self.state;
+        let direct = s.direct.replace(false);
+        let outer = s.barrier.get();
+        let hold = self.hold();
+        s.behind.set(direct.then_some(outer));
+        NativeHold(hold)
+    }
+
+    /// الدالة المدمجة ستكمل مولداً، ولا تحمل إلا `keep`. قد يعمل طويلاً، كحلقة الأحداث التي
+    /// يعمل البرنامج كله داخل خطواتها، فنرفع الحماية العامة كي تُجمع المهملات القديمة أثناءه.
+    pub fn step_aside(&'static self, keep: &[Value]) -> Aside {
+        let s = &self.state;
+        let kept = s.kept.borrow().len();
+        let lowered = s.behind.take().map(|outer| {
+            s.kept.borrow_mut().extend(keep);
+            s.barrier.replace(outer)
+        });
+        self.trust(lowered.is_some());
+        Aside {
+            heap: self,
+            lowered,
+            kept,
+        }
     }
 
     pub fn trust(&self, yes: bool) {
@@ -523,6 +565,33 @@ impl Drop for Hold {
     }
 }
 
+pub(crate) struct NativeHold(#[allow(dead_code)] Hold);
+
+impl Drop for NativeHold {
+    fn drop(&mut self) {
+        self.0.heap.state.behind.set(None);
+    }
+}
+
+/// يعيد الحماية التي رفعها [`Heap::step_aside`].
+#[must_use]
+pub struct Aside {
+    heap: &'static Heap,
+    lowered: Option<u64>,
+    kept: usize,
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        let s = &self.heap.state;
+        s.trusted.set(false);
+        if let Some(barrier) = self.lowered {
+            s.barrier.set(barrier);
+            s.kept.borrow_mut().truncate(self.kept);
+        }
+    }
+}
+
 /// حماية حلقة في دالة مدمجة تستدعي شيفرة المستخدم لكل عنصر.
 ///
 /// [`Hold`] وحدها عند كل استدعاء آمنة، لكنها تُبقي مهملات كل الاستدعاءات السابقة. هنا نحمي ما
@@ -566,10 +635,12 @@ pub const fn detects() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::generator::{GenObj, Saved};
     use crate::iter::{Iter, IterObj};
     use crate::value::*;
     use crate::Attrs;
-    use dad_bytecode::{FuncInfo, FuncKind};
+    use dad_bytecode::{CodeObject, FuncInfo, FuncKind};
+    use dad_span::{FileId, Span};
     use std::rc::Rc;
 
     fn collect(roots: &[Value]) {
@@ -606,6 +677,7 @@ mod tests {
             info: Rc::new(FuncInfo {
                 name: None,
                 kind: FuncKind::Normal,
+                flow: dad_bytecode::Flow::Normal,
                 params: vec![],
                 head: dad_span::Span::new(dad_span::FileId(0), 0, 0),
                 doc: None,
@@ -629,6 +701,8 @@ mod tests {
             let decl = dad_ast::FuncDecl {
                 name: None,
                 decorators: vec![],
+                is_async: false,
+                generator: false,
                 doc: None,
                 head: dad_span::Span::new(dad_span::FileId(0), 0, 0),
                 params: vec![],
@@ -655,6 +729,68 @@ mod tests {
             unreachable!()
         };
         let Value::Str(text) = v else { unreachable!() };
+        let source = |v| IterObj::new(Iter::User(v));
+        let other = || source(Value::Null);
+        let error = |v| {
+            let d = dad_diagnostics::Diagnostic::error(dad_diagnostics::ErrorCode::USER_ERROR, "");
+            Box::<crate::Raise>::from(d).with("أ", v)
+        };
+        let info = FuncInfo {
+            name: None,
+            kind: FuncKind::Normal,
+            flow: dad_bytecode::Flow::Generator,
+            params: vec![],
+            head: Span::new(FileId(0), 0, 0),
+            doc: None,
+        };
+        let object = CodeObject {
+            name: String::new(),
+            code: vec![],
+            constants: vec![],
+            names: vec![],
+            info: info.clone(),
+            num_locals: 0,
+            local_names: vec![],
+            upvalues: vec![],
+            lines: Default::default(),
+            exceptions: vec![],
+            max_stack: 0,
+            body_start: 0,
+            functions: vec![],
+            sites: vec![],
+            classes: vec![],
+            imports: vec![],
+            import_names: vec![],
+        };
+        let code = || Code {
+            name: "م".into(),
+            info: Rc::new(info.clone()),
+            instrs: vec![],
+            places: vec![],
+            spans: vec![],
+            constants: vec![],
+            functions: vec![],
+            upvalues: vec![],
+            num_locals: 0,
+            body_start: 0,
+            simple: true,
+            required: 0,
+            object: object.clone(),
+            seen: Cell::new(0),
+        };
+        let generator = |fill: &dyn Fn(&mut Saved)| {
+            let mut saved = Saved::default();
+            fill(&mut saved);
+            let Value::Function(f) = function(None, tree(scope(Value::Null))) else {
+                unreachable!()
+            };
+            iter(Iter::Generator(GenObj::new(
+                Rc::new(code()),
+                f,
+                dad_ast::ModuleId(0),
+                saved,
+            )))
+        };
         vec![
             ("قائمة", Value::List(list(v))),
             ("صف", Value::tuple(vec![v])),
@@ -709,6 +845,37 @@ mod tests {
             ),
             ("مكرر مكرر", iter(Iter::Shared(IterObj::new(Iter::User(v))))),
             ("مكرر كائن", iter(Iter::User(v))),
+            ("دالة خريطة", iter(Iter::Map(v, other()))),
+            ("مصدر خريطة", iter(Iter::Map(Value::Null, source(v)))),
+            (
+                "دالة مصفّاة",
+                iter(Iter::Filter(v, Span::new(FileId(0), 0, 0), other())),
+            ),
+            (
+                "مصدر مصفّاة",
+                iter(Iter::Filter(
+                    Value::Null,
+                    Span::new(FileId(0), 0, 0),
+                    source(v),
+                )),
+            ),
+            ("ادمج", iter(Iter::Zip([other(), source(v)].into()))),
+            ("مرقّمة", iter(Iter::Numbered(source(v), 0))),
+            ("خانة مولد", generator(&|s| s.values.push(v))),
+            (
+                "متغير ملتقط من مولد",
+                generator(&|s| s.open.push((0, Gc::new(Cell::new(Up::Closed(v)))))),
+            ),
+            ("خطأ معلق في مولد", generator(&|s| s.pending.push(error(v)))),
+            (
+                "خطأ يعالجه مولد",
+                generator(&|s| {
+                    let i = Instance::new(empty, None);
+                    i.fields.replace(named(v));
+                    s.handling = Some(Gc::new(i));
+                }),
+            ),
+            ("حلقة في مولد", generator(&|s| s.locked.push(source(v)))),
         ]
     }
 

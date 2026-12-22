@@ -250,3 +250,60 @@ fn repl_values_survive_collections() {
     );
     assert_eq!(r.out.trim_end(), "[[٠]، [١]، [٢]]\nصح\n٧", "{}", r.err);
 }
+
+#[test]
+fn a_failed_task_nobody_awaited_is_reported() {
+    let src = "استورد متزامن\nغير_متزامن دالة تفشل()\n    أرجع ١ / ٠\nانتهى\n\
+        غير_متزامن دالة رئيسية()\n    متزامن.أنشئ_مهمة(تفشل())\n    انتظر متزامن.نم(٠)\n    أرجع \"تم\"\nانتهى\n\
+        اطبع(متزامن.شغّل(رئيسية()))";
+    let r = dad(&project("task", &[]), &["run", "-c", src], "");
+    // تبليغ لا يوقف البرنامج.
+    assert_eq!((r.code, r.out.as_str()), (Some(0), "تم\n"), "{}", r.err);
+    for part in [
+        "قسمة على صفر",
+        "«تفشل» ولم ينتظرها أحد",
+        "المهمة «تفشل» ← <سطر الأوامر>:٦",
+    ] {
+        assert!(r.err.contains(part), "{part}\n{}", r.err);
+    }
+}
+
+/// العمّال يعملون معاً حقاً. الجهاز قد يكون مشغولاً، فنكتفي بمرة ناجحة من خمس.
+#[test]
+fn workers_run_in_parallel() {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if cores < 4 {
+        return;
+    }
+    let src = "استورد توازي\nاستورد وقت\nدالة عد(ن)\n    متغير م = ٠\n    لكل س في مدى(ن)\n        م += س % ٧\n    انتهى\n    أرجع م\nانتهى\n\
+        مع توازي.مجمّع_عمّال(٤) باسم م\n    م.خريطة(عد، [١] * ٤)\n    لكل _ في مدى(٥)\n        متغير ب = وقت.العداد()\n        [عد(٣٠٠٠٠٠) لكل _ في مدى(٤)]\n        متغير واحد = وقت.العداد() - ب\n        ب = وقت.العداد()\n        م.خريطة(عد، [٣٠٠٠٠٠] * ٤)\n        إذا واحد / (وقت.العداد() - ب) > ١٫٥\n            اطبع(\"أسرع\")\n            توقف\n        انتهى\n    انتهى\nانتهى";
+    let r = dad(&project("speed", &[]), &["run", "-c", src], "");
+    assert_eq!(r.out, "أسرع\n", "{}", r.err);
+}
+
+/// الاقتراح «اكتب في أول الملف: استورد …» يجب أن يعمل كما كُتب، ولا تنقص وحدة.
+#[test]
+fn library_hints_are_true() {
+    let std = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
+    for e in std::fs::read_dir(std).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        let name = dad_lexer::normalize_ident(name.trim_end_matches(".dad"));
+        let known = dad_diagnostics::LIBRARY
+            .iter()
+            .any(|m| dad_lexer::normalize_ident(m) == name);
+        assert!(known || name.starts_with('_'), "{name}");
+    }
+    let mut src: String = dad_diagnostics::LIBRARY
+        .iter()
+        .map(|m| format!("استورد {m}\n"))
+        .collect();
+    for (f, m) in dad_diagnostics::IN_LIBRARY {
+        src += &format!("من {m} استورد {f}\n");
+    }
+    let r = std::process::Command::new(env!("CARGO_BIN_EXE_dad"))
+        .args(["run", "-c", &src])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(r.status.success() && err.is_empty(), "{err}");
+}

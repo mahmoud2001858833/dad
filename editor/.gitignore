@@ -1,0 +1,5 @@
+node_modules/
+dist/
+web/public/wasm/
+core/src/lang/parser.ts
+core/src/lang/parser.terms.ts
