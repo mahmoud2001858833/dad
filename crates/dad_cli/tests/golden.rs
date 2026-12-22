@@ -1,0 +1,333 @@
+//! الاختبارات الذهبية: برنامج `.dad` بجانبه الناتج المتوقع، ونشغّل الأمر `dad` الحقيقي ونقارن.
+//!
+//! - tests/lexer    `dad tokens`  والناتج في .tokens
+//! - tests/parser   `dad ast`     والناتج في .ast
+//! - tests/run      `dad run`     والناتج في .out، والإدخال اختيارياً في .in
+//! - tests/errors   `dad run`     ورسالة الخطأ في .err (ومعها .simple و.json إن وُجدا)
+//! - examples       `dad run`     والناتج في tests/examples
+//!
+//! DAD_BLESS=1 يحدّث الملفات المتوقعة. راجع الفرق قبل اعتماده.
+//! DAD_TEST=كلمة يشغّل ما يحتوي اسمه على الكلمة فقط.
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+struct Ran {
+    out: String,
+    err: String,
+    ok: bool,
+}
+
+/// يعمل من مجلد الاختبار نفسه حتى لا تظهر مسارات الجهاز في الرسائل.
+fn dad(dir: &Path, args: &[&str], input: &str) -> Ran {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dad"))
+        .args(args)
+        .current_dir(dir)
+        .env_remove("DAD_ERROR_FORMAT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("تعذر تشغيل dad");
+    // برنامج لا يقرأ الإدخال قد يغلقه قبل أن نكتب، وهذا مقبول.
+    let _ = child
+        .stdin
+        .take()
+        .map(|mut s| s.write_all(input.as_bytes()));
+    let o = child.wait_with_output().expect("تعذر انتظار dad");
+    let text = |b| String::from_utf8(b).expect("ناتج ليس UTF-8");
+    Ran {
+        out: text(o.stdout),
+        err: text(o.stderr),
+        ok: o.status.success(),
+    }
+}
+
+/// الفرق سطراً سطراً حول أول اختلاف.
+fn diff(want: &str, got: &str) -> String {
+    let (w, g): (Vec<_>, Vec<_>) = (want.lines().collect(), got.lines().collect());
+    let first = w.iter().zip(&g).take_while(|(a, b)| a == b).count();
+    let mut s = String::new();
+    for l in &w[first.saturating_sub(2)..first] {
+        let _ = writeln!(s, "    {l}");
+    }
+    for l in w.iter().skip(first).take(8) {
+        let _ = writeln!(s, "  - {l}");
+    }
+    for l in g.iter().skip(first).take(8) {
+        let _ = writeln!(s, "  + {l}");
+    }
+    if s.is_empty() || w == g {
+        s.push_str("  (الفرق في المسافات أو نهاية الملف)\n");
+    }
+    s
+}
+
+#[derive(Default)]
+struct Suite {
+    count: usize,
+    failures: String,
+}
+
+impl Suite {
+    fn fail(&mut self, name: &str, why: &str) {
+        let _ = writeln!(self.failures, "✗ {name}\n{why}");
+    }
+
+    fn compare(&mut self, name: &str, expected: &Path, got: &str) {
+        self.count += 1;
+        if std::env::var_os("DAD_BLESS").is_some_and(|v| v == "1") {
+            std::fs::write(expected, got).expect("تعذرت كتابة الملف المتوقع");
+            return;
+        }
+        match std::fs::read_to_string(expected) {
+            Ok(want) if want == got => {}
+            Ok(want) => self.fail(name, &diff(&want, got)),
+            Err(_) => self.fail(
+                name,
+                &format!(
+                    "  الملف {} غير موجود. أنشئه بـ DAD_BLESS=1",
+                    expected.display()
+                ),
+            ),
+        }
+    }
+
+    fn done(self, at_least: usize) {
+        assert!(self.failures.is_empty(), "\n{}", self.failures);
+        if std::env::var_os("DAD_TEST").is_none() {
+            assert!(
+                self.count >= at_least,
+                "عدد الاختبارات {} أقل من {at_least}",
+                self.count
+            );
+        }
+    }
+}
+
+/// ملفات `.dad` في المجلد: (الاسم بلا امتداد، المسار).
+fn programs(dir: &Path) -> Vec<(String, PathBuf)> {
+    let only = std::env::var("DAD_TEST").unwrap_or_default();
+    let mut all: Vec<_> = std::fs::read_dir(dir)
+        .expect("مجلد الاختبارات غير موجود")
+        .map(|e| e.expect("تعذرت قراءة المجلد").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "dad"))
+        .map(|p| {
+            (
+                p.file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                p,
+            )
+        })
+        // macOS قد يخزن الأسماء مفككة، فلا نعتمد على المقارنة الحرفية في غير الترشيح.
+        .filter(|(n, _)| n.contains(&only))
+        .collect();
+    all.sort();
+    all
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn lexer() {
+    let (dir, mut s) = (root().join("tests/lexer"), Suite::default());
+    for (name, path) in programs(&dir) {
+        let r = dad(&dir, &["tokens", &file_name(&path)], "");
+        s.compare(&name, &path.with_extension("tokens"), &(r.out + &r.err));
+    }
+    s.done(10);
+}
+
+#[test]
+fn parser() {
+    let (dir, mut s) = (root().join("tests/parser"), Suite::default());
+    for (name, path) in programs(&dir) {
+        let r = dad(&dir, &["ast", &file_name(&path)], "");
+        s.compare(&name, &path.with_extension("ast"), &(r.out + &r.err));
+    }
+    s.done(10);
+}
+
+fn run_dir(dir: &Path, expected: &Path, s: &mut Suite) {
+    for (name, path) in programs(dir) {
+        let input =
+            std::fs::read_to_string(expected.join(format!("{name}.in"))).unwrap_or_default();
+        let r = dad(dir, &["run", &file_name(&path)], &input);
+        if r.ok && r.err.is_empty() {
+            s.compare(&name, &expected.join(format!("{name}.out")), &r.out);
+        } else {
+            s.count += 1;
+            s.fail(&name, &format!("  كان يجب أن ينجح، لكن:\n{}", r.err));
+        }
+    }
+}
+
+#[test]
+fn run() {
+    let (dir, mut s) = (root().join("tests/run"), Suite::default());
+    run_dir(&dir, &dir, &mut s);
+    s.done(50);
+}
+
+#[test]
+fn examples() {
+    let mut s = Suite::default();
+    run_dir(
+        &root().join("examples"),
+        &root().join("tests/examples"),
+        &mut s,
+    );
+    s.done(10);
+}
+
+#[test]
+fn errors() {
+    let (dir, mut s) = (root().join("tests/errors"), Suite::default());
+    let bless_all = |p: &Path| p.exists();
+    for (name, path) in programs(&dir) {
+        let file = file_name(&path);
+        let r = dad(&dir, &["run", &file], "");
+        if r.ok {
+            s.count += 1;
+            s.fail(&name, "  كان يجب أن يفشل، لكنه نجح");
+            continue;
+        }
+        let shown = if r.out.is_empty() {
+            r.err
+        } else {
+            format!("{}--- ثم الخطأ ---\n{}", r.out, r.err)
+        };
+        s.compare(&name, &path.with_extension("err"), &shown);
+        for format in ["simple", "json"] {
+            let expected = path.with_extension(format);
+            if bless_all(&expected) {
+                let r = dad(&dir, &["run", "--error-format", format, &file], "");
+                if format == "json" {
+                    serde_json::from_str::<serde_json::Value>(&r.err).expect("JSON غير صالح");
+                }
+                s.compare(&format!("{name} ({format})"), &expected, &r.err);
+            }
+        }
+    }
+    s.done(20);
+}
+
+/// كل كتلة ```dad في الشروح: ما تحت «مثال خاطئ» يعطي الرمز نفسه، وما تحت «مثال صحيح» يعمل.
+#[test]
+fn explanations_are_true() {
+    let dir = root().join("docs/errors");
+    let mut s = Suite::default();
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    for path in files {
+        let name = file_name(&path);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let code = text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim_start_matches("# ")
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        let mut heading = "";
+        let mut lines = text.lines();
+        let (mut wrong, mut right) = (0, 0);
+        while let Some(l) = lines.next() {
+            if let Some(h) = l.strip_prefix("## ") {
+                heading = h;
+            }
+            if l != "```dad" {
+                continue;
+            }
+            let src: String = lines
+                .by_ref()
+                .take_while(|l| *l != "```")
+                .map(|l| format!("{l}\n"))
+                .collect();
+            let r = dad(&dir, &["run", "-c", &src], "٥\n٥\n٥\n");
+            s.count += 1;
+            if heading.contains("خاطئ") {
+                wrong += 1;
+                if !r.err.contains(&format!("[{code}]")) {
+                    s.fail(
+                        &name,
+                        &format!("  المثال الخاطئ لم يعطِ {code}:\n{src}{}", r.err),
+                    );
+                }
+            } else {
+                right += 1;
+                if !r.ok || !r.err.is_empty() {
+                    s.fail(&name, &format!("  المثال الصحيح لم يعمل:\n{src}{}", r.err));
+                }
+            }
+        }
+        // أخطاء الملفات والإدخال لا تُمثَّل بشيفرة وحدها، وض٠٤١١ له اختبار مستقل لطول مثاله.
+        if !matches!(name.as_str(), "0411.md" | "0412.md" | "0501.md" | "0502.md")
+            && (wrong == 0 || right == 0)
+        {
+            s.fail(&name, "  ينقص مثال خاطئ أو مثال صحيح");
+        }
+    }
+    s.done(90);
+}
+
+/// تعبير من ٢٠٠ ألف عملية: رسالة قصيرة، لا انهيار ولا سطر بطول الملف.
+#[test]
+fn huge_expression_is_a_short_error() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::write(
+        dir.join("huge.dad"),
+        format!("اطبع(١{})\n", " + ١".repeat(200_000)),
+    )
+    .unwrap();
+    for format in ["full", "simple"] {
+        let r = dad(dir, &["run", "--error-format", format, "huge.dad"], "");
+        assert!(
+            !r.ok && r.err.contains("[ض٠٤١١]"),
+            "{}",
+            r.err.chars().take(300).collect::<String>()
+        );
+        assert!(r.err.lines().all(|l| l.chars().count() < 200));
+    }
+}
+
+#[test]
+fn command_line_code_and_exit_codes() {
+    let dir = root();
+    assert_eq!(
+        dad(&dir, &["run", "-c", "اطبع(طول(\"مرحبا\"))"], "").out,
+        "٥\n"
+    );
+    assert!(
+        dad(&dir, &["run", "-c", "-٥"], "").ok,
+        "شيفرة تبدأ بإشارة ليست خياراً"
+    );
+    let missing = dad(&dir, &["run", "examples/٠١_مرحبا"], "");
+    assert!(
+        !missing.ok && missing.err.contains("هل تقصد «examples/٠١_مرحبا.dad»؟"),
+        "{}",
+        missing.err
+    );
+    assert!(dad(&dir, &["explain", "0402"], "")
+        .out
+        .starts_with("# ض٠٤٠٢"));
+    assert!(dad(&dir, &["نفذ"], "").err.contains("غير معروف"));
+}

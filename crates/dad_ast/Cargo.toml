@@ -1,0 +1,13 @@
+[package]
+name = "dad_ast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_span.workspace = true
+dad_lexer.workspace = true

@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.100"
+
+[workspace.dependencies]
+dad_span = { path = "crates/dad_span" }
+dad_diagnostics = { path = "crates/dad_diagnostics" }
+dad_lexer = { path = "crates/dad_lexer" }
+dad_ast = { path = "crates/dad_ast" }
+dad_parser = { path = "crates/dad_parser" }
+dad_interp = { path = "crates/dad_interp" }
+clap = { version = "4", features = ["derive", "env"] }
+num-bigint = "0.4"
+num-integer = "0.1"
+num-traits = "0.2"
+proptest = "1"
+serde_json = "1"
+unicode-ident = "1"
+unicode-normalization = "0.1"
+unicode-width = "0.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

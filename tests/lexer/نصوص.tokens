@@ -1,0 +1,13 @@
+1:1	0..1	StrStart
+1:2	1..9	StrPart "عادي"
+1:6	9..10	StrEnd
+1:8	11..13	StrStart
+1:9	13..21	StrPart "عربي"
+1:13	21..23	StrEnd
+1:15	24..25	StrStart
+1:16	25..41	StrPart "سطر\nجديد"
+1:25	41..42	StrEnd
+1:27	43..44	StrStart
+1:28	44..45	StrEnd
+1:29	45..46	Newline
+2:1	46..46	Eof

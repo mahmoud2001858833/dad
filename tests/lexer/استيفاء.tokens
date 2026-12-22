@@ -1,0 +1,15 @@
+1:1	0..1	StrStart
+1:2	1..12	StrPart "أهلا\u{64b} "
+1:8	12..13	InterpStart
+1:9	13..23	Ident «الاسم»
+1:14	23..24	InterpEnd
+1:15	24..27	StrPart " و"
+1:17	27..28	InterpStart
+1:18	28..30	Ident «س»
+1:20	31..32	Plus
+1:22	33..35	Int 1
+1:23	35..36	InterpEnd
+1:24	36..49	StrPart " {حرفي}"
+1:33	49..50	StrEnd
+1:34	50..51	Newline
+2:1	51..51	Eof

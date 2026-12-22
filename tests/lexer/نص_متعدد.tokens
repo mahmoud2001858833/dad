@@ -1,0 +1,6 @@
+1:1	0..3	StrStart
+1:4	3..18	StrPart "أول\nثان\u{64d}"
+2:5	18..21	StrEnd
+2:9	22..24	Ident «س»
+2:10	24..25	Newline
+3:1	25..25	Eof

@@ -1,0 +1,20 @@
+[package]
+name = "dad_interp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_span.workspace = true
+dad_diagnostics.workspace = true
+dad_lexer.workspace = true
+dad_ast.workspace = true
+num-bigint.workspace = true
+num-integer.workspace = true
+num-traits.workspace = true
+
+

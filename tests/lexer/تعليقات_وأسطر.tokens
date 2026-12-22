@@ -1,0 +1,7 @@
+1:1	0..12	Comment
+2:1	13..15	Ident «س»
+2:3	16..26	Comment
+2:9	26..27	Newline
+4:1	28..30	Ident «ص»
+4:2	30..31	Newline
+5:1	31..31	Eof

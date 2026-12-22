@@ -1,0 +1,25 @@
+[package]
+name = "dad_cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_span.workspace = true
+dad_diagnostics.workspace = true
+dad_lexer.workspace = true
+dad_ast.workspace = true
+dad_parser.workspace = true
+dad_interp.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[bin]]
+name = "dad"
+path = "src/main.rs"
