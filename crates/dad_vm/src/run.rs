@@ -6,8 +6,8 @@ use dad_ast::{BinOp, CmpOp};
 use dad_bytecode::arith::{floats, ints, Num};
 use dad_bytecode::{Failure, Op};
 use dad_runtime::{
-    bind, generator::generator, matching, too_many, Body, Bounds, By, Code, Eval, FrameKind, Fused,
-    Gc, Instr, Iter, IterObj, Key, Map, Raise, Shared, Up, Value, MAX_ITEMS,
+    bind, generator::generator, matching, too_many, AttrCache, Body, Bounds, By, Code, Eval,
+    FrameKind, Gc, Iter, IterObj, Key, Map, Raise, Shared, Up, Value, MAX_ITEMS,
 };
 use dad_span::{Span, Symbol};
 use std::rc::Rc;
@@ -58,9 +58,7 @@ impl Vm<'_> {
                     if quick($op, stack) {
                         continue;
                     }
-                    let (b, a) = (self.pop(), self.pop());
-                    let v = ok!(self.binary($op, &a, &b, at!(0), at!(1)));
-                    self.push(v);
+                    ok!(self.slow_binary($op, at!(0), at!(1)));
                 }};
             }
             macro_rules! compare {
@@ -73,14 +71,10 @@ impl Vm<'_> {
                             continue;
                         }
                     }
-                    let (b, a) = (self.pop(), self.pop());
-                    let v = ok!(self.compared($op, &a, &b, at!(0), at!(1)));
-                    self.push(v);
+                    ok!(self.slow_compare($op, at!(0), at!(1)));
                 }};
                 ($op:expr) => {{
-                    let (b, a) = (self.pop(), self.pop());
-                    let v = ok!(self.compared($op, &a, &b, at!(0), at!(1)));
-                    self.push(v);
+                    ok!(self.slow_compare($op, at!(0), at!(1)));
                 }};
             }
             macro_rules! condition {
@@ -90,6 +84,71 @@ impl Vm<'_> {
                         v => ok!(self.boolean(&v, at!(0))),
                     }
                 };
+            }
+            // متغير محلي، أو خطأ إن لم تكن له قيمة بعد.
+            macro_rules! load_local {
+                ($arg:expr) => {
+                    match self.vm.stack[base + $arg] {
+                        Value::Unset => break 'run self.no_value(at!(0)),
+                        v => self.push(v),
+                    }
+                };
+            }
+            // التعليمات المدموجة. `ip` عند التعليمة التي بعد أولها.
+            macro_rules! second {
+                (Local) => {
+                    &self.0.vm.stack[base + instrs[ip].arg as usize]
+                };
+                (Const) => {
+                    &code.constants[instrs[ip].arg as usize]
+                };
+            }
+            macro_rules! test_with {
+                ($arg:expr, $from:ident) => {{
+                    let a = &self.0.vm.stack[base + $arg];
+                    if let Some(yes) = test(instrs[ip + 1].op, a, second!($from)) {
+                        ip = match yes {
+                            true => ip + 3,
+                            false => instrs[ip + 2].arg as usize,
+                        };
+                        continue;
+                    }
+                    load_local!($arg);
+                }};
+            }
+            macro_rules! math_with {
+                ($arg:expr, $from:ident) => {{
+                    let a = &self.0.vm.stack[base + $arg];
+                    if let Some(v) = math(instrs[ip + 1].op, a, second!($from)) {
+                        self.push(v);
+                        ip += 2;
+                        continue;
+                    }
+                    load_local!($arg);
+                }};
+            }
+            macro_rules! item_with {
+                ($arg:expr, $from:ident) => {{
+                    let a = &self.0.vm.stack[base + $arg];
+                    if let Some(v) = item(a, second!($from)) {
+                        self.push(v);
+                        ip += 2;
+                        continue;
+                    }
+                    load_local!($arg);
+                }};
+            }
+            macro_rules! top_with {
+                ($b:expr, $make:expr) => {{
+                    let b = $b;
+                    if let Some(top) = self.0.vm.stack.last_mut() {
+                        if let Some(v) = $make(top, &b) {
+                            *top = v;
+                            ip += 1;
+                            continue;
+                        }
+                    }
+                }};
             }
             macro_rules! called {
                 ($e:expr) => {{
@@ -108,43 +167,6 @@ impl Vm<'_> {
                     self.safepoint();
                 }
                 let i = instrs[ip];
-                if i.fused != Fused::No {
-                    let stack = &mut self.0.vm.stack;
-                    let operand = |i: Instr| match i.op {
-                        Op::LoadConst => &code.constants[i.arg as usize],
-                        _ => &stack[base + i.arg as usize],
-                    };
-                    match i.fused {
-                        Fused::Test => {
-                            let (a, b) = (operand(i), operand(instrs[ip + 1]));
-                            if let Some(yes) = test(instrs[ip + 2].op, a, b) {
-                                ip = match yes {
-                                    true => ip + 4,
-                                    false => instrs[ip + 3].arg as usize,
-                                };
-                                continue;
-                            }
-                        }
-                        Fused::Both => {
-                            let (a, b) = (operand(i), operand(instrs[ip + 1]));
-                            if let Some(v) = math(instrs[ip + 2].op, a, b) {
-                                stack.push(v);
-                                ip += 3;
-                                continue;
-                            }
-                        }
-                        Fused::Right | Fused::No => {
-                            let made = stack
-                                .last()
-                                .and_then(|a| math(instrs[ip + 1].op, a, operand(i)));
-                            if let (Some(v), Some(top)) = (made, stack.last_mut()) {
-                                *top = v;
-                                ip += 2;
-                                continue;
-                            }
-                        }
-                    }
-                }
                 ip += 1;
                 let arg = i.arg as usize;
                 match i.op {
@@ -154,10 +176,7 @@ impl Vm<'_> {
                     Op::LoadTrue => self.push(Value::Bool(true)),
                     Op::LoadFalse => self.push(Value::Bool(false)),
                     Op::LoadUnset => self.push(Value::Unset),
-                    Op::LoadLocal => match self.vm.stack[base + arg] {
-                        Value::Unset => break 'run self.no_value(at!(0)),
-                        v => self.push(v),
-                    },
+                    Op::LoadLocal => load_local!(arg),
                     Op::LoadParam => {
                         let v = self.vm.stack[base + arg];
                         self.push(v);
@@ -300,8 +319,8 @@ impl Vm<'_> {
                         }
                     }
                     Op::Loop => {
-                        if self.interrupted() {
-                            ok!(self.tick(at!(0)));
+                        if self.attention() {
+                            ok!(self.step(at!(0)));
                         }
                         self.safepoint();
                         ip = arg;
@@ -349,6 +368,10 @@ impl Vm<'_> {
                             "بقيت قيم على المكدس بعد «{}»",
                             code.name
                         );
+                        if self.attention() {
+                            // الوقت الذي مضى للدالة المنتهية، لا للتي استدعتها.
+                            self.leaving(last_place(&code, ip - 1));
+                        }
                         if !self.vm.open.is_empty() {
                             self.close(base);
                         }
@@ -511,7 +534,8 @@ impl Vm<'_> {
                     Op::GetAttr => {
                         // حقل عادي في كائن: لا حاجة لنسخ الكائن.
                         if let Some(top @ Value::Instance(_)) = self.0.vm.stack.last_mut() {
-                            if let Some(v) = field(top, code.object.names[arg]) {
+                            let cache = &code.caches[code.cached[ip - 1] as usize];
+                            if let Some(v) = field(top, code.object.names[arg], cache) {
                                 *top = v;
                                 continue;
                             }
@@ -522,12 +546,22 @@ impl Vm<'_> {
                     }
                     Op::GetMethod => {
                         let o = self.pop();
+                        let cache = &code.caches[code.cached[ip - 1] as usize];
+                        if let Some(f) = method(&o, code.object.names[arg], cache) {
+                            self.push(f);
+                            self.push(o);
+                            continue;
+                        }
                         let found = ok!(self.method(&o, (code.object.names[arg], at!(0)), at!(1)));
                         self.push(found.0);
                         self.push(found.1.unwrap_or(Value::Unset));
                     }
                     Op::SetAttr => {
                         let (o, v) = (self.pop(), self.pop());
+                        let cache = &code.caches[code.cached[ip - 1] as usize];
+                        if set_field(&o, code.object.names[arg], v, cache) {
+                            continue;
+                        }
                         ok!(self.set_attr(&o, code.object.names[arg], v, at!(0)));
                     }
                     Op::DelAttr => {
@@ -552,8 +586,8 @@ impl Vm<'_> {
                     }
                     Op::GetIndex => {
                         let stack = &mut self.0.vm.stack;
-                        if let [.., o @ Value::List(_), Value::Int(n)] = stack.as_mut_slice() {
-                            if let Some(v) = item(o, *n) {
+                        if let [.., o, n] = stack.as_mut_slice() {
+                            if let Some(v) = item(o, n) {
                                 *o = v;
                                 stack.pop();
                                 continue;
@@ -859,6 +893,36 @@ impl Vm<'_> {
                         ok!(self.print_result(&v, at!(0)));
                     }
                     Op::Extended => {}
+
+                    // ───── المدموجة ─────
+                    Op::TestLocal => test_with!(arg, Local),
+                    Op::TestConst => test_with!(arg, Const),
+                    Op::MathLocal => math_with!(arg, Local),
+                    Op::MathConst => math_with!(arg, Const),
+                    Op::ItemLocal => item_with!(arg, Local),
+                    Op::ItemConst => item_with!(arg, Const),
+                    Op::TopMathLocal => {
+                        top_with!(self.vm.stack[base + arg], |a, b| math(instrs[ip].op, a, b));
+                        load_local!(arg);
+                    }
+                    Op::TopMathConst => {
+                        top_with!(code.constants[arg], |a, b| math(instrs[ip].op, a, b));
+                        self.push(code.constants[arg]);
+                    }
+                    Op::TopItemLocal => {
+                        top_with!(self.vm.stack[base + arg], item);
+                        load_local!(arg);
+                    }
+                    Op::FieldLocal => {
+                        let cache = &code.caches[code.cached[ip] as usize];
+                        let name = code.object.names[instrs[ip].arg as usize];
+                        if let Some(v) = field(&self.vm.stack[base + arg], name, cache) {
+                            self.push(v);
+                            ip += 1;
+                            continue;
+                        }
+                        load_local!(arg);
+                    }
                 }
             }
         };
@@ -919,11 +983,38 @@ impl Vm<'_> {
     }
 }
 
+/// ما لا تكفيه المسارات السريعة. خارج حلقة التنفيذ عمداً: كل ما يكبّرها يبطئ كل تعليمة فيها.
+impl Vm<'_> {
+    #[inline(never)]
+    fn slow_binary(&mut self, op: BinOp, lhs: Span, rhs: Span) -> Eval<()> {
+        let (b, a) = (self.pop(), self.pop());
+        let v = self.binary(op, &a, &b, lhs, rhs)?;
+        self.push(v);
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn slow_compare(&mut self, op: CmpOp, lhs: Span, rhs: Span) -> Eval<()> {
+        let (b, a) = (self.pop(), self.pop());
+        let v = self.compared(op, &a, &b, lhs, rhs)?;
+        self.push(v);
+        Ok(())
+    }
+}
+
+/// مكان التعليمة، أو أقرب مكان قبلها: «أرجع» نفسها بلا مكان.
+fn last_place(code: &Code, i: usize) -> Span {
+    let has = |i: &usize| code.places.get(i + 1).is_none_or(|n| *n > code.places[*i]);
+    let found = (0..=i).rev().find(has);
+    let span = found.and_then(|i| code.spans.get(code.places[i] as usize));
+    span.copied().unwrap_or(code.info.head)
+}
+
 /// ناتج الحساب إن كان الطرفان عددين صغيرين.
 #[inline(always)]
 fn math(op: Op, a: &Value, b: &Value) -> Option<Value> {
     let op = match op {
-        Op::Add => BinOp::Add,
+        Op::Add | Op::AddInPlace => BinOp::Add,
         Op::Sub => BinOp::Sub,
         Op::Mul => BinOp::Mul,
         Op::Div => BinOp::Div,
@@ -943,9 +1034,24 @@ fn math(op: Op, a: &Value, b: &Value) -> Option<Value> {
 
 #[inline(always)]
 fn test(op: Op, a: &Value, b: &Value) -> Option<bool> {
-    let (Value::Int(x), Value::Int(y)) = (a, b) else {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => ordered(op, x, y),
+        (Value::Float(x), Value::Float(y)) => test_floats(op, *x, *y),
+        _ => None,
+    }
+}
+
+#[inline(never)]
+fn test_floats(op: Op, x: f64, y: f64) -> Option<bool> {
+    // «ليس عدداً» لا ترتيب له، فيذهب إلى المسار العام.
+    if x.is_nan() || y.is_nan() {
         return None;
-    };
+    }
+    ordered(op, &x, &y)
+}
+
+#[inline(always)]
+fn ordered<T: PartialOrd>(op: Op, x: &T, y: &T) -> Option<bool> {
     Some(match op {
         Op::Lt => x < y,
         Op::Gt => x > y,
@@ -981,19 +1087,40 @@ fn quick(op: BinOp, stack: &mut Vec<Value>) -> bool {
 
 /// عنصر قائمة برقم غير سالب ضمن طولها.
 #[inline(always)]
-fn item(list: &Value, n: i64) -> Option<Value> {
-    let Value::List(l) = list else { return None };
-    l.data.borrow().get(usize::try_from(n).ok()?).copied()
+fn item(list: &Value, n: &Value) -> Option<Value> {
+    let (Value::List(l), Value::Int(n)) = (list, n) else {
+        return None;
+    };
+    l.data.borrow().get(usize::try_from(*n).ok()?).copied()
 }
 
 /// حقل في كائن لا يحسب صنفه خصائص.
-#[inline(always)]
-fn field(o: &Value, name: Symbol) -> Option<Value> {
+#[inline(never)]
+fn field(o: &Value, name: Symbol, cache: &AttrCache) -> Option<Value> {
     let Value::Instance(i) = o else { return None };
-    if i.class().has_computed() {
+    if !cache.plain(i.class()) {
         return None;
     }
-    i.fields.borrow().get(name).copied()
+    i.fields.borrow().get_near(name, &cache.place).copied()
+}
+
+/// دالة من صنف الكائن. خارج حلقة التنفيذ عمداً: كبر الحلقة يبطئ كل تعليمة فيها.
+#[inline(never)]
+fn method(o: &Value, name: Symbol, cache: &AttrCache) -> Option<Value> {
+    let Value::Instance(i) = o else { return None };
+    let class = i.class();
+    // الحقل يسبق الدالة التي في الصنف.
+    if !cache.plain(class) || i.fields.borrow().get(name).is_some() {
+        return None;
+    }
+    cache.method(class, name)
+}
+
+/// قيمة جديدة لحقل موجود.
+#[inline(never)]
+fn set_field(o: &Value, name: Symbol, v: Value, cache: &AttrCache) -> bool {
+    let Value::Instance(i) = o else { return false };
+    cache.plain(i.class()) && i.fields.borrow_mut().set_near(name, v, &cache.place)
 }
 
 /// تجزئة المفتاح على المكدس. المفتاح الذي تحتاج مساواته شيفرة المستخدم نضعها له في صف.

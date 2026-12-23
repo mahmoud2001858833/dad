@@ -1,10 +1,17 @@
 //! الأمر `dad`: تشغيل البرامج وفحصها، وأوامر تشخيصية للمطورين.
 
+/// مخصص الذاكرة. قسناه في docs/PERFORMANCE.md.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod bridge;
 mod doc;
 mod files;
 mod grade;
+mod packages;
+mod profile;
 mod repl;
+mod sandbox;
 mod session;
 mod test;
 mod tokens;
@@ -80,7 +87,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// تشغيل برنامج
-    #[command(help_template = SUB_HELP, override_usage = "dad run [خيارات] <ملف>")]
+    #[command(help_template = SUB_HELP, override_usage = "dad run [خيارات] [ملف]")]
     Run(RunInput),
     /// فحص ملف أو مجلد وعرض أخطائه دون تشغيله
     #[command(help_template = SUB_HELP, override_usage = "dad check [خيارات] [ملف أو مجلد]")]
@@ -119,6 +126,54 @@ enum Command {
     /// اختبار واحد في عملية معزولة، يشغّلها dad grade
     #[command(hide = true)]
     GradeOne,
+    /// مشروع جديد فيه ملف رئيسي ووحدة واختبار
+    #[command(help_template = SUB_HELP, override_usage = "dad new <اسم>")]
+    New {
+        /// اسم المشروع والمجلد، وهو أيضاً ما يُكتب بعد «استورد»
+        #[arg(value_name = "اسم", help_heading = "المدخلات")]
+        name: String,
+    },
+    /// إضافة حزمة إلى المشروع وتثبيتها
+    #[command(help_template = SUB_HELP, override_usage = "dad add [خيارات] <حزمة>[@شرط]")]
+    Add(packages::AddInput),
+    /// إزالة حزمة من المشروع
+    #[command(help_template = SUB_HELP, override_usage = "dad remove <حزمة>...")]
+    Remove {
+        /// أسماء الحزم
+        #[arg(value_name = "حزمة", required = true, help_heading = "المدخلات")]
+        names: Vec<String>,
+    },
+    /// تثبيت ما يحتاجه المشروع، بالإصدارات التي في ضاد.lock
+    #[command(help_template = SUB_HELP, override_usage = "dad install [خيارات]")]
+    Install {
+        /// لا تغيّر ضاد.lock، وافشل إن لم يناسب ضاد.toml
+        #[arg(long, help_heading = "الخيارات")]
+        locked: bool,
+    },
+    /// أحدث ما تسمح به الشروط في ضاد.toml
+    #[command(help_template = SUB_HELP, override_usage = "dad update [حزمة]...")]
+    Update {
+        /// أسماء الحزم. بلا شيء: كلها
+        #[arg(value_name = "حزمة", help_heading = "المدخلات")]
+        names: Vec<String>,
+    },
+    /// حزم المشروع وما تحتاجه كل منها
+    #[command(help_template = SUB_HELP, override_usage = "dad tree")]
+    Tree,
+    /// البحث عن حزمة في المستودع
+    #[command(help_template = SUB_HELP, override_usage = "dad search <كلمة>")]
+    Search {
+        /// من اسم الحزمة أو وصفها
+        #[arg(value_name = "كلمة", help_heading = "المدخلات")]
+        word: String,
+    },
+    /// نشر المشروع حزمةً في المستودع
+    #[command(help_template = SUB_HELP, override_usage = "dad publish [خيارات]")]
+    Publish {
+        /// افحص واعرض ما سيُنشر، ولا ترسل شيئاً
+        #[arg(long, help_heading = "الخيارات")]
+        dry_run: bool,
+    },
     /// شرح خطأ برمزه، مثل: dad explain ض٠٣٠١
     #[command(help_template = SUB_HELP, override_usage = "dad explain <رمز>")]
     Explain {
@@ -177,8 +232,24 @@ struct Paths {
 
 #[derive(Args)]
 struct RunInput {
+    /// ملف البرنامج. بلا ملف: الرئيسي.dad في مجلد المشروع
+    #[arg(help_heading = "المدخلات", value_name = "ملف")]
+    file: Option<PathBuf>,
+    /// شيفرة تُكتب مباشرة بدل الملف
+    #[arg(
+        short,
+        long,
+        help_heading = "الخيارات",
+        value_name = "شيفرة",
+        conflicts_with = "file",
+        allow_hyphen_values = true
+    )]
+    code: Option<String>,
+    /// أين يذهب وقت البرنامج: أبطأ الدوال والأسطر، بعد انتهائه
+    #[arg(long, help_heading = "الخيارات")]
+    profile: bool,
     #[command(flatten)]
-    source: Input,
+    limits: sandbox::Limits,
     /// قيم تصل إلى البرنامج في: من نظام استورد معاملات
     #[arg(
         help_heading = "المدخلات",
@@ -293,6 +364,14 @@ fn real_main() -> ExitCode {
         Command::Test(p) => test::test_command(p, opts),
         Command::Grade(i) => grade::grade_command(i, opts),
         Command::GradeOne => grade::child_command(opts),
+        Command::New { name } => packages::new_command(&name, opts),
+        Command::Add(i) => packages::add_command(i, opts),
+        Command::Remove { names } => packages::remove_command(&names, opts),
+        Command::Install { locked } => packages::install_command(locked, opts),
+        Command::Update { names } => packages::update_command(names, opts),
+        Command::Tree => packages::tree_command(opts),
+        Command::Search { word } => packages::search_command(&word, opts),
+        Command::Publish { dry_run } => packages::publish_command(dry_run, opts),
         Command::Doc { what, out } => doc::doc_command(what, &out, opts),
         Command::Lsp { .. } => match dad_lsp::stdio() {
             Ok(()) => ExitCode::SUCCESS,
@@ -336,6 +415,11 @@ fn usage_error(e: &clap::Error) -> ExitCode {
         ),
         ErrorKind::UnknownArgument => format!("«{}» غير معروف", text(ContextKind::InvalidArg)),
         ErrorKind::ArgumentConflict => "اختر واحداً فقط: ملفاً أو شيفرة مباشرة".into(),
+        ErrorKind::ValueValidation => format!(
+            "القيمة «{}» لا تصلح لـ {}",
+            text(ContextKind::InvalidValue),
+            text(ContextKind::InvalidArg)
+        ),
         _ => "لم أفهم الأمر".into(),
     };
     eprintln!("{message}\n\nلتشغيل برنامج: dad run برنامج.dad\nلكل الأوامر:    dad --help");
@@ -426,8 +510,26 @@ fn dis_command(input: Input, opts: Options) -> ExitCode {
 }
 
 fn run_command(input: RunInput, opts: Options) -> ExitCode {
-    let mut s = Session::new(opts, input.args);
-    let (file, path) = match s.open(input.source) {
+    if input.profile && opts.engine == EngineKind::Tree {
+        eprintln!("--profile يعمل مع الآلة الافتراضية وحدها، لا مع المفسّر الشجري");
+        return ExitCode::from(2);
+    }
+    let mut s = match input.limits.output() {
+        Some(out) => Session::with_output(opts, input.args, out),
+        None => Session::new(opts, input.args),
+    };
+    let main = match input.file {
+        None if input.code.is_none() => match packages::main_file(opts) {
+            Ok(p) => Some(p),
+            Err(code) => return code,
+        },
+        f => f,
+    };
+    let source = Input {
+        file: main,
+        code: input.code,
+    };
+    let (file, path) = match s.open(source) {
         Ok(f) => f,
         Err(code) => return code,
     };
@@ -438,6 +540,19 @@ fn run_command(input: RunInput, opts: Options) -> ExitCode {
     s.show(&loaded.diags);
     s.interp.take_modules(&s.loader.modules);
     watch_interrupt();
-    let result = s.interp.run(loaded.id);
+    if let Err(code) = input.limits.start(&mut s.interp) {
+        return code;
+    }
+    let sampler = input
+        .profile
+        .then(|| profile::Sampler::start(&mut s.interp));
+    let mut result = s.interp.run(loaded.id);
+    // التقط البرنامج الخطأ وانتهى بهدوء، لكنه لم يكمل عمله.
+    if let (Ok(()), Some(d)) = (&result, s.interp.exhausted()) {
+        result = Err(dad_runtime::Stop::Error(Box::new(d.clone())));
+    }
+    if let Some(sampler) = sampler {
+        sampler.report(&mut s.interp);
+    }
     s.stopped(result)
 }

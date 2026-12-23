@@ -7,6 +7,7 @@ use crate::session::{watch_interrupt, Session};
 use crate::{print_out, EngineKind, Format, Options};
 use dad_ast::StmtKind;
 use dad_diagnostics::{render_all, Diagnostic, ErrorCode, SimpleRenderer};
+use dad_host::jail::{lock, Grants};
 use dad_lexer::normalize_ident;
 use dad_runtime::Stop;
 use dad_span::{eastern, SourceMap};
@@ -421,7 +422,11 @@ pub fn child_command(opts: Options) -> ExitCode {
     let (Ok(_), Ok(wanted)) = (read, serde_json::from_str::<Value>(&wanted)) else {
         return ExitCode::from(2);
     };
-    if dad_host::jail::lock(Path::new(".")).is_err() {
+    let here = Grants {
+        write: vec![PathBuf::from(".")],
+        ..Grants::default()
+    };
+    if lock(here).is_err() {
         return ExitCode::from(2);
     }
     let made = work(&wanted, opts);

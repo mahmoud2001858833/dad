@@ -1,0 +1,25 @@
+[package]
+name = "dad_pkg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dad_diagnostics.workspace = true
+dad_host.workspace = true
+dad_lexer.workspace = true
+dad_loader.workspace = true
+dad_project.workspace = true
+dad_span.workspace = true
+dad_std.workspace = true
+pubgrub = "0.4"
+semver.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
+unicode-normalization.workspace = true
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }

@@ -74,9 +74,9 @@ pub struct Got {
 }
 
 #[cfg(not(web))]
-pub use device::{send, Handed, Server};
+pub use device::{send, target, Handed, Server};
 #[cfg(web)]
-pub use page::{send, Handed, Server};
+pub use page::{send, target, Handed, Server};
 
 #[cfg(not(web))]
 mod device {
@@ -90,7 +90,11 @@ mod device {
     fn agent() -> &'static Agent {
         static AGENT: OnceLock<Agent> = OnceLock::new();
         AGENT.get_or_init(|| {
+            // في الوضع المعزول لا نتبع التحويل: قد يؤدي إلى جهاز لم يُسمح به.
+            let hops = if dad_host::jail::locked() { 0 } else { 10 };
             Agent::config_builder()
+                .max_redirects(hops)
+                .max_redirects_will_error(hops > 0)
                 .http_status_as_error(false)
                 .allow_non_standard_methods(true)
                 .user_agent(concat!("dad/", env!("CARGO_PKG_VERSION")))
@@ -112,6 +116,17 @@ mod device {
                 e => Trouble::Other(e.to_string()),
             }
         }
+    }
+
+    /// الجهاز والمنفذ اللذان سيتصل بهما الطلب، بالمحلل نفسه الذي يستعمله الطلب.
+    pub fn target(url: &str) -> Option<(String, u16)> {
+        let url: http::Uri = url.parse().ok()?;
+        let usual = if url.scheme_str() == Some("https") {
+            443
+        } else {
+            80
+        };
+        Some((url.host()?.to_owned(), url.port_u16().unwrap_or(usual)))
     }
 
     pub fn send(r: Request) -> Result<Reply, Trouble> {
@@ -220,6 +235,10 @@ mod device {
 mod page {
     use super::{text, Got, Headers, Reply, Request, Trouble};
     use std::time::Duration;
+
+    pub fn target(_: &str) -> Option<(String, u16)> {
+        None
+    }
 
     pub fn send(r: Request) -> Result<Reply, Trouble> {
         let url = r.url.clone();

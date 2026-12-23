@@ -3,6 +3,7 @@
 //! يستعمله محركا التنفيذ معاً: المفسّر الشجري (dad_interp) والآلة الافتراضية (dad_vm). كل ما هنا
 //! لا يعرف أيهما يعمل، وعندما يحتاج تشغيل دالة كتبها المستخدم يطلب ذلك من [`Engine`].
 
+mod attention;
 mod attrs;
 pub mod bridge;
 mod builtins;
@@ -27,6 +28,7 @@ mod types;
 mod value;
 mod with;
 
+pub use attention::{Place, Profile, Signal};
 pub use attrs::{bind, Method};
 pub use bridge::Native;
 pub use builtins::described;
@@ -48,7 +50,6 @@ use dad_span::{Interner, SourceMap, Span, Symbol};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use types::{Syms, Types};
 
@@ -179,8 +180,10 @@ pub struct Runtime {
     pub names: Interner,
     out: Box<dyn Write>,
     input: ReadLine,
-    /// يصبح صح عند ضغط Ctrl+C.
-    interrupt: Arc<AtomicBool>,
+    /// يصل من خارج البرنامج: Ctrl+C، وطلب عيّنة.
+    signal: Arc<Signal>,
+    limit: Option<attention::Steps>,
+    profile: Option<Box<Profile>>,
     /// معاملات سطر الأوامر، تقرؤها الوحدة «نظام».
     pub args: Vec<String>,
     /// الوحدات المكتوبة بـ Rust التي يستطيع البرنامج استيرادها.
@@ -245,7 +248,7 @@ impl Runtime {
     pub fn new(
         out: Box<dyn Write>,
         input: ReadLine,
-        interrupt: Arc<AtomicBool>,
+        signal: Arc<Signal>,
         args: Vec<String>,
         engine: &'static dyn Engine,
     ) -> Self {
@@ -260,7 +263,9 @@ impl Runtime {
             names,
             out,
             input,
-            interrupt,
+            signal,
+            limit: None,
+            profile: None,
             args,
             natives: &[],
             western: false,
@@ -543,23 +548,6 @@ impl Runtime {
         self.names.intern_as(&normalize_ident(name), name)
     }
 
-    /// هل ضغط المستخدم Ctrl+C؟
-    #[inline]
-    pub fn interrupted(&self) -> bool {
-        self.interrupt.load(Ordering::Relaxed)
-    }
-
-    /// يُفحص في كل دورة حلقة وكل استدعاء.
-    pub fn tick(&mut self, span: Span) -> Eval<()> {
-        if self.interrupted() {
-            self.interrupt.store(false, Ordering::Relaxed);
-            return Err(error(ErrorCode::INTERRUPTED, "أوقف المستخدم البرنامج")
-                .label(span, "كان البرنامج هنا")
-                .into());
-        }
-        Ok(())
-    }
-
     /// نقطة آمنة: كل ما يحتاجه البرنامج في جذر، أو محمي بـ [`Hold`].
     #[inline(always)]
     pub fn safepoint(&mut self) {
@@ -588,7 +576,9 @@ impl Runtime {
             names: _,
             out: _,
             input: _,
-            interrupt: _,
+            signal: _,
+            limit: _,
+            profile: _,
             args: _,
             natives: _,
             western: _,

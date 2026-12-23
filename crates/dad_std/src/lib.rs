@@ -27,6 +27,8 @@ mod tables;
 mod time;
 mod web;
 
+pub use python::{project_python, PYTHON_ENV};
+
 use dad_runtime::Native;
 
 pub static MODULES: &[&Native] = &[

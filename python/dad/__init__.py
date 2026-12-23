@@ -766,7 +766,12 @@ def _child():
     os.dup2(2, 1)
     _link = _Link(os.fdopen(reader, "rb"), os.fdopen(writer, "wb"))
     raw = io.BufferedWriter(_Out(_link))
-    sys.stdout = io.TextIOWrapper(raw, encoding="utf-8", errors="replace", line_buffering=True)
+    # newline: بدونه يكتب بايثون \r\n على ويندوز، وضاد تكتب \n في كل مكان.
+    sys.stdout = io.TextIOWrapper(
+        raw, encoding="utf-8", errors="replace", newline="\n", line_buffering=True
+    )
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(newline="\n")
     sys.path[0] = _folder
     sys.argv = [""]
     try:

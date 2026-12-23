@@ -2,6 +2,7 @@
 
 use crate::value::{Quick, Value};
 use dad_span::Symbol;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
@@ -29,6 +30,34 @@ impl Attrs {
     #[inline]
     pub fn get(&self, name: Symbol) -> Option<&Value> {
         self.find(name).map(|i| &self.entries[i].1)
+    }
+
+    /// مثل [`Attrs::get`]، ومعها أين وجدناه آخر مرة: كائنات الصنف الواحد حقولها بترتيب واحد غالباً.
+    #[inline]
+    pub fn get_near(&self, name: Symbol, hint: &Cell<u32>) -> Option<&Value> {
+        match self.entries.get(hint.get() as usize) {
+            Some((n, v)) if *n == name => Some(v),
+            _ => {
+                let i = self.find(name)?;
+                hint.set(i as u32);
+                Some(&self.entries[i].1)
+            }
+        }
+    }
+
+    /// يغيّر قيمة موجودة. `false` إن لم يوجد الاسم.
+    #[inline]
+    pub fn set_near(&mut self, name: Symbol, v: Value, hint: &Cell<u32>) -> bool {
+        let i = match self.entries.get(hint.get() as usize) {
+            Some((n, _)) if *n == name => hint.get() as usize,
+            _ => match self.find(name) {
+                Some(i) => i,
+                None => return false,
+            },
+        };
+        hint.set(i as u32);
+        self.entries[i].1 = v;
+        true
     }
 
     /// يرجع القيمة القديمة إن وُجدت.

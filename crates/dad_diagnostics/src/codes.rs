@@ -125,6 +125,7 @@ codes! {
     PYTHON = 507, "0507.md";
     NO_PYTHON = 508, "0508.md";
     SANDBOX = 509, "0509.md";
+    STEP_LIMIT = 510, "0510.md";
     // الوحدات
     MODULE_NOT_FOUND = 601, "0601.md";
     AMBIGUOUS_MODULE = 602, "0602.md";
@@ -132,6 +133,16 @@ codes! {
     NAME_NOT_EXPORTED = 604, "0604.md";
     RELATIVE_OUTSIDE = 605, "0605.md";
     SHADOWS_STD = 606, "0606.md";
+    // المشروع والحزم
+    MANIFEST_SYNTAX = 801, "0801.md";
+    MANIFEST_VALUE = 802, "0802.md";
+    VERSION_CONFLICT = 803, "0803.md";
+    PACKAGE_NOT_FOUND = 804, "0804.md";
+    FETCH_FAILED = 805, "0805.md";
+    PACKAGE_REFUSED = 806, "0806.md";
+    HASH_MISMATCH = 807, "0807.md";
+    NOT_INSTALLED = 808, "0808.md";
+    PROJECT_STATE = 809, "0809.md";
     // مدقق الأنواع
     WRONG_TYPE = 701, "0701.md";
     UNKNOWN_TYPE = 702, "0702.md";

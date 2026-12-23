@@ -299,8 +299,8 @@ impl Vm<'_> {
         ordered: bool,
         slow: impl FnOnce(&mut Self, &Function, usize) -> Eval<usize>,
     ) -> Eval<()> {
-        if self.interrupted() {
-            self.tick(span)?;
+        if self.attention() {
+            self.step(span)?;
         }
         if self.calls >= self.max_calls || self.stack_low() {
             return Err(self.too_deep(span));
@@ -312,8 +312,7 @@ impl Vm<'_> {
         let code = code.clone();
         let given = self.vm.stack.len() - base;
         let mut ip = 0;
-        let fits = (code.required..=code.info.params.len()).contains(&given);
-        if ordered && code.simple && fits {
+        if ordered && code.simple && code.required <= given && given <= code.most {
             self.vm.stack.resize(base + code.num_locals, Value::Unset);
         } else {
             ip = slow(self, &function, base)?;

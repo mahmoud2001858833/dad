@@ -119,3 +119,11 @@ pub fn project_root(dir: &Path) -> Option<PathBuf> {
         })
         .map(Path::to_owned)
 }
+
+/// ملف `اسم.dad` في مجلد، مهما كان شكل كتابة الاسم على القرص.
+pub fn file_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    match in_dir(dir, &normalize_ident(name)) {
+        Found::File(p) => Some(p),
+        _ => None,
+    }
+}

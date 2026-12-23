@@ -310,8 +310,13 @@ pub struct Code {
     pub simple: bool,
     /// أقل عدد قيم يكفي، إن كانت بقية المعاملات لها قيم افتراضية.
     pub required: usize,
+    /// عدد المعاملات.
+    pub most: usize,
     /// العناوين فيه أرقام تعليمات، لا بايتات.
     pub object: CodeObject,
+    /// لكل تعليمة خاصية مكانها في `caches`. ليس في [`Instr`] لأن ذلك أبطأ كل الحلقات ٣٪.
+    pub cached: Vec<u32>,
+    pub caches: Box<[AttrCache]>,
     /// رقم آخر جمع زار ثوابته.
     pub seen: Cell<u32>,
 }
@@ -319,23 +324,63 @@ pub struct Code {
 #[derive(Clone, Copy)]
 pub struct Instr {
     pub op: Op,
-    pub fused: Fused,
     pub arg: u32,
 }
 
-/// تعليمات متتالية شائعة ننفذها معاً إن كانت قيمها أعداداً صغيرة، بلا مرور بالمكدس.
+/// ما وجدته تعليمة خاصية آخر مرة. تخمين يُتحقق منه قبل استعماله، فلا يغير ناتجاً.
 ///
-/// التعليمات نفسها تبقى في أماكنها: إن لم تصلح القيم ننفذها واحدة واحدة، فلا يتغير الناتج
-/// ولا مكان الخطأ، وتبقى القفزات إلى وسطها صحيحة.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Fused {
-    No,
-    /// تحميل، ثم حساب مع ما على القمة.
-    Right,
-    /// تحميلان ثم حساب.
-    Both,
-    /// تحميلان ثم مقارنة ثم «اقفز إن كان خطأ».
-    Test,
+/// المقبضان هنا ليسا جذرين للجامع، ولا يُقرآن إلا بعد المطابقة: إن حُرر الصنف فلا كائن حياً منه،
+/// وإن أُعيد استعمال خانته لصنف آخر تغيّر [`Heap::shapes`].
+pub struct AttrCache {
+    /// مكان الحقل في الكائن.
+    pub place: Cell<u32>,
+    /// الصنف، والرقم الذي حُفظ عنده.
+    class: Cell<(usize, u64)>,
+    /// الاسم، والدالة التي في الصنف به.
+    method: Cell<Option<(Symbol, Value)>>,
+}
+
+impl Default for AttrCache {
+    fn default() -> Self {
+        AttrCache {
+            place: Cell::new(0),
+            class: Cell::new((0, 0)),
+            method: Cell::new(None),
+        }
+    }
+}
+
+impl AttrCache {
+    /// هل حقول كائنات الصنف تُقرأ مباشرة، بلا @خاصية؟
+    #[inline(always)]
+    pub fn plain(&self, class: Gc<Class>) -> bool {
+        let now = (class.address(), crate::heap::heap().shapes());
+        if self.class.get() == now {
+            return true;
+        }
+        if class.has_computed() {
+            return false;
+        }
+        self.class.set(now);
+        self.method.set(None);
+        true
+    }
+
+    /// دالة عادية من الصنف بهذا الاسم. تُستدعى بعد [`AttrCache::plain`] للصنف نفسه.
+    #[inline(always)]
+    pub fn method(&self, class: Gc<Class>, name: Symbol) -> Option<Value> {
+        match self.method.get() {
+            Some((n, v)) if n == name => return Some(v),
+            _ => {}
+        }
+        let v = class.find(name)?;
+        let Value::Function(f) = v else { return None };
+        if f.get().info.kind != FuncKind::Normal {
+            return None;
+        }
+        self.method.set(Some((name, v)));
+        Some(v)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -476,6 +521,7 @@ pub struct ClassInfo {
 
 impl Class {
     pub fn new(info: ClassInfo, attrs: Attrs) -> Gc<Class> {
+        crate::heap::heap().reshaped();
         Gc::new(Class {
             info: RefCell::new(info),
             attrs: RefCell::new(attrs),
@@ -489,6 +535,7 @@ impl Class {
                 self.computes.set(true);
             }
         }
+        crate::heap::heap().reshaped();
         self.attrs.borrow_mut().insert(name, v);
     }
 

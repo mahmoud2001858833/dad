@@ -26,6 +26,8 @@ dad_vm = { path = "crates/dad_vm" }
 dad_macros = { path = "crates/dad_macros" }
 dad_std = { path = "crates/dad_std" }
 dad_doc = { path = "crates/dad_doc" }
+dad_project = { path = "crates/dad_project" }
+dad_pkg = { path = "crates/dad_pkg" }
 dad_loader = { path = "crates/dad_loader" }
 dad_fmt = { path = "crates/dad_fmt" }
 dad_lint = { path = "crates/dad_lint" }
@@ -39,6 +41,7 @@ num-bigint = "0.4"
 num-integer = "0.1"
 num-traits = "0.2"
 proptest = "1"
+semver = "1"
 serde_json = "1"
 serde = "1"
 lsp-server = "0.10"

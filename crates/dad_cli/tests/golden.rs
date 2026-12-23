@@ -38,7 +38,8 @@ fn dad(dir: &Path, args: &[&str], input: &str) -> Ran {
     command
         .args(args)
         .current_dir(dir)
-        .env_remove("DAD_ERROR_FORMAT");
+        .env_remove("DAD_ERROR_FORMAT")
+        .env_remove("DAD_REGISTRY");
     let r = common::finish(&mut command, input);
     Ran {
         out: r.out,
@@ -542,6 +543,26 @@ fn errors_dir(dir: &Path, s: &mut Suite) {
 }
 
 /// كل كتلة ```dad في الشروح: ما تحت «مثال خاطئ» يعطي الرمز نفسه، وما تحت «مثال صحيح» يعمل.
+/// `dad install` لمشروع بجانبه الحزم التي تذكرها أمثلة الأخطاء ٠٨xx.
+fn install_example(manifest: &str) -> Ran {
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("manifest-example");
+    let _ = std::fs::remove_dir_all(&base);
+    let package = |dir: &str, name: &str, deps: &str| {
+        let dir = base.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let head = format!("[حزمة]\nالاسم = \"{name}\"\nالإصدار = \"1.0.0\"\n[اعتماديات]\n");
+        std::fs::write(dir.join("ضاد.toml"), head + deps).unwrap();
+        std::fs::write(dir.join(format!("{name}.dad")), "ثابت أ = ١\n").unwrap();
+    };
+    package("أدوات", "أدوات", "");
+    package("أدوات_قديمة", "أدوات", "");
+    package("تقارير", "تقارير", "أدوات = { مسار = \"../أدوات\" }\n");
+    let project = base.join("مشروع");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("ضاد.toml"), manifest).unwrap();
+    dad(&project, &["install"], "")
+}
+
 #[test]
 fn explanations_are_true() {
     let dir = root().join("docs/errors");
@@ -577,9 +598,10 @@ fn explanations_are_true() {
             if let Some(h) = l.strip_prefix("## ") {
                 heading = h;
             }
-            if l != "```dad" {
+            if l != "```dad" && l != "```toml" {
                 continue;
             }
+            let manifest = l == "```toml";
             let src: String = lines
                 .by_ref()
                 .take_while(|l| *l != "```")
@@ -589,6 +611,7 @@ fn explanations_are_true() {
             let lint = code.starts_with('ق');
             let types = code.starts_with("ض٠٧");
             let r = match (lint, heading.contains("خاطئ")) {
+                _ if manifest => install_example(&src),
                 (_, true) if types => dad(&dir, &["typecheck", "-c", &src], ""),
                 (true, true) => dad(&dir, &["lint", "-c", &src], ""),
                 // يقع في الوضع المعزول وحده.
@@ -601,6 +624,9 @@ fn explanations_are_true() {
                     let mut r = dad(&dir, &["grade", "حل.dad", "اختبارات.dad"], "");
                     r.err += &r.out;
                     r
+                }
+                (_, true) if code == "ض٠٥١٠" => {
+                    dad(&dir, &["run", "--max-steps=1000", "-c", &src], "")
                 }
                 (_, true) if code == "ض٠٢١٥" => {
                     dad(&dir, &["run", "--interp", "tree", "-c", &src], "")
@@ -631,7 +657,18 @@ fn explanations_are_true() {
         // أخطاء الملفات والإدخال و Ctrl+C لا تُمثَّل بشيفرة وحدها، وض٠٤١١ له اختبار مستقل لطول مثاله.
         if !matches!(
             &name[..4],
-            "0411" | "0412" | "0421" | "0423" | "0501" | "0502" | "0602" | "0603" | "0606"
+            "0411"
+                | "0412"
+                | "0421"
+                | "0423"
+                | "0501"
+                | "0502"
+                | "0602"
+                | "0603"
+                | "0606"
+                | "0807"
+                | "0808"
+                | "0809"
         ) && (wrong == 0 || right == 0)
         {
             s.fail(&name, "  ينقص مثال خاطئ أو مثال صحيح");

@@ -10,13 +10,12 @@ use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_loader::{Loader, Shared};
 use dad_macros::dad_module;
 use dad_runtime::{
-    error, Args, Engine, NativeFn, Raise, Runtime, Stop, Value, HIERARCHY, STACK_SIZE,
+    error, Args, Engine, NativeFn, Raise, Runtime, Signal, Stop, Value, HIERARCHY, STACK_SIZE,
 };
 use dad_span::{eastern, FileId, Span};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -75,7 +74,7 @@ struct Progress {
     /// من ينتظر في حلقة الأحداث.
     tell: Option<Box<dyn FnOnce() + Send>>,
     /// علامة إيقاف العامل الذي ينفذه الآن.
-    stop: Option<Arc<AtomicBool>>,
+    stop: Option<Arc<Signal>>,
     cancelled: bool,
 }
 
@@ -105,7 +104,7 @@ impl Slot {
         let mut p = lock(&self.progress);
         p.cancelled = true;
         if let Some(stop) = &p.stop {
-            stop.store(true, Ordering::Relaxed);
+            stop.stop();
         }
     }
 }
@@ -179,13 +178,13 @@ struct Worker {
     rt: Runtime,
     loader: Loader,
     roots: HashMap<Arc<Root>, ModuleId>,
-    stop: Arc<AtomicBool>,
+    stop: Arc<Signal>,
     queue: Arc<Queue>,
 }
 
 impl Worker {
     fn new(s: Setup) -> Worker {
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(Signal::default());
         // سطر الإدخال للبرنامج الرئيسي وحده.
         let input = Box::new(|_: &mut String| Ok(0));
         let out = Box::new(std::io::BufWriter::new(std::io::stdout()));
@@ -211,7 +210,7 @@ impl Worker {
                     job.slot.finish(Outcome::Cancelled);
                     continue;
                 }
-                self.stop.store(false, Ordering::Relaxed);
+                self.stop.resume();
                 p.stop = Some(self.stop.clone());
             }
             /// حتى لو انهار الخيط لا يبقى أحد ينتظر.

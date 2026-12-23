@@ -20,6 +20,8 @@ dad_vm.workspace = true
 dad_std.workspace = true
 dad_doc.workspace = true
 dad_loader.workspace = true
+dad_pkg.workspace = true
+dad_project.workspace = true
 dad_bytecode.workspace = true
 dad_compiler.workspace = true
 dad_fmt.workspace = true
@@ -31,8 +33,10 @@ ctrlc.workspace = true
 dad_host.workspace = true
 serde_json.workspace = true
 clap.workspace = true
+mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
+tiny_http = { version = "0.12.0", default-features = false }
 dad_doc.workspace = true
 
 [features]

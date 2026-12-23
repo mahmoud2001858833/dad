@@ -13,7 +13,7 @@ use dad_runtime::{Eval, Raise, Runtime};
 use dad_span::Span;
 use std::cell::RefCell;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 
@@ -49,19 +49,32 @@ thread_local! {
     static CURRENT: RefCell<Option<Rc<Link>>> = const { RefCell::new(None) };
 }
 
-/// أين نبحث، بالترتيب. الأول إن حدده المستخدم فهو وحده.
-fn candidates() -> Vec<(String, Vec<&'static str>)> {
+/// بيئة بايثون الخاصة بمشروع، ويجهزها `dad install` من قسم `[بايثون]`.
+pub const PYTHON_ENV: &str = ".dad/python-env";
+
+/// برنامج بايثون داخل بيئة.
+pub fn project_python(env: &Path) -> PathBuf {
+    match cfg!(windows) {
+        true => env.join("Scripts").join("python.exe"),
+        false => env.join("bin").join("python"),
+    }
+}
+
+/// أين نبحث، بالترتيب. بيئة المشروع، ثم ما حدده المستخدم، وكل منهما إن وُجد فهو وحده.
+fn candidates(folder: &str) -> Vec<(String, Vec<&'static str>)> {
     let set = |name| system::env_var(name).filter(|v| !v.trim().is_empty());
+    if let Some(root) = dad_loader::project_root(Path::new(folder)) {
+        let own = project_python(&root.join(PYTHON_ENV));
+        if dad_host::fs::present(&own) {
+            return vec![(own.display().to_string(), vec![])];
+        }
+    }
     if let Some(p) = set("DAD_PYTHON") {
         return vec![(p, vec![])];
     }
     let mut all = vec![];
     if let Some(v) = set("VIRTUAL_ENV") {
-        let inside = match cfg!(windows) {
-            true => Path::new(&v).join("Scripts").join("python.exe"),
-            false => Path::new(&v).join("bin").join("python"),
-        };
-        all.push((inside.display().to_string(), vec![]));
+        all.push((project_python(Path::new(&v)).display().to_string(), vec![]));
     }
     all.push(("python3".to_owned(), vec![]));
     all.push(("python".to_owned(), vec![]));
@@ -137,7 +150,7 @@ fn link(cx: &mut Cx) -> Eval<Rc<Link>> {
     }
     cx.rt.flush();
     let mut tried = vec![];
-    for (program, args) in candidates() {
+    for (program, args) in candidates(&folder(cx.rt)) {
         match try_start(cx, &program, &args)? {
             Ok(link) => {
                 let link = Rc::new(link);

@@ -4,11 +4,12 @@
 
 mod find;
 
-pub use find::{modules_in, project_root, real};
+pub use find::{file_in, modules_in, project_root, real};
 
 use dad_ast::*;
 use dad_diagnostics::{closest, Diagnostic, ErrorCode};
 use dad_lexer::{normalize_ident, tokenize, Token};
+use dad_project::{Answer, Env};
 use dad_resolver::{resolve, top_level_names, Context, Facts, ModuleScope};
 use dad_span::{FileId, Interner, SourceMap, Span, Symbol};
 use find::Found;
@@ -82,6 +83,15 @@ pub struct Module {
     dir: PathBuf,
     /// ما زلنا نحمّل ما يستورده هذا الملف.
     loading: bool,
+    /// حزم المشروع الذي يعمل، والحزمة التي منها هذا الملف إن كان من حزمة.
+    env: Option<Rc<Env>>,
+    owner: Option<usize>,
+}
+
+impl Module {
+    fn package(&self, wanted: &str) -> Option<Answer> {
+        Some(self.env.as_ref()?.find(self.owner, wanted))
+    }
 }
 
 pub struct Loaded {
@@ -100,6 +110,8 @@ pub struct Loader {
     chain: Vec<(ModuleId, Option<Span>)>,
     /// مجلدات إضافية من DAD_PATH.
     extra: Vec<PathBuf>,
+    /// ما قرأناه من ملفات المشاريع، بمجلد كل منها.
+    envs: HashMap<PathBuf, Option<Rc<Env>>>,
     /// لخادم اللغة: نحلل ما نستطيع رغم الأخطاء، ونسجل كل اسم، ويتغير الملف بعد تحميله.
     pub index: bool,
     /// ما في المحرر ولم يُحفظ بعد، بالمسار الحقيقي.
@@ -126,6 +138,7 @@ impl Loader {
             by_path: HashMap::new(),
             chain: vec![],
             extra,
+            envs: HashMap::new(),
             index: false,
             unsaved: HashMap::new(),
             fresh: vec![],
@@ -199,6 +212,7 @@ impl Loader {
             self.by_path.insert(find::real(p), id);
         }
         let is_package = path.is_some_and(find::is_package_file);
+        let (env, owner) = self.owner_of(&dir, path);
         self.modules.push(Module {
             name,
             program: empty(),
@@ -212,19 +226,52 @@ impl Loader {
             package: is_package.then(|| dir.clone()),
             dir,
             loading: true,
+            env,
+            owner,
         });
         self.analyze(cx, id, file, from)
+    }
+
+    /// ملف من حزمة يبقى في بيئة من استوردها، لا في بيئة تخصه: لكل برنامج قفل واحد.
+    fn owner_of(&mut self, dir: &Path, path: Option<&Path>) -> (Option<Rc<Env>>, Option<usize>) {
+        if path.is_some_and(|p| p.starts_with(STD_DIR)) {
+            return (None, None);
+        }
+        let importer = self.chain.last().map(|(id, _)| id.0 as usize);
+        if let Some(env) = importer.and_then(|i| self.modules[i].env.clone()) {
+            if let Some(owner) = env.owner(dir) {
+                return (Some(env), Some(owner));
+            }
+        }
+        (self.env(dir), None)
+    }
+
+    /// بيئة المشروع الذي فيه هذا المجلد. في المحرر قد يتغير ملفاه في أي وقت فنقرؤهما كل مرة.
+    fn env(&mut self, dir: &Path) -> Option<Rc<Env>> {
+        let root = find::project_root(dir)?;
+        if let (Some(env), false) = (self.envs.get(&root), self.index) {
+            return env.clone();
+        }
+        let env = Env::read(&root).map(Rc::new);
+        self.envs.insert(root, env.clone());
+        env
     }
 
     /// يحلل ملفاً محمّلاً من جديد، بعد أن تغير نصه أو ما يستورده. ما لم يتغير من غيره لا يُحلَّل.
     pub fn update(&mut self, cx: &mut Shared<'_>, id: ModuleId) -> Option<Loaded> {
         let file = self.modules[id.0 as usize].file?;
+        let me = &self.modules[id.0 as usize];
+        if me.owner.is_none() && me.dir != Path::new("") {
+            let dir = me.dir.clone();
+            self.modules[id.0 as usize].env = self.env(&dir);
+        }
         Some(self.analyze(cx, id, file, None))
     }
 
     /// أسماء الوحدات التي يستطيع هذا الملف استيرادها بعد `path`، للإكمال. `level` عدد النقاط قبله.
     pub fn importable(&self, me: ModuleId, level: usize, path: &[String]) -> Vec<String> {
-        let here = &self.modules[me.0 as usize].dir;
+        let me = &self.modules[me.0 as usize];
+        let here = &me.dir;
         let mut dirs = vec![here.clone()];
         if level == 0 {
             dirs.extend(find::project_root(here));
@@ -242,6 +289,9 @@ impl Loader {
         }
         let mut out: Vec<String> = dirs.iter().flat_map(|d| modules_in(d)).collect();
         if level == 0 && path.is_empty() {
+            if let (Some(env), None) = (&me.env, me.owner) {
+                out.extend(env.names().map(str::to_owned));
+            }
             let std = STD.iter().map(|(n, _)| *n);
             let all = std.chain(self.natives.iter().map(|n| n.name));
             out.extend(all.filter(|n| !n.starts_with('_')).map(str::to_owned));
@@ -706,6 +756,9 @@ impl Loader {
         if !matches!(local, Found::Nothing) {
             return local;
         }
+        if let Some(Answer::Ready(dir)) = me.package(wanted) {
+            return find::in_dir(&dir, wanted);
+        }
         if let Some(i) = std {
             return Found::Std(i);
         }
@@ -745,6 +798,8 @@ impl Loader {
             package: None,
             dir: PathBuf::new(),
             loading: false,
+            env: None,
+            owner: None,
         });
         id
     }
@@ -842,6 +897,11 @@ impl Loader {
         wanted: &str,
     ) -> Diagnostic {
         let shown = cx.sm.text(name.span);
+        if inside.is_none() {
+            if let Some(d) = self.not_ready(name, me, wanted) {
+                return d;
+            }
+        }
         let mut d = Diagnostic::error(
             ErrorCode::MODULE_NOT_FOUND,
             format!("لم أجد الوحدة «{shown}»"),
@@ -881,6 +941,36 @@ impl Loader {
             format!("المجلد {}", dir.display())
         };
         d.note(format!("بحثت عن {shown}.dad في {place}"))
+    }
+
+    /// الاسم اسم حزمة، لكن شيئاً ينقص قبل أن تُستورد.
+    fn not_ready(&self, name: Ident, me: ModuleId, wanted: &str) -> Option<Diagnostic> {
+        let me = &self.modules[me.0 as usize];
+        let error = |m: String| Diagnostic::error(ErrorCode::NOT_INSTALLED, m);
+        Some(match me.package(wanted)? {
+            Answer::Nothing => return None,
+            Answer::Ready(dir) => error(format!("الحزمة «{wanted}» ليس فيها وحدة باسمها"))
+                .label(name.span, "لا يوجد فيها ما يُستورد بهذا الاسم")
+                .note(format!("مجلد الحزمة: {}", dir.display()))
+                .help(format!(
+                    "في الحزمة ملف {wanted}.dad، أو مجلد {wanted} فيه __وحدة__.dad"
+                )),
+            Answer::Missing(p) => error(format!("الحزمة «{p}» لم تُثبَّت بعد"))
+                .label(name.span, "مذكورة في ضاد.toml، وليست على هذا الجهاز")
+                .help("ثبّت كل ما يحتاجه المشروع: dad install"),
+            Answer::Undeclared(p) => match me.owner {
+                None => error(format!("الحزمة «{p}» ليست في اعتماديات المشروع"))
+                    .label(name.span, "ثُبّتت لأن حزمة أخرى تحتاجها")
+                    .help(format!("أضفها إلى المشروع: dad add {p}")),
+                Some(_) => error(format!("الحزمة «{p}» ليست في اعتماديات هذه الحزمة"))
+                    .label(name.span, "لم تذكرها في ضاد.toml")
+                    .help(format!("أضفها هناك في قسم [اعتماديات]: {p} = \"*\"")),
+            },
+            Answer::Trouble(why) => error("لا أستطيع قراءة حزم المشروع".to_owned())
+                .label(name.span, "ربما هذه حزمة")
+                .note(why)
+                .help("للخطأ كاملاً: dad install"),
+        })
     }
 
     fn cycle(&self, cx: &Shared<'_>, back: ModuleId, name: Ident) -> Diagnostic {

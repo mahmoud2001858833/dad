@@ -7,6 +7,7 @@
 //! - `ملف=اسم` ملف يبقى للبرنامج الذي بعده، ولا يُشغَّل وحده.
 //! - `أمر=test` يُشغَّل بـ `dad test`.
 //! - `أمر=grade` اختبارات معلم، تصحح `الحل.dad` الذي قبلها.
+//! - `أمر=معزول` يُشغَّل بـ `dad run --sandbox`.
 //! - `مستمر` لا ينتهي وحده، مثل خادم: يُفحص ولا يُشغَّل.
 //! - `بايثون` يحتاج بايثون على الجهاز، و`بايثون=numpy` يحتاج مكتبة فيها. بدونهما يُفحص ولا يُشغَّل.
 //!
@@ -66,7 +67,7 @@ fn examples(text: &str) -> Vec<Example> {
                 assert!(fresh, "السطر {}: ناتج بلا برنامج قبله", n + 1);
                 all.last_mut().expect("برنامج").output = Some(body);
             }
-            ("text" | "bash", _) => {}
+            ("text" | "bash" | "toml", _) => {}
             (other, _) => panic!("السطر {}: كتلة من نوع مجهول «{other}»", n + 1),
         }
         fresh = false;
@@ -190,6 +191,7 @@ fn check(
     let typed: String = e.input.iter().map(|l| format!("{l}\n")).collect();
     let r = match word("أمر=") {
         Some("grade") => run(&["grade", "الحل.dad", file], &typed),
+        Some("معزول") => run(&["run", "--sandbox", file], &typed),
         Some(command) => run(&[command, file], &typed),
         None if skip || kept.is_some() || e.flags.contains("مستمر") => {
             run(&["check", file], "")

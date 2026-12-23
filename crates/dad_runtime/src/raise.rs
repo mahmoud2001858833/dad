@@ -134,7 +134,7 @@ fn class_for(code: ErrorCode) -> &'static str {
         ErrorCode::ASSERT_FAILED => "خطأ_تأكيد",
         ErrorCode::STOP_ITERATION => "توقف_التكرار",
         ErrorCode::GENERATOR_STATE => "خطأ_قيمة",
-        ErrorCode::INTERRUPTED => "مقاطعة_المستخدم",
+        ErrorCode::INTERRUPTED | ErrorCode::STEP_LIMIT => "مقاطعة_المستخدم",
         _ => "خطأ",
     }
 }
@@ -356,6 +356,9 @@ impl Runtime {
     }
 
     pub fn finish(&mut self, r: Box<Raise>) -> Stop {
+        if let Some(d) = self.exhausted() {
+            return Stop::Error(Box::new(d.clone()));
+        }
         if self.raise_is(&r, "مقاطعة_المستخدم") {
             return Stop::Interrupted;
         }

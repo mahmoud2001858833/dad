@@ -64,6 +64,11 @@ fn compare_big_float(n: &BigInt, f: f64) -> Option<Ordering> {
     }))
 }
 
+/// «هو»: القيمة نفسها ومن النوع نفسه. `same` لا تخلط نوعين إلا الصحيح والعشري.
+fn identical(a: &Value, b: &Value) -> bool {
+    matches!(a, Value::Float(_)) == matches!(b, Value::Float(_)) && same(a, b)
+}
+
 /// اسم المتغير كما كتبه المستخدم، إن كان في هذا المكان اسم وحده.
 fn name_of(span: Span, i: &Runtime) -> Option<String> {
     let text = i.sm.text(span);
@@ -87,10 +92,11 @@ fn operator(op: &str) -> String {
 }
 
 impl Runtime {
-    /// دالة عرّفها صنف الكائن بهذا الاسم.
-    fn defined(&self, v: &Value, name: &str) -> Option<Value> {
+    /// العامل كما عرّفه صنف الكائن.
+    fn defined(&self, v: &Value, op: &str) -> Option<Value> {
+        // الاسم نص جديد، فلا نبنيه إلا لكائن.
         let Value::Instance(i) = v else { return None };
-        i.class().find(self.names.find(name)?)
+        i.class().find(self.names.find(&operator(op))?)
     }
 
     pub fn equal(&mut self, a: &Value, b: &Value, span: Span) -> Eval<bool> {
@@ -194,7 +200,7 @@ impl Runtime {
                 }
             }
         }
-        if let Some(f) = self.defined(a, &operator(op.text())) {
+        if let Some(f) = self.defined(a, op.text()) {
             return self.call_method(a, &f, span, [*b]);
         }
         if is_foreign(a) || is_foreign(b) {
@@ -408,7 +414,7 @@ impl Runtime {
                 i.class().info().name,
                 op.text()
             ));
-        } else if self.defined(b, &operator(op.text())).is_some() {
+        } else if self.defined(b, op.text()).is_some() {
             d = d.help("العامل معرّف في صنف الطرف الثاني، فاجعل كائنه أولاً");
         }
         for (v, e) in [(a, lhs), (b, rhs)] {
@@ -433,8 +439,8 @@ impl Runtime {
                 self.equal(a, b, span).map(|x| !x)
             }
             CmpOp::Lt | CmpOp::Gt | CmpOp::LtEq | CmpOp::GtEq => self.ordered(op, a, b, lhs, rhs),
-            CmpOp::Is => Ok(a.type_name() == b.type_name() && same(a, b)),
-            CmpOp::IsNot => Ok(a.type_name() != b.type_name() || !same(a, b)),
+            CmpOp::Is => Ok(identical(a, b)),
+            CmpOp::IsNot => Ok(!identical(a, b)),
             CmpOp::In => self.contains(b, a, rhs, lhs),
             CmpOp::NotIn => self.contains(b, a, rhs, lhs).map(|x| !x),
         }
@@ -458,11 +464,10 @@ impl Runtime {
         // التعهد يخص استدعاء عامل المقارنة نفسه، فهنا لا نحمل إلا ما أعطانا إياه المستدعي.
         let trusted = self.heap.trusted();
         for (x, y, name) in [(a, b, op.text()), (b, a, flipped)] {
-            let name = operator(name);
-            if let Some(f) = self.defined(x, &name) {
+            if let Some(f) = self.defined(x, name) {
                 self.heap.trust(trusted);
                 let v = self.call_method(x, &f, span, [*y])?;
-                return self.answer(&v, &name, span);
+                return self.answer(&v, &operator(name), span);
             }
         }
         if is_foreign(a) || is_foreign(b) {

@@ -6,12 +6,11 @@ use dad_diagnostics::{
     render_all, Diagnostic, FullRenderer, JsonRenderer, Renderer, SimpleRenderer,
 };
 use dad_loader::{read_source, Loaded, Loader, Shared};
-use dad_runtime::{Engine, Runtime, Stop};
+use dad_runtime::{Engine, Runtime, Signal, Stop};
 use dad_span::{FileId, SourceMap};
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 pub struct Session {
@@ -121,7 +120,7 @@ impl Session {
     }
 }
 
-fn show(sm: &SourceMap, diags: &[Diagnostic], format: Format) {
+pub fn show(sm: &SourceMap, diags: &[Diagnostic], format: Format) {
     if diags.is_empty() {
         return;
     }
@@ -137,20 +136,20 @@ fn show(sm: &SourceMap, diags: &[Diagnostic], format: Format) {
 }
 
 /// إشارة واحدة لكل الجلسات، لأن النظام لا يقبل إلا معالجاً واحداً لـ Ctrl+C.
-fn interrupted() -> Arc<AtomicBool> {
-    static FLAG: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+pub fn interrupted() -> Arc<Signal> {
+    static FLAG: OnceLock<Arc<Signal>> = OnceLock::new();
     FLAG.get_or_init(Arc::default).clone()
 }
 
 pub fn was_interrupted() -> bool {
-    interrupted().load(Ordering::Relaxed)
+    interrupted().stopped()
 }
 
 /// الضغطة الأولى على Ctrl+C توقف البرنامج عند أقرب نقطة آمنة، والثانية فوراً.
 pub fn watch_interrupt() {
     let flag = interrupted();
     let _ = ctrlc::set_handler(move || {
-        if flag.swap(true, Ordering::Relaxed) || dad_runtime::reading_input() {
+        if flag.stop() || dad_runtime::reading_input() {
             eprintln!("\nتوقف البرنامج بطلب منك.");
             std::process::exit(130);
         }

@@ -41,21 +41,23 @@ pub enum Operand {
 }
 
 macro_rules! ops {
-    ($($(#[$doc:meta])* $name:ident $text:literal $operand:ident;)*) => {
+    ($($(#[$doc:meta])* $name:ident $text:literal $operand:ident;)*
+     === $($(#[$inner_doc:meta])* $inner:ident;)*) => {
         /// تأثير كل تعليمة على المكدس مكتوب بجانبها: `قبل ← بعد`، والقمة على اليسار.
         #[repr(u8)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum Op { $($(#[$doc])* $name),* }
+        pub enum Op { $($(#[$doc])* $name,)* $($(#[$inner_doc])* $inner),* }
 
         impl Op {
+            /// ما قد يرد في ملف شيفرة. التعليمات الداخلية ليست منها، فلا يقرؤها أحد من بايت.
             pub const ALL: &'static [Op] = &[$(Op::$name),*];
 
             pub fn text(self) -> &'static str {
-                match self { $(Op::$name => $text),* }
+                match self { $(Op::$name => $text,)* $(Op::$inner => stringify!($inner)),* }
             }
 
             pub fn operand(self) -> Operand {
-                match self { $(Op::$name => Operand::$operand),* }
+                match self { $(Op::$name => Operand::$operand,)* $(Op::$inner => Operand::None),* }
             }
         }
     };
@@ -330,6 +332,28 @@ ops! {
     PrintResult "PRINT_RESULT" None;
 
     Extended "EXTENDED" High;
+
+    // تعليمات تضعها الآلة وحدها عند تجهيز الشيفرة، مكان «تحميل» تتبعه تعليمات شائعة، فتنفذها معاً
+    // إن كانت القيم من الأنواع السريعة. ما بعدها يبقى في مكانه: إن لم تصلح القيم فهي تحميل عادي،
+    // فلا يتغير الناتج ولا مكان الخطأ، وتبقى القفزات إلى وسطها صحيحة.
+    // «Local» و«Const» مصدر القيمة الثانية، والأولى متغير محلي دائماً.
+    ===
+    /// تحميلان ثم مقارنة ثم «اقفز إن كان خطأ».
+    TestLocal;
+    TestConst;
+    /// تحميلان ثم حساب.
+    MathLocal;
+    MathConst;
+    /// تحميل، ثم حساب مع ما على القمة.
+    TopMathLocal;
+    TopMathConst;
+    /// تحميل قائمة وفهرس، ثم قراءة العنصر.
+    ItemLocal;
+    ItemConst;
+    /// تحميل فهرس، ثم قراءة العنصر من القائمة التي على القمة.
+    TopItemLocal;
+    /// تحميل كائن، ثم قراءة حقل منه.
+    FieldLocal;
 }
 
 impl Op {

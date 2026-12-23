@@ -121,8 +121,10 @@ mod module {
                     out.push(by);
                 }
                 let special = |c: char| c == by || matches!(c, '"' | '\n' | '\r');
+                // محرف BOM في أول الملف يُحذف عند القراءة، فنحميه بعلامتين.
+                let mark = out.is_empty() && f.starts_with('\u{FEFF}');
                 // صف فيه حقل فارغ وحيد يحتاج علامتين، وإلا قُرئ سطراً فارغاً.
-                if f.contains(special) || (row.len() == 1 && f.is_empty()) {
+                if mark || f.contains(special) || (row.len() == 1 && f.is_empty()) {
                     out.push('"');
                     out.push_str(&f.replace('"', "\"\""));
                     out.push('"');

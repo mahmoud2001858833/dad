@@ -18,7 +18,7 @@ impl Vm<'_> {
         let mut frame = self.vm.frames.pop()?;
         let func = frame.func?;
         frame.ip = ip;
-        let saved = self.save(&frame, self.vm.pending.len());
+        let saved = self.save(&frame, self.vm.pending.len(), vec![]);
         self.vm.stack.truncate(frame.ret);
         self.calls -= 1;
         let made = GenObj::new(frame.code, func, frame.module, saved);
@@ -45,8 +45,9 @@ impl Vm<'_> {
         Some(Value::Iter(IterObj::new(Iter::Generator(made))))
     }
 
-    /// ينقل ما يخص الإطار من المكدس. `pending` ما كان معلقاً قبل أن يبدأ.
-    fn save(&mut self, frame: &Frame, pending: usize) -> Saved {
+    /// ينقل ما يخص الإطار من المكدس. `pending` ما كان معلقاً قبل أن يبدأ، و`values` قائمة فارغة
+    /// نملؤها.
+    fn save(&mut self, frame: &Frame, pending: usize, mut values: Vec<Value>) -> Saved {
         let m = &mut self.0.vm;
         let base = frame.base;
         let first = m.open.partition_point(|(slot, _)| *slot < base);
@@ -55,7 +56,8 @@ impl Vm<'_> {
             (slot - base, u)
         });
         let open = open.collect();
-        let values = m.stack.split_off(base);
+        values.extend_from_slice(&m.stack[base..]);
+        m.stack.truncate(base);
         let locked = values[frame.code.num_locals..]
             .iter()
             .filter_map(|v| match v {
@@ -82,11 +84,14 @@ impl Vm<'_> {
             return By::Engine;
         };
         let (outer, pending) = g.outer.replace((None, 0));
-        let mut saved = self.save(&frame, pending);
+        // القائمة نفسها منذ التوقف السابق، فلا حجز جديداً لكل «أنتج».
+        let values = std::mem::take(&mut g.saved.borrow_mut().values);
+        let before = values.capacity();
+        let mut saved = self.save(&frame, pending, values);
         saved.handling = std::mem::replace(&mut self.handling, outer);
         self.calls -= 1;
         self.heap
-            .charge(saved.values.capacity() * size_of::<Value>());
+            .charge((saved.values.capacity() - before) * size_of::<Value>());
         g.saved.replace(saved);
         g.state.set(GenState::Suspended);
         by
@@ -100,19 +105,20 @@ impl Vm<'_> {
 
     /// يعيد إطار مولد متوقف إلى القمة.
     fn enter(&mut self, g: Gc<GenObj>, by: By, span: Span) -> Eval<()> {
-        if self.interrupted() {
-            self.tick(span)?;
+        if self.attention() {
+            self.step(span)?;
         }
         if self.calls >= self.max_calls || self.stack_low() {
             return Err(self.too_deep(span));
         }
-        let saved = g.saved.take();
+        let mut saved = g.saved.take();
         let handling = std::mem::replace(&mut self.handling, saved.handling);
         let m = &mut self.0.vm;
         g.outer.set((handling, m.pending.len()));
         g.state.set(GenState::Running);
         let base = m.stack.len();
-        m.stack.extend(saved.values);
+        m.stack.append(&mut saved.values);
+        g.saved.borrow_mut().values = saved.values;
         for (slot, u) in saved.open {
             if let Up::Closed(v) = u.get() {
                 m.stack[base + slot] = v;

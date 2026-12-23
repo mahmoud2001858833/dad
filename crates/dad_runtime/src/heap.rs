@@ -297,6 +297,8 @@ pub(crate) struct Gauges {
     used: Cell<usize>,
     limit: Cell<usize>,
     cap: Cell<Option<Cap>>,
+    /// يزيد عند كل صنف جديد وكل تغيير في صنف. ما حُفظ عن صنف يصلح ما بقي الرقم.
+    shapes: Cell<u64>,
     /// يزيد عند كل [`Hold`].
     clock: Cell<u64>,
     /// ما وُلد قبل هذا الوقت لا يُحرَّر الآن.
@@ -370,6 +372,15 @@ impl Heap {
             // الحد التالي ضعف الحي، فما فوق ضعف السقف جاء دفعة واحدة ولا ينتظر جمعاً.
             self.check_cap(used / 2);
         }
+    }
+
+    #[inline(always)]
+    pub fn shapes(&self) -> u64 {
+        self.state.shapes.get()
+    }
+
+    pub(crate) fn reshaped(&self) {
+        self.state.shapes.set(self.state.shapes.get() + 1);
     }
 
     /// لا يرجع `over` عادة: ينهي العملية، فلا يلتقطه البرنامج.
@@ -795,7 +806,10 @@ mod tests {
             body_start: 0,
             simple: true,
             required: 0,
+            most: 0,
             object: object.clone(),
+            cached: vec![],
+            caches: Box::default(),
             seen: Cell::new(0),
         };
         let generator = |fill: &dyn Fn(&mut Saved)| {

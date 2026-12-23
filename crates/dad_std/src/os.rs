@@ -24,13 +24,14 @@ fn name(path: &Path) -> String {
 pub fn failed(cx: &Cx, verb: &str, path: &Path, e: &Error) -> Box<Raise> {
     let (name, place) = (name(path), place(path));
     if dad_host::jail::refused(e) {
-        return forbidden(
-            cx,
-            &match e.kind() {
-                ErrorKind::StorageFull => "كتابة كل هذه البيانات".into(),
-                _ => format!("الوصول إلى «{name}»"),
-            },
-        );
+        return match e.kind() {
+            ErrorKind::StorageFull => forbidden(
+                cx,
+                "كتابة كل هذه البيانات",
+                "لا يكتب البرنامج المعزول أكثر من ١٦ ميجابايت",
+            ),
+            _ => forbidden(cx, &format!("الوصول إلى «{name}»"), FILES),
+        };
     }
     let made = |m: String, class| -> (Diagnostic, &'static str) {
         let d = cx.error(ErrorCode::FILE_ACTION, m, &format!("مشكلة في ال{verb}"));
@@ -82,30 +83,48 @@ pub fn failed(cx: &Cx, verb: &str, path: &Path, e: &Error) -> Box<Raise> {
     Box::<Raise>::from(d).class(class)
 }
 
+const FILES: &str = "ما لم يُسمح به من الملفات ممنوع. من يشغّل البرنامج يسمح بمجلد: --allow-read للقراءة، و--allow-write للكتابة أيضاً";
+const NEVER: &str = "هذا لا يُسمح به في الوضع المعزول أبداً، لأن ما يبدأ خارجه لا يخضع له";
+
 /// ما يحتاج الجهاز كله: لا يعطيه المتصفح ولا الوضع المعزول. `what` مثل «الاستماع على منفذ».
 pub fn needs_real(cx: &Cx, what: &str) -> Eval<()> {
-    if dad_host::IN_BROWSER {
-        return Err(needs_device(cx, what));
-    }
-    not_jailed(cx, what)
-}
-
-/// ما يعطيه المتصفح، ولا يعطيه الوضع المعزول.
-pub fn not_jailed(cx: &Cx, what: &str) -> Eval<()> {
+    has_device(cx, what)?;
     match dad_host::jail::locked() {
-        true => Err(forbidden(cx, what)),
+        true => Err(forbidden(cx, what, NEVER)),
         false => Ok(()),
     }
 }
 
-fn forbidden(cx: &Cx, what: &str) -> Box<Raise> {
+/// ما لا يعطيه المتصفح.
+pub fn has_device(cx: &Cx, what: &str) -> Eval<()> {
+    match dad_host::IN_BROWSER {
+        true => Err(needs_device(cx, what)),
+        false => Ok(()),
+    }
+}
+
+/// هل يسمح الوضع المعزول بهذا الجهاز؟
+pub fn may_connect(cx: &Cx, host: &str, port: u16) -> Eval<()> {
+    if dad_host::jail::may_connect(host, port) {
+        return Ok(());
+    }
+    Err(forbidden(
+        cx,
+        &format!("الاتصال بـ «{host}»"),
+        "من يشغّل البرنامج يسمح بجهاز باسمه: --allow-net=example.com",
+    ))
+}
+
+/// `help` لمن شغّل البرنامج بـ `--sandbox`. حل الطالب في `dad grade` لا خيارات له.
+fn forbidden(cx: &Cx, what: &str, help: &str) -> Box<Raise> {
+    let help = match dad_host::jail::by_options() {
+        true => help,
+        false => "في هذا الوضع يستعمل البرنامج ملفات مجلده فقط، وما يكتبه فيها محدود، بلا شبكة ولا برامج أخرى",
+    };
+    let message = format!("{what} ممنوع في الوضع المعزول");
     let d = cx
-        .error(
-            ErrorCode::SANDBOX,
-            format!("{what} ممنوع في الوضع المعزول"),
-            "لا يُسمح به هنا",
-        )
-        .help("في هذا الوضع يستعمل البرنامج ملفات مجلده فقط، وما يكتبه فيها محدود، بلا شبكة ولا برامج أخرى");
+        .error(ErrorCode::SANDBOX, message, "لا يُسمح به هنا")
+        .help(help);
     Box::<Raise>::from(d).class("خطأ_صلاحيات")
 }
 

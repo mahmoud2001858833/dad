@@ -94,7 +94,12 @@ impl Speller<'_> {
         match &t.kind {
             TokenKind::Ident(_) => {
                 let known = self.builtins.get(&dad_lexer::normalize_ident(raw));
-                known.map_or_else(|| strip_marks(raw), |n| strip_marks(n))
+                let bare = known.map_or_else(|| strip_marks(raw), |n| strip_marks(n));
+                // «ـ٥» اسم، وبلا تطويله عدد. و«ـ» وحدها لا يبقى منها شيء.
+                match bare.chars().next() {
+                    Some(c) if digit_value(c).is_none() => bare,
+                    _ => raw.to_owned(),
+                }
             }
             TokenKind::Int(_) | TokenKind::Float(_) => self.number(raw),
             TokenKind::Comma => "،".to_owned(),

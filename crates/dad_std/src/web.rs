@@ -85,7 +85,12 @@ mod module {
         body: Option<String>,
         wait: f64,
     ) -> Eval<Request> {
-        crate::os::not_jailed(cx, "الاتصال بالشبكة")?;
+        let url = escaped(url);
+        if dad_host::jail::locked() {
+            // رابط بلا اسم جهاز نعامله كجهاز غير مسموح.
+            let (host, port) = crate::http::target(&url).unwrap_or_default();
+            crate::os::may_connect(cx, &host, port)?;
+        }
         let wait = Duration::try_from_secs_f64(wait)
             .ok()
             .filter(|w| !w.is_zero());
@@ -100,7 +105,7 @@ mod module {
         };
         Ok(Request {
             method,
-            url: escaped(url),
+            url,
             headers: headers.0,
             body,
             wait,

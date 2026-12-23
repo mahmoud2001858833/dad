@@ -71,6 +71,10 @@ dad examples/٠٢_جدول_الضرب.dad
 | `dad doc` | صفحات HTML تشرح المكتبة القياسية، أو ملفك |
 | `dad test مسار` | تشغيل دوال `اختبار_*` في ملفات `اختبار_*.dad` |
 | `dad grade حل اختبارات` | تصحيح حل طالب باختبارات المعلم، في وضع معزول |
+| `dad run --sandbox ملف.dad` | تشغيل برنامج لا تثق به، بلا ملفات ولا شبكة إلا ما تسمح به. [الشرح](docs/SANDBOX.md) |
+| `dad run --profile ملف.dad` | أي الدوال والأسطر تأخذ الوقت |
+| `dad new اسم` | مشروع جديد |
+| `dad add` و`dad install` و`dad update` | حزم المشروع، من مجلد أو git. الشرح في [الدليل](docs/guides/packages.md) |
 | `dad explain ض٠٣٠١` | شرح خطأ |
 | `dad tokens` و`dad ast` | ما يراه المحلل اللفظي والنحوي |
 | `dad dis` | تعليمات الآلة الافتراضية، وبجانبها سطور البرنامج |
@@ -90,7 +94,7 @@ cargo build && cd editor && npm ci && npm run dev
 ## تعلّم
 
 - [تعلّم البرمجة بضاد](docs/book/README.md): كتاب لمن لم يكتب برنامجاً من قبل. تسعة عشر فصلاً، من أول سطر حتى موقع ويب، ثم Python وJavaScript، ومعها تمارين وحلولها.
-- [أدلة قصيرة](docs/guides/README.md): واحد وعشرون سؤالاً من نوع «كيف أقرأ ملفاً؟»، ومقارنة مع Python.
+- [أدلة قصيرة](docs/guides/README.md): أربعة وعشرون سؤالاً من نوع «كيف أقرأ ملفاً؟»، ومقارنة مع Python.
 - خمسة عشر درساً تفاعلياً داخل الملعب.
 
 كل مثال فيها يُشغَّل مع اختبارات المشروع، ويُقارن بالناتج المكتوب تحته.
@@ -107,7 +111,7 @@ cargo build && cd site && npm ci && npm run local
 
 ## الوثائق
 
-[المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [التسمية](docs/NAMING.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [الأداء](docs/PERFORMANCE.md) · [دليل المكتبة](docs/STDLIB_GUIDE.md) · [القرارات](docs/DECISIONS)
+[المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [التسمية](docs/NAMING.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [الأداء](docs/PERFORMANCE.md) · [الوضع المعزول](docs/SANDBOX.md) · [الأمان](SECURITY.md) · [دليل المكتبة](docs/STDLIB_GUIDE.md) · [القرارات](docs/DECISIONS)
 
 ## English
 

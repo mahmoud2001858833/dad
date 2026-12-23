@@ -172,7 +172,7 @@ impl Tree<'_> {
             }
             StmtKind::While { cond, body } => {
                 while self.condition(cond)? {
-                    self.tick(cond.span)?;
+                    self.step(cond.span)?;
                     self.safepoint();
                     match self.block(body)? {
                         ControlFlow::Break => break,
@@ -263,7 +263,7 @@ impl Tree<'_> {
         body: &Block,
     ) -> Eval<ControlFlow> {
         while let Some(v) = self.advance(it, over)? {
-            self.tick(over)?;
+            self.step(over)?;
             // نطاق جديد لكل دورة، فتحفظ كل دالة تُنشأ هنا قيمتها.
             match self.block_with(body, |i| i.unpack(pattern, v, over))? {
                 ControlFlow::Break => break,

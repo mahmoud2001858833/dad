@@ -35,6 +35,9 @@ pub fn stack_effect(code: &CodeObject, op: Op, arg: u32) -> Effect {
         Pick => same(arg.saturating_add(1), 1),
         CloseUpvalue | ClearLocals | Jump | Loop | ReturnNull | SaveThis | RaiseAgain | Reraise
         | AssertFail | Fail | Extended => same(0, 0),
+        // داخلية: لا تُقرأ من بايت، فلا تصل إلى هنا.
+        TestLocal | TestConst | MathLocal | MathConst | TopMathLocal | TopMathConst | ItemLocal
+        | ItemConst | TopItemLocal | FieldLocal => same(0, 0),
         StoreLocal | StoreUpvalue | StoreGlobal | Pop | JumpIfFalse | JumpIfTrue | JumpIfSet
         | Return | DelAttr | EndIter | Raise | ExitHandler | AssertFailWith | PrintResult => {
             same(1, -1)

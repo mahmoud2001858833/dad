@@ -159,7 +159,7 @@ impl Walk {
     pub fn next(&mut self, rt: &mut Runtime, span: Span) -> Eval<Option<Value>> {
         self.count = self.count.wrapping_add(1);
         if self.count.is_multiple_of(1024) {
-            rt.tick(span)?;
+            rt.steps(span, 1024)?;
         }
         self.each.ready();
         let next = rt.advance(&mut self.it, span);
@@ -272,7 +272,7 @@ impl Runtime {
             }
             Iter::Str(s, at) => s.get().char_at_byte(*at).map(|c| {
                 *at += c.len_utf8();
-                Value::text(c.to_string())
+                Value::text(&*c.encode_utf8(&mut [0; 4]))
             }),
             Iter::Tuple(t, i) => {
                 *i += 1;
@@ -343,7 +343,7 @@ impl Runtime {
                 let Some(v) = self.advance_shared(source, span)? else {
                     break Ok(None);
                 };
-                self.tick(span)?;
+                self.step(span)?;
                 // العنصر نحمله أثناء السؤال عنه، فلا نتعهد بشيء.
                 self.heap.trust(false);
                 let keep = self.call_user(&f, v, span)?;

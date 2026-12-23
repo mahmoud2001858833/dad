@@ -27,6 +27,8 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// عند نهاية البرنامج: أطول صمت نقبله من شيفرة ما زالت تعمل في بايثون.
 const FAREWELL: Duration = Duration::from_secs(10);
 const DEEPEST: usize = 200;
+/// أعمق مما ترسله بايثون، فما زاد عليه رسالة فاسدة.
+const DEEPEST_READ: usize = 1_000;
 /// قائمة أطول من هذا أعدادها من نوع واحد تعبر كتلة واحدة.
 const PACKED: usize = 16;
 
@@ -170,8 +172,11 @@ fn reader(mut from: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
         if from.read_exact(&mut head).is_err() {
             return;
         }
-        let mut body = vec![0; u32::from_le_bytes(head) as usize];
-        if from.read_exact(&mut body).is_err() || send.send(body).is_err() {
+        // الطول قد يكون فاسداً، فلا نحجز إلا لما يصل فعلاً.
+        let size = u64::from(u32::from_le_bytes(head));
+        let mut body = vec![];
+        let got = from.by_ref().take(size).read_to_end(&mut body);
+        if got.is_err() || body.len() as u64 != size || send.send(body).is_err() {
             return;
         }
     };
@@ -435,7 +440,16 @@ impl Link {
 
     // ───── القراءة ─────
 
-    fn read(&self, rt: &mut Runtime, b: &mut Bytes, span: Span) -> Result<Value, Trouble> {
+    fn read(
+        &self,
+        rt: &mut Runtime,
+        b: &mut Bytes,
+        depth: usize,
+        span: Span,
+    ) -> Result<Value, Trouble> {
+        if depth > DEEPEST_READ {
+            return Err(Trouble::Garbled);
+        }
         Ok(match b.take(1)?[0] {
             b'N' => Value::Null,
             b'T' => Value::Bool(true),
@@ -460,7 +474,7 @@ impl Link {
                 let n = b.length()?;
                 let mut all = vec![];
                 for _ in 0..n {
-                    all.push(self.read(rt, b, span)?);
+                    all.push(self.read(rt, b, depth + 1, span)?);
                 }
                 match tag {
                     b'l' => Value::list(all),
@@ -478,8 +492,8 @@ impl Link {
                 let n = b.length()?;
                 let mut made = Map::default();
                 for _ in 0..n {
-                    let k = self.read(rt, b, span)?;
-                    let v = self.read(rt, b, span)?;
+                    let k = self.read(rt, b, depth + 1, span)?;
+                    let v = self.read(rt, b, depth + 1, span)?;
                     made.insert(rt.key(&k, span)?, v);
                 }
                 Value::Dict(Shared::new(made))
@@ -509,13 +523,14 @@ impl Link {
     }
 
     fn value(&self, rt: &mut Runtime, body: &[u8], span: Span) -> Eval<Value> {
-        self.read(rt, &mut Bytes(body), span).map_err(|t| match t {
-            Trouble::Raise(r) => r,
-            Trouble::Garbled => {
-                self.kill();
-                self.stopped(span)
-            }
-        })
+        self.read(rt, &mut Bytes(body), 0, span)
+            .map_err(|t| match t {
+                Trouble::Raise(r) => r,
+                Trouble::Garbled => {
+                    self.kill();
+                    self.stopped(span)
+                }
+            })
     }
 
     // ───── الانتظار ─────
@@ -935,5 +950,128 @@ fn meaning(name: &str) -> &'static str {
         "EOFError" => "لا إدخال في بايثون. اقرأ بـ «اقرأ» في ضاد، وأعطها النص",
         "SystemExit" => "طلبت شيفرة بايثون الخروج",
         _ => "رفعته بايثون أثناء هذه العملية",
+    }
+}
+
+#[cfg(test)]
+#[path = "../../dad_cli/tests/common/mutate.rs"]
+mod mutate;
+
+/// رسائل فاسدة: خطأ مفهوم أو قيمة، ولا انهيار. `DAD_FUZZ` و`DAD_SEED` كما في `dad_cli/tests/fuzz.rs`.
+#[cfg(test)]
+mod tests {
+    use super::mutate::{self, Dice};
+    use super::*;
+    use std::io::Cursor;
+
+    fn runtime() -> Runtime {
+        Runtime::new(
+            Box::new(std::io::sink()),
+            Box::new(|_| Ok(0)),
+            Default::default(),
+            vec![],
+            &dad_interp::TreeEngine,
+        )
+    }
+
+    fn number(name: &str, default: u64) -> u64 {
+        let v = std::env::var(name).ok();
+        v.and_then(|v| v.parse().ok()).unwrap_or(default)
+    }
+
+    fn framed(kind: u8, body: &[u8]) -> Vec<u8> {
+        let mut out = vec![];
+        frame(&mut out, kind, body).expect("رسالة");
+        out
+    }
+
+    /// أول ما ترسله بايثون بعد سؤال، وفيه كل نوع من القيم.
+    fn messages(link: &Link, at: Span) -> Vec<Vec<u8>> {
+        let list = |n: i64| Value::list((0..n).map(Value::Int).collect());
+        let mut map = Map::default();
+        let mut rt = runtime();
+        map.insert(
+            rt.key(&Value::text("مفتاح"), at).ok().expect("مفتاح"),
+            list(3),
+        );
+        let all = [
+            Value::Null,
+            Value::Bool(true),
+            Value::Int(-7),
+            from_big(BigInt::from(1) << 200),
+            Value::Float(1.5),
+            Value::text("سارة"),
+            list(40),
+            Value::tuple(vec![list(2), Value::text("")]),
+            Value::Dict(Shared::new(map)),
+        ];
+        let body = link.packed(&all, false, at).ok().expect("رسالة");
+        let told = [Value::text("ValueError"), Value::text("م"), Value::Null];
+        let told = [&told[..], &[Value::text("ملف"), Value::Int(3), Value::Null]].concat();
+        let error = link.packed(&told, false, at).ok().expect("رسالة");
+        let mut ask = vec![];
+        put_text(&mut ask, "attr");
+        ask.extend(&body);
+        let gone = [1u64.to_le_bytes(), 1u64.to_le_bytes()].concat();
+        let text = framed(b'O', "مرحبا\n".as_bytes());
+        vec![
+            framed(b'V', &body),
+            framed(b'E', &error),
+            [text, framed(b'X', &gone), framed(b'V', &body)].concat(),
+            [framed(b'Q', &ask), framed(b'V', &body)].concat(),
+        ]
+    }
+
+    #[test]
+    fn damaged_messages() {
+        let usual = if cfg!(debug_assertions) { 500 } else { 5_000 };
+        let (count, first) = (number("DAD_FUZZ", usual), number("DAD_SEED", 1));
+        let mut rt = runtime();
+        let file = rt.sm.add("اختبار", "بايثون");
+        let at = Span::new(file, 0, 2);
+        let link = |from: Vec<u8>| Link::new(std::io::sink(), Cursor::new(from), None, None);
+        let all = messages(&link(vec![]), at);
+        for whole in &all {
+            // قبل الإفساد كلها مفهومة. الثانية خطأ من بايثون نفسها.
+            let got = link(whole.clone()).request(&mut rt, "eval", &[], false, at);
+            let failed = got.is_err();
+            assert_eq!(failed, whole[4] == b'E');
+        }
+        for seed in first..first + count {
+            let input = mutate::bytes(&mut Dice(seed), &all);
+            println!("البذرة {seed}: {input:?}");
+            let l = link(input);
+            let given = [Value::Int(1), Value::list(vec![])];
+            let _ = l.request(&mut rt, "eval", &given, true, at);
+        }
+    }
+
+    #[test]
+    fn odd_lengths_and_depth() {
+        // بمكدس dad نفسه، لا مكدس خيط الاختبار الصغير.
+        let worker = std::thread::Builder::new().stack_size(dad_runtime::STACK_SIZE);
+        let worker = worker.spawn(odd_messages).expect("خيط");
+        worker.join().expect("انهار");
+    }
+
+    fn odd_messages() {
+        let mut rt = runtime();
+        let file = rt.sm.add("اختبار", "بايثون");
+        let at = Span::new(file, 0, 2);
+        let deep = [b'l', 1, 0, 0, 0].repeat(1_000_000);
+        let long = [b'l', 0xFF, 0xFF, 0xFF, 0xFF, b'N'];
+        for body in [
+            &deep[..],
+            &long,
+            b"s\xFF\xFF\xFF\x7Fab",
+            b"I\xFF\xFF\xFF\xFF",
+            b"",
+        ] {
+            let l = Link::new(std::io::sink(), Cursor::new(framed(b'V', body)), None, None);
+            assert!(l.request(&mut rt, "eval", &[], false, at).is_err());
+        }
+        // طول يَعِد بأربعة جيجابايت، ولا يصل منها شيء.
+        let l = Link::new(std::io::sink(), Cursor::new(vec![0xFF; 8]), None, None);
+        assert!(l.request(&mut rt, "eval", &[], false, at).is_err());
     }
 }

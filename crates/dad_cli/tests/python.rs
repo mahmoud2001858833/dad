@@ -171,6 +171,28 @@ fn output_keeps_its_order() {
     );
 }
 
+/// بايثون على ويندوز تحوّل `\n` إلى `\r\n` في كل ملف نصي لم يُقل له غير ذلك. نقلدها على كل الأنظمة:
+/// `_pyio` نسخة io المكتوبة ببايثون، وتقرأ نهاية السطر من `os.linesep`.
+#[test]
+fn lines_end_the_same_everywhere() {
+    if python("lines_end_the_same_everywhere").is_none() {
+        return;
+    }
+    let folder = common::Scratch::new("نهاية_السطر");
+    let windows =
+        "import _pyio, io, os\nos.linesep = '\\r\\n'\nio.TextIOWrapper = _pyio.TextIOWrapper\n";
+    std::fs::write(folder.0.join("sitecustomize.py"), windows).expect("كتابة");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_dad"));
+    let src = r#"استورد بايثون
+بايثون.نفّذ("import os; print(repr(os.linesep)); print('a\\nb')")
+اطبع("ج")"#;
+    c.args(["run", "-c", src])
+        .env("PYTHONPATH", &folder.0)
+        .env("PYTHONDONTWRITEBYTECODE", "1");
+    let r = finish(&mut c, "");
+    assert_eq!(r.out, "'\\r\\n'\na\nb\nج\n", "{}", r.err);
+}
+
 #[test]
 fn big_objects_do_not_pile_up() {
     if python("big_objects_do_not_pile_up").is_none() {

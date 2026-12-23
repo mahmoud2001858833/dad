@@ -54,8 +54,10 @@ impl Runtime {
         // القيم التي أُعطيت للدالة، وما يحمله من استدعاها.
         let _hold = self.heap.hold_native();
         self.check_args(n, a)?;
-        self.tick(a.span)?;
-        (n.func)(self, a)
+        self.step(a.span)?;
+        let made = (n.func)(self, a);
+        self.native_done(n.name, a.span);
+        made
     }
 
     /// دالة «استدعاء» في صنف الكائن.

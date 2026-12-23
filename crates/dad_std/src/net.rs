@@ -129,8 +129,9 @@ mod module {
         #[ar("المنفذ")] n: i64,
         #[ar("المهلة")] seconds: Option<f64>,
     ) -> Eval<Value> {
-        crate::os::needs_real(cx, "الاتصال المباشر بجهاز آخر")?;
+        crate::os::has_device(cx, "الاتصال المباشر بجهاز آخر")?;
         let n = port(cx, n)?;
+        crate::os::may_connect(cx, &host, n)?;
         let limit = wait(cx, seconds)?.unwrap_or(Duration::from_secs(3600));
         let place = format!("{host}:{n}");
         let got = background::run(cx, move || {
@@ -332,6 +333,7 @@ mod module {
         #[ar("المنفذ")] n: i64,
     ) -> Eval<()> {
         let n = port(cx, n)?;
+        crate::os::may_connect(cx, &host, n)?;
         let sent = cx.handle(h, CLOSED, |s: &mut Rc<UdpSocket>| {
             s.send_to(text.as_bytes(), (host.as_str(), n))
         })?;

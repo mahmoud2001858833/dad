@@ -221,7 +221,7 @@ impl Tree<'_> {
         };
         let outer = self.tree.scope;
         while let Some(v) = self.advance(it, iter.span)? {
-            self.tick(iter.span)?;
+            self.step(iter.span)?;
             self.tree.scope = Some(Scope::new(pattern.names.len(), outer));
             self.unpack(pattern, v, iter.span)?;
             self.comprehension(rest, element, value, out)?;

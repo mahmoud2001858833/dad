@@ -370,12 +370,7 @@ impl Runtime {
             }
             Value::Dict(d) => {
                 let k = self.key(&i, at)?;
-                let k = self.known_key(&d, k, at)?;
-                if !d.data.borrow().contains_key(&k) {
-                    self.unlocked(&d.locks, "القاموس", obj_at.to(at))?;
-                }
-                d.grow(|d| d.insert(k, v));
-                Ok(())
+                self.put(&d, k, v, at, obj_at.to(at))
             }
             Value::Str(_) | Value::Tuple(_) | Value::Range(_) => Err(self.fixed(o, obj_at)),
             _ => Err(self.no_index(o, obj_at)),
@@ -622,7 +617,7 @@ impl Runtime {
                 .map(|(k, v)| (k.clone(), *v))
                 .collect();
             for (k, v) in pairs {
-                self.put(d, k, v, at)?;
+                self.put(d, k, v, at, at)?;
             }
             return Ok(());
         }
@@ -641,16 +636,20 @@ impl Runtime {
                 .into());
             };
             let k = self.key(k, at)?;
-            self.put(d, k, *v, at)?;
+            self.put(d, k, *v, at, at)?;
         }
         Ok(())
     }
 
-    fn put(&mut self, d: &DictObj, k: Key, v: Value, at: Span) -> Eval<()> {
+    /// `at` مكان المفتاح، و`whole` مكان العملية كلها.
+    fn put(&mut self, d: &DictObj, k: Key, v: Value, at: Span, whole: Span) -> Eval<()> {
         let k = self.known_key(d, k, at)?;
-        if !d.data.borrow().contains_key(&k) {
-            self.unlocked(&d.locks, "القاموس", at)?;
+        // مفتاح موجود: بحث واحد، ولا يتغير الحجم.
+        if let Some(old) = d.data.borrow_mut().get_mut(&k) {
+            *old = v;
+            return Ok(());
         }
+        self.unlocked(&d.locks, "القاموس", whole)?;
         d.grow(|d| d.insert(k, v));
         Ok(())
     }

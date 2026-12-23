@@ -4,10 +4,12 @@
     python3 benches/measure.py             يطبع الجدول
     python3 benches/measure.py --write     يكتبه أيضاً بين العلامتين في docs/PERFORMANCE.md
     python3 benches/measure.py --dad مسار  يقيس ملفاً تنفيذياً آخر
+    python3 benches/measure.py --before مسار  يقارن نسخة قديمة من dad بالحالية
 
-الرقم المعروض أقل زمن من عدة مرات، لأن كل ما يزيد عليه ضجيج من الجهاز.
+الرقم المعروض أقل زمن من عدة مرات، لأن كل ما يزيد عليه ضجيج من الجهاز. ومرات البرامج المقارنة
+متداخلة (قديم، جديد، قديم، ...)، فما يبطئ الجهاز دقيقة يصيب الطرفين.
 """
-import argparse, math, pathlib, subprocess, sys, time
+import argparse, math, pathlib, statistics, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -19,20 +21,38 @@ PROGRAMS = [
     ("أشجار", "trees", "الكائنات والذاكرة"),
     ("أجرام", "nbody", "العشري والخصائص"),
     ("ترتيب", "sort", "الاستدعاءات المدمجة"),
+    ("نصوص", "text", "نص عربي: تطبيع وفهرسة"),
+    ("حروف", "letters", "المرور على الحروف وبناء نص"),
+    ("تقرير", "report", "قواميس وتجميع وترتيب"),
+    ("حسابات", "accounts", "أصناف ووراثة"),
+    ("مفاتيح", "callbacks", "دوال تُمرَّر إلى دوال"),
+    ("مصفوفات", "matrix", "قوائم داخل قوائم"),
+    ("مولدات", "pipeline", "مولدات موصولة"),
+    ("عميق", "deep", "تداخل عميق"),
+    ("بيانات", "data", "JSON"),
+    ("أخطاء", "errors", "رفع والتقاط"),
 ]
 EASTERN = str.maketrans("0123456789.", "٠١٢٣٤٥٦٧٨٩٫")
+WESTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
 
 
-def best(command, times):
-    fastest, out = math.inf, ""
+def once(command):
+    start = time.perf_counter()
+    done = subprocess.run(command, capture_output=True, text=True)
+    spent = time.perf_counter() - start
+    if done.returncode:
+        sys.exit(f"فشل {command}:\n{done.stderr}")
+    return spent * 1000, done.stdout
+
+
+def together(commands, times):
+    """لكل أمر أزمنته كلها، وناتجه."""
+    spent, out = [[] for _ in commands], [""] * len(commands)
     for _ in range(times):
-        start = time.perf_counter()
-        done = subprocess.run(command, capture_output=True, text=True)
-        fastest = min(fastest, time.perf_counter() - start)
-        if done.returncode:
-            sys.exit(f"فشل {command}:\n{done.stderr}")
-        out = done.stdout
-    return fastest * 1000, out
+        for i, c in enumerate(commands):
+            t, out[i] = once(c)
+            spent[i].append(t)
+    return spent, out
 
 
 def shown(n, digits=0):
@@ -44,25 +64,59 @@ def mean(values):
     return math.exp(sum(map(math.log, values)) / len(values))
 
 
+def compare(a):
+    """قديم وجديد. والضجيج هو الفرق بين أقل زمن والوسيط."""
+    table = ["| البرنامج | قبل (م.ث) | بعد (م.ث) | الفرق |", "|---|---|---|---|"]
+    ratios = []
+    for name, _, _ in PROGRAMS:
+        source = str(HERE / f"{name}.dad")
+        (old, new), out = together([[a.before, source], [a.dad, source]], a.times)
+        if out[0] != out[1]:
+            sys.exit(f"اختلفت مخرجات {name}")
+        r = min(new) / min(old)
+        ratios.append(r)
+        noise = max(statistics.median(t) / min(t) - 1 for t in (old, new)) * 100
+        table.append(f"| {name} | {shown(min(old), 1)} | {shown(min(new), 1)} | {change(r)} |")
+        print(table[-1], f"  (ضجيج {noise:.0f}%)", flush=True)
+    table.append(f"| **المتوسط الهندسي** | | | **{change(mean(ratios))}** |")
+    print()
+    print("\n".join(table))
+
+
+def change(r):
+    n = (r - 1) * 100
+    return f"{'+' if n > 0 else '−'}{shown(abs(n), 1)}٪"
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--dad", default=str(ROOT / "target/release/dad"))
+    p.add_argument("--before")
     p.add_argument("--times", type=int, default=5)
     p.add_argument("--write", action="store_true")
     a = p.parse_args()
+    if a.before:
+        return compare(a)
     rows, faster, versus = [], [], []
     for name, py, what in PROGRAMS:
         source = str(HERE / f"{name}.dad")
-        tree, one = best([a.dad, "run", "--interp=tree", source], a.times)
-        vm, two = best([a.dad, "run", source], a.times)
-        python, _ = best([sys.executable, str(HERE / f"{py}.py")], a.times)
-        if one != two:
-            sys.exit(f"اختلفت مخرجات {name} بين الطريقتين")
-        faster.append(tree / vm)
+        commands = [[a.dad, source], [sys.executable, str(HERE / f"{py}.py")]]
+        # المولدات ليست من نواة اللغة التي ينفذها الشجري.
+        core = name != "مولدات"
+        if core:
+            commands.append([a.dad, "run", "--interp=tree", source])
+        spent, out = together(commands, a.times)
+        plain = [t.translate(WESTERN).strip().replace("True", "صح") for t in out]
+        if len(set(plain)) != 1:
+            sys.exit(f"اختلفت مخرجات {name}: {plain}")
+        vm, python = min(spent[0]), min(spent[1])
+        tree = min(spent[2]) if core else None
+        if core:
+            faster.append(tree / vm)
         versus.append(vm / python)
         rows.append(
-            f"| {name} | {what} | {shown(tree)} | {shown(vm)} | {shown(python)} "
-            f"| {shown(tree / vm, 1)}× | {shown(vm / python, 1)}× |"
+            f"| {name} | {what} | {shown(tree) if core else '—'} | {shown(vm)} | {shown(python)} "
+            f"| {shown(tree / vm, 1) + '×' if core else '—'} | {shown(vm / python, 1)}× |"
         )
     table = "\n".join(
         [

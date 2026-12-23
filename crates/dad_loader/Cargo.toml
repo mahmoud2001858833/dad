@@ -16,3 +16,4 @@ dad_lexer.workspace = true
 dad_ast.workspace = true
 dad_parser.workspace = true
 dad_resolver.workspace = true
+dad_project.workspace = true

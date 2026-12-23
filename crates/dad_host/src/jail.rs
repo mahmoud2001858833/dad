@@ -1,7 +1,8 @@
 //! الوضع المعزول: عملية تعمل فيها شيفرة لا نثق بها.
 //!
-//! القفل للعملية كلها ولا يُفتح، فلا طريق حوله من خيط آخر. وكل وصول إلى الملفات يمر من [`crate::fs`]،
-//! وهي تسأل هنا أولاً. لا يغني عن عزل نظام التشغيل لخدمة عامة: docs/DECISIONS/0021-grade.md.
+//! القفل للعملية كلها ولا يُفتح ولا يتسع، فلا طريق حوله من خيط آخر. كل وصول إلى الملفات يمر من
+//! [`crate::fs`]، والبيئة من [`crate::env`]، وهي تسأل هنا أولاً. لا يغني عن عزل نظام التشغيل لخدمة
+//! عامة: docs/SANDBOX.md.
 
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
@@ -9,21 +10,50 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-static ROOT: OnceLock<PathBuf> = OnceLock::new();
-/// كل ما كتبته العملية، ولو حذفته بعد ذلك.
+/// ما يُسمح به. ما ليس هنا ممنوع.
+#[derive(Default)]
+pub struct Grants {
+    /// مجلدات أو ملفات تُقرأ.
+    pub read: Vec<PathBuf>,
+    /// مجلدات أو ملفات تُقرأ وتُكتب.
+    pub write: Vec<PathBuf>,
+    /// أسماء أجهزة: `example.com` أو `example.com:443`.
+    pub net: Vec<String>,
+    /// أسماء متغيرات البيئة.
+    pub env: Vec<String>,
+    /// هل يستطيع من شغّل البرنامج أن يسمح بأكثر بخيارات `--allow-…`؟ عندها نذكرها في الأخطاء.
+    pub by_options: bool,
+}
+
+/// ما يطلبه البرنامج من ملف.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    Read,
+    Write,
+}
+
+static GRANTS: OnceLock<Grants> = OnceLock::new();
+/// كل ما كتبته العملية في ملفات، ولو حذفته بعد ذلك.
 static WRITTEN: AtomicUsize = AtomicUsize::new(0);
 /// أكثر ما تكتبه.
 pub const ROOM: usize = 16 << 20;
 
-/// من الآن لا تصل العملية إلا إلى هذا المجلد.
-pub fn lock(root: &Path) -> Result<()> {
-    let root = std::fs::canonicalize(root)?;
-    ROOT.set(root)
-        .map_err(|_| Error::other("الوضع المعزول مفعّل من قبل"))
+/// من الآن لا تصل العملية إلا إلى ما في `grants`. مسار لا وجود له خطأ: الأغلب أنه غلطة إملائية.
+pub fn lock(mut grants: Grants) -> std::result::Result<(), (PathBuf, Error)> {
+    for p in grants.read.iter_mut().chain(&mut grants.write) {
+        *p = std::fs::canonicalize(&p).map_err(|e| (p.clone(), e))?;
+    }
+    let again = |_| (PathBuf::new(), Error::other("الوضع المعزول مفعّل من قبل"));
+    GRANTS.set(grants).map_err(again)
 }
 
 pub fn locked() -> bool {
-    ROOT.get().is_some()
+    GRANTS.get().is_some()
+}
+
+/// هل ينفع أن ننصح بخيارات `--allow-…`؟
+pub fn by_options() -> bool {
+    GRANTS.get().is_some_and(|g| g.by_options)
 }
 
 #[derive(Debug)]
@@ -42,10 +72,12 @@ pub fn refused(e: &Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<Outside>())
 }
 
-pub(crate) fn allow(p: &Path) -> Result<()> {
-    match ROOT.get() {
-        Some(root) if !inside(root, p) => Err(Error::new(ErrorKind::PermissionDenied, Outside)),
-        _ => Ok(()),
+pub(crate) fn allow(p: &Path, how: Access) -> Result<()> {
+    let Some(g) = GRANTS.get() else { return Ok(()) };
+    let reads = g.read.iter().filter(|_| how == Access::Read);
+    match g.write.iter().chain(reads).any(|root| inside(root, p)) {
+        true => Ok(()),
+        false => Err(Error::new(ErrorKind::PermissionDenied, Outside)),
     }
 }
 
@@ -54,6 +86,33 @@ pub(crate) fn spend(bytes: usize) -> Result<()> {
         return Err(Error::new(ErrorKind::StorageFull, Outside));
     }
     Ok(())
+}
+
+/// هل يُسمح بالاتصال بهذا الجهاز؟ `port` غائب إن لم يذكره الرابط.
+pub fn may_connect(host: &str, port: u16) -> bool {
+    GRANTS
+        .get()
+        .is_none_or(|g| g.net.iter().any(|rule| matches(rule, host, port)))
+}
+
+/// هل يرى البرنامج متغير البيئة هذا؟
+pub(crate) fn may_see(name: &str) -> bool {
+    GRANTS.get().is_none_or(|g| g.env.iter().any(|n| n == name))
+}
+
+/// `example.com` لكل المنافذ، و`example.com:443` لمنفذ واحد، و`[::1]:80` لعنوان IPv6. لا يشمل
+/// النطاق ما تحته: `example.com` لا تسمح بـ `api.example.com`.
+fn matches(rule: &str, host: &str, port: u16) -> bool {
+    let (name, only) = match rule.rsplit_once(':') {
+        Some((name, n)) if !name.contains(':') || name.ends_with(']') => (name, Some(n)),
+        _ => (rule, None),
+    };
+    let plain = |h: &str| {
+        let h = h.trim_start_matches('[').trim_end_matches(']');
+        h.trim_end_matches('.').to_lowercase()
+    };
+    let port_fits = only.is_none_or(|n| n.parse() == Ok(port));
+    !plain(name).is_empty() && plain(name) == plain(host) && port_fits
 }
 
 /// يتبع الروابط في الجزء الموجود من المسار. وما لا يوجد بعد لا يجوز أن يصعد بـ «..».
@@ -83,8 +142,28 @@ fn inside(root: &Path, p: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::inside;
+    use super::{inside, matches};
     use std::path::Path;
+
+    #[test]
+    fn hosts_that_match_a_rule() {
+        assert!(matches("example.com", "example.com", 443));
+        assert!(matches("Example.com", "EXAMPLE.com.", 80));
+        assert!(matches("example.com:443", "example.com", 443));
+        assert!(matches("[::1]:80", "[::1]", 80));
+        assert!(matches("::1", "::1", 80));
+        for (rule, host, port) in [
+            ("example.com", "api.example.com", 443),
+            ("example.com", "example.com.evil.net", 443),
+            ("example.com", "notexample.com", 443),
+            ("example.com:443", "example.com", 80),
+            ("example.com:س", "example.com", 80),
+            ("", "", 80),
+            (":80", "", 80),
+        ] {
+            assert!(!matches(rule, host, port), "{rule} {host} {port}");
+        }
+    }
 
     #[test]
     fn paths_that_leave_the_root() {

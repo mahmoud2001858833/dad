@@ -14,6 +14,12 @@ pub mod jail {
     pub fn refused(_: &std::io::Error) -> bool {
         false
     }
+    pub fn may_connect(_: &str, _: u16) -> bool {
+        true
+    }
+    pub fn by_options() -> bool {
+        false
+    }
 }
 #[cfg(web)]
 mod memory;
@@ -33,7 +39,7 @@ pub mod fs {
 
 #[cfg(not(web))]
 pub mod fs {
-    use crate::jail::{allow, spend};
+    use crate::jail::{allow, spend, Access};
     use std::fs;
     pub use std::fs::{DirEntry, FileType, Metadata, ReadDir};
     use std::io::{Read, Result, Seek, SeekFrom, Write};
@@ -42,23 +48,23 @@ pub mod fs {
     // كل ما يصل إلى ملف يسأل الوضع المعزول أولاً، فلا نصدّر دوال std مباشرة.
 
     macro_rules! guarded {
-        ($($name:ident -> $out:ty;)*) => {$(
+        ($($name:ident $how:ident -> $out:ty;)*) => {$(
             pub fn $name(p: impl AsRef<Path>) -> Result<$out> {
-                allow(p.as_ref())?;
+                allow(p.as_ref(), Access::$how)?;
                 fs::$name(p)
             }
         )*};
     }
 
     guarded! {
-        metadata -> Metadata;
-        symlink_metadata -> Metadata;
-        read_dir -> ReadDir;
-        create_dir_all -> ();
-        remove_file -> ();
-        remove_dir -> ();
-        remove_dir_all -> ();
-        read -> Vec<u8>;
+        metadata Read -> Metadata;
+        symlink_metadata Read -> Metadata;
+        read_dir Read -> ReadDir;
+        create_dir_all Write -> ();
+        remove_file Write -> ();
+        remove_dir Write -> ();
+        remove_dir_all Write -> ();
+        read Read -> Vec<u8>;
     }
 
     /// ملف مفتوح، يُحسب ما يُكتب فيه على الوضع المعزول.
@@ -96,52 +102,52 @@ pub mod fs {
     }
 
     pub fn open(p: impl AsRef<Path>) -> Result<File> {
-        allow(p.as_ref())?;
+        allow(p.as_ref(), Access::Read)?;
         fs::File::open(p).map(File)
     }
 
     /// ملف فارغ للكتابة، ولو كان موجوداً.
     pub fn create(p: impl AsRef<Path>) -> Result<File> {
-        allow(p.as_ref())?;
+        allow(p.as_ref(), Access::Write)?;
         fs::File::create(p).map(File)
     }
 
     /// للكتابة في آخره، ويُنشأ إن لم يوجد.
     pub fn append(p: impl AsRef<Path>) -> Result<File> {
-        allow(p.as_ref())?;
+        allow(p.as_ref(), Access::Write)?;
         let mut options = fs::File::options();
         options.create(true).append(true).open(p).map(File)
     }
 
     pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<()> {
-        allow(p.as_ref())?;
+        allow(p.as_ref(), Access::Write)?;
         spend(bytes.as_ref().len())?;
         fs::write(p, bytes)
     }
 
     pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<u64> {
-        allow(from.as_ref())?;
-        allow(to.as_ref())?;
+        allow(from.as_ref(), Access::Read)?;
+        allow(to.as_ref(), Access::Write)?;
         spend(fs::metadata(&from)?.len() as usize)?;
         fs::copy(from, to)
     }
 
     pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
-        allow(from.as_ref())?;
-        allow(to.as_ref())?;
+        allow(from.as_ref(), Access::Write)?;
+        allow(to.as_ref(), Access::Write)?;
         fs::rename(from, to)
     }
 
     pub fn is_file(p: &Path) -> bool {
-        allow(p).is_ok() && p.is_file()
+        allow(p, Access::Read).is_ok() && p.is_file()
     }
 
     pub fn is_dir(p: &Path) -> bool {
-        allow(p).is_ok() && p.is_dir()
+        allow(p, Access::Read).is_ok() && p.is_dir()
     }
 
     pub fn present(p: &Path) -> bool {
-        allow(p).is_ok() && p.exists()
+        allow(p, Access::Read).is_ok() && p.exists()
     }
 
     pub fn absolute(p: &Path) -> Result<PathBuf> {
@@ -150,7 +156,7 @@ pub mod fs {
 
     /// المسار الحقيقي كما يكتبه الناس: ويندوز يضيف إليه `\\\\?\\`، ولا يفهمها المستخدم ولا المحررات.
     pub fn canonicalize(p: impl AsRef<Path>) -> Result<PathBuf> {
-        allow(p.as_ref())?;
+        allow(p.as_ref(), Access::Read)?;
         let real = std::fs::canonicalize(p)?;
         Ok(match real.to_str().and_then(super::without_prefix) {
             Some(short) => PathBuf::from(short),
@@ -212,6 +218,8 @@ pub mod env {
     pub fn var(name: &str) -> Option<String> {
         match crate::IN_BROWSER {
             true => None,
+            #[cfg(not(web))]
+            false if !crate::jail::may_see(name) => None,
             false => std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()),
         }
     }
@@ -220,9 +228,14 @@ pub mod env {
         if crate::IN_BROWSER {
             return vec![];
         }
+        #[cfg(web)]
+        let seen = |_: &str| true;
+        #[cfg(not(web))]
+        let seen = crate::jail::may_see;
         let text = |s: std::ffi::OsString| s.to_string_lossy().into_owned();
         std::env::vars_os()
             .map(|(k, v)| (text(k), text(v)))
+            .filter(|(k, _)| seen(k))
             .collect()
     }
 
@@ -237,14 +250,20 @@ pub mod env {
         #[cfg(web)]
         return crate::memory::enter(p);
         #[cfg(not(web))]
+        crate::jail::allow(p, crate::jail::Access::Read)?;
+        #[cfg(not(web))]
         std::env::set_current_dir(p)
     }
 
     pub fn home_dir() -> Option<PathBuf> {
         #[cfg(web)]
         return Some("/".into());
+        // اسم المستخدم فيه، فهو كمتغير البيئة الذي يأتي منه.
         #[cfg(not(web))]
-        std::env::home_dir()
+        match crate::jail::may_see("HOME") {
+            true => std::env::home_dir(),
+            false => None,
+        }
     }
 
     pub fn temp_dir() -> PathBuf {
