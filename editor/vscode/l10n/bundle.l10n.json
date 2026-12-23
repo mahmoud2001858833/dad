@@ -1,0 +1,10 @@
+{
+  "لم أجد برنامج ضاد. الألوان تعمل، والأخطاء والإكمال والتشغيل تحتاجه.": "The dad program was not found. Colors work, but errors, completion and running need it.",
+  "المسار في الإعداد dad.path لا يعمل: {0}": "The path in the setting dad.path does not work: {0}",
+  "طريقة التثبيت": "How to install",
+  "حدد المسار": "Set the path",
+  "احفظ الملف أولاً ليعمل.": "Save the file first to run it.",
+  "افتح ملف ‎.dad أولاً.": "Open a .dad file first.",
+  "تشغيل": "Run",
+  "اختبارات": "Tests"
+}

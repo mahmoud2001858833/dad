@@ -1,0 +1,12 @@
+**
+!package.json
+!package.nls.json
+!package.nls.ar.json
+!l10n/bundle.l10n.json
+!language-configuration.json
+!snippets/dad.json
+!dist/extension.js
+!dist/licenses.md
+!dist/dad.tmLanguage.json
+!README.md
+!LICENSE.txt

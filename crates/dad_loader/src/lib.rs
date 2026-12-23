@@ -25,6 +25,7 @@ pub fn is_std(name: &str) -> bool {
 
 /// المكتبة القياسية المكتوبة بضاد، مضمّنة داخل البرنامج نفسه.
 pub const STD: &[(&str, &str)] = &[
+    ("بايثون", include_str!("../../../std/بايثون.dad")),
     ("رياضيات", include_str!("../../../std/رياضيات.dad")),
     ("اختبار", include_str!("../../../std/اختبار.dad")),
     ("ملفات", include_str!("../../../std/ملفات.dad")),

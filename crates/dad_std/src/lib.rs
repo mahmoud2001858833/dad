@@ -12,6 +12,7 @@ mod files;
 mod hashes;
 mod http;
 mod json;
+mod link;
 mod maths;
 mod net;
 mod os;
@@ -19,6 +20,7 @@ mod packet;
 mod parallel;
 mod paths;
 mod patterns;
+pub mod python;
 mod random;
 mod system;
 mod tables;
@@ -44,4 +46,5 @@ pub static MODULES: &[&Native] = &[
     &archives::MODULE,
     &events::MODULE,
     &parallel::MODULE,
+    &python::MODULE,
 ];

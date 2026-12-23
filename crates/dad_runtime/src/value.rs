@@ -204,7 +204,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Module(a), Module(b)) => a == b,
         (Iter(a), Iter(b)) => a.same(b),
         (Weak(a), Weak(b)) => a.same(b),
-        (Handle(a), Handle(b)) => a.same(b),
+        (Handle(a), Handle(b)) => a.same(b) || a.alike(b.object()),
         (Float(a), Float(b)) if a.is_nan() && b.is_nan() => true,
         _ => crate::ops::compare_numbers(a, b) == Some(std::cmp::Ordering::Equal),
     }
@@ -593,19 +593,34 @@ impl Weak {
 /// يُغلق ما فيه عند تحرير المقبض، لكن متى؟ لا أحد يعلم. فعلى المكتبة أن تغلقه بنفسها.
 pub struct Handle {
     kind: Cell<&'static str>,
+    /// رقم ما يشير إليه، حين قد يشير إليه أكثر من مقبض. وإلا صفر.
+    id: Cell<u64>,
     pub data: RefCell<Option<Box<dyn std::any::Any>>>,
 }
 
 impl Handle {
     pub fn holding<T: 'static>(kind: &'static str, data: T) -> Value {
+        Handle::known(kind, 0, data)
+    }
+
+    pub fn known<T: 'static>(kind: &'static str, id: u64, data: T) -> Value {
         Value::Handle(Gc::new(Handle {
             kind: Cell::new(kind),
+            id: Cell::new(id),
             data: RefCell::new(Some(Box::new(data))),
         }))
     }
 
     pub fn kind(&self) -> &'static str {
         self.kind.get()
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id.get()
+    }
+
+    fn alike(&self, other: &Handle) -> bool {
+        self.id() != 0 && self.id() == other.id() && self.kind() == other.kind()
     }
 
     /// يعمل على ما فيه. None إن كان من نوع آخر، أو أُغلق.
@@ -690,6 +705,7 @@ impl Value {
                 None => "مكرر",
             },
             Value::Weak(_) => "مرجع_ضعيف",
+            Value::Handle(h) if h.kind() == crate::FOREIGN => crate::FOREIGN,
             Value::Handle(_) => "مقبض",
             Value::Instance(i) => return Cow::Owned(i.class().info().name.clone()),
         })
@@ -1144,6 +1160,7 @@ impl Trace for Handle {
     fn trace(&self, _: &mut Marker) {}
     fn fill(&self, new: Self) {
         self.kind.set(new.kind.get());
+        self.id.set(new.id.get());
         self.data.replace(new.data.into_inner());
     }
     fn clear(&self) {

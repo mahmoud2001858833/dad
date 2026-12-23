@@ -121,6 +121,10 @@ codes! {
     NETWORK = 504, "0504.md";
     BAD_FORMAT = 505, "0505.md";
     NOT_IN_BROWSER = 506, "0506.md";
+    // الجسر إلى بايثون
+    PYTHON = 507, "0507.md";
+    NO_PYTHON = 508, "0508.md";
+    SANDBOX = 509, "0509.md";
     // الوحدات
     MODULE_NOT_FOUND = 601, "0601.md";
     AMBIGUOUS_MODULE = 602, "0602.md";

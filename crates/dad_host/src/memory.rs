@@ -347,6 +347,18 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
 
 // ───── ملف مفتوح ─────
 
+pub fn open(p: impl AsRef<Path>) -> Result<File> {
+    File::open(p)
+}
+
+pub fn create(p: impl AsRef<Path>) -> Result<File> {
+    File::create(p)
+}
+
+pub fn append(p: impl AsRef<Path>) -> Result<File> {
+    OpenOptions::new().create(true).append(true).open(p)
+}
+
 pub struct File {
     /// غائبة إن كان مجلداً: فتحه ينجح، وقراءته لا.
     data: Option<Rc<RefCell<Data>>>,

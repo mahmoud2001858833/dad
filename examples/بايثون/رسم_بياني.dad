@@ -1,0 +1,14 @@
+# يحتاج: matplotlib
+# يحفظ رسماً في الملف درجات.png.
+استورد بايثون
+استورد ملفات
+
+متغير matplotlib = بايثون.وحدة("matplotlib")
+# بلا نافذة: نريد ملفاً فقط.
+matplotlib.use("Agg")
+متغير plt = بايثون.وحدة("matplotlib.pyplot")
+
+plt.plot(["Sun"، "Mon"، "Tue"]، [٧٠، ٨٥، ٩٠]، marker = "o")
+plt.ylabel("score")
+plt.savefig("درجات.png")
+اطبع("حُفظ:"، ملفات.موجود("درجات.png"))

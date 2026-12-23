@@ -39,13 +39,16 @@ fn compare(op: CmpOp) -> Op {
 
 /// التعبير ينتج صح أو خطأ دائماً، فلا داعي لفحصه.
 fn is_bool(e: &Expr) -> bool {
-    matches!(
-        e.kind,
-        ExprKind::Bool(_)
-            | ExprKind::Compare { .. }
-            | ExprKind::Logical { .. }
-            | ExprKind::Unary { op: UnOp::Not, .. }
-    )
+    match &e.kind {
+        // مقارنة مصفوفة من بايثون تعطي مصفوفة، أما السؤال عن الوجود والهوية فلا.
+        ExprKind::Compare { rest, .. } => matches!(
+            rest.last(),
+            Some((CmpOp::In | CmpOp::NotIn | CmpOp::Is | CmpOp::IsNot, _))
+        ),
+        ExprKind::Bool(_) | ExprKind::Logical { .. } => true,
+        ExprKind::Unary { op, .. } => *op == UnOp::Not,
+        _ => false,
+    }
 }
 
 impl Compiler<'_> {

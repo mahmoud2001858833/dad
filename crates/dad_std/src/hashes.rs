@@ -71,7 +71,7 @@ mod module {
             }
         };
         let failed = |cx: &Cx, e| os::failed(cx, "قراءة", &path.0, &e);
-        let mut f = dad_host::fs::File::open(&path.0).map_err(|e| failed(cx, e))?;
+        let mut f = dad_host::fs::open(&path.0).map_err(|e| failed(cx, e))?;
         let mut buf = vec![0; 64 << 10];
         loop {
             match f.read(&mut buf).map_err(|e| failed(cx, e))? {

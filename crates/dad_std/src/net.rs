@@ -129,9 +129,7 @@ mod module {
         #[ar("المنفذ")] n: i64,
         #[ar("المهلة")] seconds: Option<f64>,
     ) -> Eval<Value> {
-        if dad_host::IN_BROWSER {
-            return Err(crate::os::needs_device(cx, "الاتصال المباشر بجهاز آخر"));
-        }
+        crate::os::needs_real(cx, "الاتصال المباشر بجهاز آخر")?;
         let n = port(cx, n)?;
         let limit = wait(cx, seconds)?.unwrap_or(Duration::from_secs(3600));
         let place = format!("{host}:{n}");
@@ -282,9 +280,7 @@ mod module {
         #[ar("العنوان")] host: String,
         #[ar("المنفذ")] n: i64,
     ) -> Eval<(Value, i64)> {
-        if dad_host::IN_BROWSER {
-            return Err(crate::os::needs_device(cx, "الاستماع على منفذ"));
-        }
+        crate::os::needs_real(cx, "الاستماع على منفذ")?;
         let n = port(cx, n)?;
         let made = TcpListener::bind((host.as_str(), n)).and_then(|l| {
             l.set_nonblocking(true)?;
@@ -316,9 +312,7 @@ mod module {
         #[ar("العنوان")] host: String,
         #[ar("المنفذ")] n: i64,
     ) -> Eval<(Value, i64)> {
-        if dad_host::IN_BROWSER {
-            return Err(crate::os::needs_device(cx, "الاتصال المباشر بجهاز آخر"));
-        }
+        crate::os::needs_real(cx, "الاتصال المباشر بجهاز آخر")?;
         let n = port(cx, n)?;
         let made = UdpSocket::bind((host.as_str(), n)).and_then(|s| {
             s.set_nonblocking(true)?;

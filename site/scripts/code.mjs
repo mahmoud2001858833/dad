@@ -87,7 +87,7 @@ const pre = (html, dir, label) =>
 const COPY = '<button type="button" class="copy" hidden data-pagefind-ignore>نسخ</button>';
 
 // ما لا يعمل في المتصفح، أو يحتاج ملفاً بجانبه.
-const LOCAL = /^\s*(?:استورد|من)\s+(?:ملفات|مسار|نظام|شبكة|http|توازي|ضغط|سجل)/m;
+const LOCAL = /^\s*(?:استورد|من)\s+(?:ملفات|مسار|نظام|شبكة|http|توازي|ضغط|سجل|بايثون)/m;
 
 export async function dadBlock(code, flags = "", out = null, siblings = []) {
   const word = (k) => flags.match(new RegExp(`(?:^| )${k}=(\\S+)`))?.[1];
@@ -99,7 +99,9 @@ export async function dadBlock(code, flags = "", out = null, siblings = []) {
     ? `<code dir="rtl">${file}.dad</code>`
     : word("أمر") === "test"
       ? 'شغّله بالأمر <code dir="ltr">dad test</code>'
-      : bare.includes("مستمر")
+      : word("أمر") === "grade"
+        ? 'يصحح بها الأمر <code dir="ltr">dad grade</code>'
+        : bare.includes("مستمر")
         ? "يعمل حتى توقفه"
         : "";
   const imports = siblings.some((s) => new RegExp(`(?:استورد|من)\\s+${s}(?!\\S)`).test(code));
@@ -113,10 +115,20 @@ export async function dadBlock(code, flags = "", out = null, siblings = []) {
   return `${html}</figure>`;
 }
 
-export function plainBlock(code, kind) {
-  const latin = kind === "bash" || !arabic.test(code) || /^\s*(dad|def|import) /.test(code);
-  const html = latin ? escape(code) : frames(escape(code));
-  return `<figure class="plain"><div class="bar"><figcaption>${kind === "bash" ? "الطرفية" : ""}</figcaption>${COPY}</div>${pre(html, latin ? "ltr" : "rtl")}</figure>`;
+const NAMES = { bash: "الطرفية", python: "Python", js: "JavaScript" };
+
+/** نصان عربيان متجاوران في سطر لاتيني يتبادلان مكانيهما، إلا إن كان لكل واحد اتجاهه المستقل. */
+const isolated = (code) =>
+  code
+    .split(/("[^"\n]*"|'[^'\n]*'|`[^`\n]*`)/)
+    .map((part, i) => (i % 2 && arabic.test(part) ? `<span dir="auto">${escape(part)}</span>` : escape(part)))
+    .join("");
+
+/** كتلة بغير ضاد، وتحتها ناتجها إن وُجد. */
+export function plainBlock(code, kind, out = null) {
+  const latin = kind in NAMES || !arabic.test(code) || /^\s*(dad|def|import) /.test(code);
+  const html = latin ? isolated(code) : frames(escape(code));
+  return `<figure class="plain"><div class="bar"><figcaption>${NAMES[kind] ?? ""}</figcaption>${COPY}</div>${pre(html, latin ? "ltr" : "rtl")}${out === null ? "" : `<div class="out"><p>الناتج</p>${pre(escape(out), "ltr", "الناتج")}</div>`}</figure>`;
 }
 
 /** شيفرة داخل جملة. نكتب العلامات بأرقامها حتى لا يفهمها Markdown. */

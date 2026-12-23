@@ -1,5 +1,6 @@
 //! القوائم والقواميس والصفوف والمجموعات: المفاتيح، والفهرسة، والتقطيع، والدوال الملحقة.
 
+use crate::foreign::is_foreign;
 use crate::ops::{error, from_big, nearest};
 use crate::raise::Raise;
 use crate::value::{
@@ -67,6 +68,11 @@ impl Runtime {
     pub fn hash(&mut self, v: &Value, span: Span) -> Eval<(u64, bool)> {
         let simple = |h| Ok((h, false));
         match v {
+            Value::Handle(_) if is_foreign(v) => {
+                // قد تساوي قيمة هناك قيمة عندنا، فالجواب من صاحبها.
+                let h = self.ask("hash", &[*v], span)?;
+                Ok((self.hash(&h, span)?.0, true))
+            }
             Value::Unset | Value::Null => simple(hashed(0, 0)),
             Value::Bool(b) => simple(hashed(1, b)),
             Value::Int(n) => simple(hashed(2, n)),
@@ -250,6 +256,9 @@ impl Runtime {
     }
 
     pub fn index(&mut self, o: &Value, i: &Value, obj_at: Span, at: Span) -> Eval<Value> {
+        if is_foreign(o) {
+            return self.ask("index", &[*o, *i], obj_at.to(at));
+        }
         if let Value::Instance(x) = o {
             if let Some(f) = x.class().find(self.syms.get) {
                 return self.call_method(o, &f, obj_at.to(at), [*i]);
@@ -343,6 +352,9 @@ impl Runtime {
     }
 
     pub fn set_index(&mut self, o: &Value, i: Value, v: Value, obj_at: Span, at: Span) -> Eval<()> {
+        if is_foreign(o) {
+            return self.ask("setindex", &[*o, i, v], obj_at.to(at)).map(|_| ());
+        }
         if let Value::Instance(x) = o {
             if let Some(f) = x.class().find(self.syms.set) {
                 self.call_method(o, &f, obj_at.to(at), [i, v])?;
@@ -389,6 +401,9 @@ impl Runtime {
     }
 
     pub fn del_index(&mut self, o: &Value, i: &Value, obj_at: Span, at: Span) -> Eval<()> {
+        if is_foreign(o) {
+            return self.ask("delindex", &[*o, *i], obj_at.to(at)).map(|_| ());
+        }
         let span = obj_at.to(at);
         match o.base() {
             Value::List(l) => {
@@ -466,6 +481,10 @@ impl Runtime {
     }
 
     pub fn slice(&mut self, o: &Value, b: Bounds, at: Span) -> Eval<Value> {
+        if is_foreign(o) {
+            let [a, z, step] = b.map(edge);
+            return self.ask("slice", &[*o, a, z, step], at);
+        }
         let take = |items: &[Value]| -> Vec<Value> {
             let r = Self::picked(&b, items.len());
             (0..r.len()).map(|i| items[r.nth(i) as usize]).collect()
@@ -504,6 +523,15 @@ impl Runtime {
 
     /// `new` غائب عند الحذف.
     pub fn set_slice(&mut self, o: &Value, b: Bounds, new: Option<&Value>, at: Span) -> Eval<()> {
+        if is_foreign(o) {
+            let [a, z, step] = b.map(edge);
+            let all = [*o, a, z, step, new.copied().unwrap_or(Value::Null)];
+            let (what, count) = match new {
+                Some(_) => ("setslice", 5),
+                None => ("delslice", 4),
+            };
+            return self.ask(what, &all[..count], at).map(|_| ());
+        }
         let Value::List(l) = o.base() else {
             return Err(match o.base() {
                 Value::Str(_) | Value::Tuple(_) | Value::Range(_) => self.fixed(o, at),
@@ -660,6 +688,10 @@ impl Runtime {
         .help("تحقق أولاً بـ «في»");
         d.into()
     }
+}
+
+fn edge(n: Option<i64>) -> Value {
+    n.map_or(Value::Null, Value::Int)
 }
 
 fn arg(a: &Args, i: usize) -> Value {

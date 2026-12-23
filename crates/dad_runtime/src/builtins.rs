@@ -1,5 +1,6 @@
 //! الدوال المدمجة ومنشئات الأنواع.
 
+use crate::foreign::is_foreign;
 use crate::generator::{generator, stopped, Resume, Step};
 use crate::heap::Gc;
 use crate::iter::{Iter, IterObj};
@@ -607,7 +608,11 @@ fn attr_name(i: &mut Runtime, a: &Args, name: &str) -> Eval<Symbol> {
 
 fn has_attr(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let name = attr_name(i, a, "لديه_خاصية")?;
-    let found = i.attr_names(&first(a).0).contains(&name);
+    let (o, at) = first(a);
+    if is_foreign(&o) {
+        return Ok(Value::Bool(i.find_attr(&o, name, at)?.is_some()));
+    }
+    let found = i.attr_names(&o).contains(&name);
     Ok(Value::Bool(found))
 }
 
@@ -617,6 +622,7 @@ fn get_attr(i: &mut Runtime, a: &Args) -> Eval<Value> {
     match (i.find_attr(&o, name, a.at(1))?, a.get(2)) {
         (Some(found), _) => Ok(crate::attrs::bind(found)),
         (None, Some(v)) => Ok(*v),
+        (None, None) if is_foreign(&o) => Err(i.no_foreign_attr(&o, name, a.at(1))),
         (None, None) => Err(i.no_attr(&o, name, a.at(1), at)),
     }
 }
@@ -629,7 +635,12 @@ fn set_attr(i: &mut Runtime, a: &Args) -> Eval<Value> {
 }
 
 fn attrs(i: &mut Runtime, a: &Args) -> Eval<Value> {
-    let all = i.attr_names(&first(a).0);
+    let (o, at) = first(a);
+    if is_foreign(&o) {
+        let all = i.foreign_names(&o, at)?;
+        return Ok(Value::list(all.into_iter().map(Value::text).collect()));
+    }
+    let all = i.attr_names(&o);
     let shown = all.iter().map(|s| Value::text(i.names.shown(*s)));
     Ok(Value::list(shown.collect()))
 }
@@ -707,6 +718,7 @@ fn next(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let mut it = match &v {
         Value::Iter(s) if generator(&v).is_none() => Iter::Shared(*s),
         Value::Instance(x) if x.class().find(i.syms.next).is_some() => Iter::User(v),
+        _ if is_foreign(&v) => Iter::User(v),
         _ => {
             return Err(bad_argument(
                 i,
@@ -749,6 +761,7 @@ fn to_bool(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (v, span) = first(a);
     match &v {
         Value::Bool(_) => Ok(v),
+        _ if is_foreign(&v) => i.ask("bool", &[v], span),
         Value::Str(s) => match normalize_ident(s.as_str().trim()).as_str() {
             "صح" => Ok(Value::Bool(true)),
             x if x == normalize_ident("خطأ") => Ok(Value::Bool(false)),
@@ -831,6 +844,9 @@ fn input(i: &mut Runtime, a: &Args) -> Eval<Value> {
 
 fn length(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (v, span) = first(a);
+    if is_foreign(&v) {
+        return i.ask("len", &[v], span);
+    }
     if let Value::Instance(x) = &v {
         if let Some(f) = x.class().find(i.syms.len) {
             let n = i.call_method(&v, &f, span, [])?;
@@ -887,6 +903,7 @@ fn to_int(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (v, span) = first(a);
     match &v {
         Value::Int(_) | Value::BigInt(_) => Ok(v),
+        _ if is_foreign(&v) => i.ask("int", &[v], span),
         Value::Float(f) => Ok(from_big(BigInt::from_f64(f.trunc()).unwrap_or_default())),
         Value::Str(s) => match parse_int(&s.as_str()) {
             Some(n) => Ok(from_big(n)),
@@ -904,6 +921,9 @@ fn to_int(i: &mut Runtime, a: &Args) -> Eval<Value> {
 
 fn to_decimal(i: &mut Runtime, a: &Args) -> Eval<Value> {
     let (v, span) = first(a);
+    if is_foreign(&v) {
+        return i.ask("float", &[v], span);
+    }
     let result = match &v {
         Value::Str(s) => parse_float(&s.as_str()).ok_or_else(|| {
             Box::new(bad_conversion(

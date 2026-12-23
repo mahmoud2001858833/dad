@@ -1,0 +1,14 @@
+Mine سبب ٦
+صح ("سبب"،)
+سبب
+<صنف خطأ_بايثون> NameError
+عاد كما هو: ٧ <صنف خطأ_خاص>
+Error: رقم ٧
+Mine: ذهاباً وإياباً
+ZeroDivisionError: قسمة على صفر
+ZeroDivisionError ok قسمة على صفر
+IndexError ok الفهرس ٠ خارج حدود القائمة
+KeyError ok المفتاح «س» غير موجود في القاموس
+ModuleNotFoundError
+لا يوجد «لا_توجد» في كائن_بايثون
+SyntaxError

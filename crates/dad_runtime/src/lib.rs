@@ -10,6 +10,7 @@ mod call;
 mod class;
 mod collections;
 mod fields;
+mod foreign;
 pub mod generator;
 mod heap;
 mod iter;
@@ -31,6 +32,7 @@ pub use bridge::Native;
 pub use builtins::described;
 pub use builtins::reading_input;
 pub use collections::Bounds;
+pub use foreign::{is_foreign, Foreign, FOREIGN};
 pub use generator::{generator, GenObj, GenState, Resume, Saved, Step};
 pub use heap::{heap, Each, Gc, Heap, Hold, Stats};
 pub use iter::{Iter, IterObj};
@@ -207,6 +209,8 @@ pub struct Runtime {
     pub vm: Machine,
     pub heap: &'static Heap,
     pub events: Events,
+    /// صاحب الكائنات التي من لغة أخرى، إن بدأ عمله.
+    pub foreign: Option<Rc<dyn Foreign>>,
     /// كيف نعرض خطأ لا يوقف البرنامج.
     pub show_error: fn(&SourceMap, &dad_diagnostics::Diagnostic),
     /// هل نطبع سطراً عن كل جمع؟
@@ -222,6 +226,9 @@ fn stack_now() -> usize {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        if let Some(f) = self.foreign.take() {
+            f.close(self);
+        }
         self.heap.closed();
         if self.gc_log {
             let s = self.heap.stats();
@@ -267,6 +274,7 @@ impl Runtime {
             infos: HashMap::new(),
             heap,
             events: Events::default(),
+            foreign: None,
             show_error: |_, d| dad_host::error(&format!("{}\n", d.message)),
             gc_log: dad_host::env::var("DAD_GC_LOG").is_some_and(|v| v == "1"),
             handling: None,
@@ -354,7 +362,7 @@ impl Runtime {
     }
 
     /// ينفذ وحدة مرة واحدة، مهما تكرر طلبها.
-    fn run_module(&mut self, id: ModuleId) -> Eval<()> {
+    pub fn run_module(&mut self, id: ModuleId) -> Eval<()> {
         let i = id.0 as usize;
         if self.modules[i].state != State::Waiting {
             return Ok(());
@@ -526,6 +534,11 @@ impl Runtime {
         let _ = self.out.flush();
     }
 
+    /// من أين تقرأ «اقرأ».
+    pub fn set_input(&mut self, input: ReadLine) {
+        self.input = input;
+    }
+
     pub fn sym(&mut self, name: &str) -> Symbol {
         self.names.intern_as(&normalize_ident(name), name)
     }
@@ -570,6 +583,7 @@ impl Runtime {
             tree,
             vm,
             events,
+            foreign,
             sm: _,
             names: _,
             out: _,
@@ -657,6 +671,9 @@ impl Runtime {
         m.values(ready);
         m.values(waiting.values());
         m.values(tasks.values());
+        if let Some(f) = foreign {
+            m.values(&f.held());
+        }
     }
 
     /// آخر سطر كتبه المستخدم في سلسلة الاستدعاء الحالية، لا سطر من المكتبة القياسية.

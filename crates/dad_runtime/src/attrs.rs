@@ -1,5 +1,6 @@
 //! الخصائص بعد النقطة: القراءة، والكتابة، والدوال المربوطة، و«الأصل».
 
+use crate::foreign::is_foreign;
 use crate::ops::error;
 use crate::raise::Raise;
 use crate::value::{Args, Class, Gc, Layout, NativeFn, Value};
@@ -41,6 +42,7 @@ impl Runtime {
     pub fn method(&mut self, o: &Value, name: (Symbol, Span), at: Span) -> Eval<Method> {
         match self.find_attr(o, name.0, name.1)? {
             Some(found) => Ok(found),
+            None if is_foreign(o) => Err(self.no_foreign_attr(o, name.0, name.1)),
             None => Err(self.no_attr(o, name.0, name.1, at)),
         }
     }
@@ -67,6 +69,9 @@ impl Runtime {
                 if let Some(v) = self.about(o, name) {
                     return Ok(Some((v, None)));
                 }
+            }
+            Value::Handle(_) if is_foreign(o) => {
+                return Ok(self.foreign_attr(o, name, at)?.map(|v| (v, None)));
             }
             Value::Instance(i) if !i.class().has_computed() => {
                 if let Some(v) = i.fields.borrow().get(name) {
@@ -286,6 +291,10 @@ impl Runtime {
                 c.put(name, v);
                 Ok(())
             }
+            Value::Handle(_) if is_foreign(o) => {
+                let name = Value::text(self.names.shown(name));
+                self.ask("setattr", &[*o, name, v], at).map(|_| ())
+            }
             _ => {
                 let what = match o {
                     Value::Module(_) => "وحدة من خارجها".into(),
@@ -303,6 +312,10 @@ impl Runtime {
     }
 
     pub fn del_attr(&mut self, o: &Value, name: (Symbol, Span), obj: Span) -> Eval<()> {
+        if is_foreign(o) {
+            let name = (Value::text(self.names.shown(name.0)), name.1);
+            return self.ask("delattr", &[*o, name.0], name.1).map(|_| ());
+        }
         let removed = match o {
             Value::Instance(i) => i.fields.borrow_mut().remove(name.0),
             _ => None,

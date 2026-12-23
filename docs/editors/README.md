@@ -8,12 +8,13 @@ dad --version
 
 | المحرر | الإعداد |
 |---|---|
+| VS Code | [vscode.md](vscode.md) |
 | Neovim | [neovim.md](neovim.md) |
 | Helix | [helix.md](helix.md) |
 | Sublime Text | [sublime.md](sublime.md) |
 | Zed | [zed.md](zed.md) |
 
-لم تُجرَّب هذه الإعدادات بعد على المحررات نفسها. الخادم مختبر برسائل البروتوكول.
+إضافة VS Code مختبرة على VS Code نفسه. بقية الإعدادات لم تُجرَّب بعد على محرراتها، والخادم مختبر برسائل البروتوكول.
 
 ## ما يعطيه
 

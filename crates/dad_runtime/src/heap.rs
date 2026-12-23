@@ -286,6 +286,9 @@ heap! {
     handles: crate::value::Handle,
 }
 
+/// أكثر ما يجوز أن يبقى حياً، وما يُستدعى إن زاد. للوضع المعزول.
+type Cap = (usize, fn());
+
 #[derive(Default)]
 pub(crate) struct Gauges {
     /// بلغنا الحد، فاجمع عند أقرب نقطة آمنة.
@@ -293,6 +296,7 @@ pub(crate) struct Gauges {
     /// الحي بعد آخر جمع، وما خُصص بعده.
     used: Cell<usize>,
     limit: Cell<usize>,
+    cap: Cell<Option<Cap>>,
     /// يزيد عند كل [`Hold`].
     clock: Cell<u64>,
     /// ما وُلد قبل هذا الوقت لا يُحرَّر الآن.
@@ -363,6 +367,21 @@ impl Heap {
         s.used.set(used);
         if used >= s.limit.get() || cfg!(feature = "gc-stress") {
             s.wanted.set(true);
+            // الحد التالي ضعف الحي، فما فوق ضعف السقف جاء دفعة واحدة ولا ينتظر جمعاً.
+            self.check_cap(used / 2);
+        }
+    }
+
+    /// لا يرجع `over` عادة: ينهي العملية، فلا يلتقطه البرنامج.
+    pub fn set_cap(&self, bytes: usize, over: fn()) {
+        self.state.cap.set(Some((bytes, over)));
+    }
+
+    fn check_cap(&self, live: usize) {
+        if let Some((cap, over)) = self.state.cap.get() {
+            if live > cap {
+                over();
+            }
         }
     }
 
@@ -505,6 +524,7 @@ impl Heap {
         }
         let (live, freed) = self.sweep();
         s.used.set(live.bytes);
+        self.check_cap(live.bytes);
         s.limit.set((live.bytes * 2).max(FIRST_LIMIT));
         let many = m.doubtful > (live.bytes / 2).max(FIRST_LIMIT / 4);
         s.retry.set(if many { barrier } else { 0 });

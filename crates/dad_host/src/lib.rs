@@ -3,6 +3,18 @@
 //! على الجهاز هذه مكتبة Rust القياسية نفسها. وفي المتصفح لا يوجد نظام تشغيل: الملفات في الذاكرة
 //! (`memory`)، والباقي تعطيه الصفحة عبر [`Web`]. بقية المكتبات تستعمل الأسماء من هنا ولا تفرّق.
 
+#[cfg(not(web))]
+pub mod jail;
+/// المتصفح معزول أصلاً.
+#[cfg(web)]
+pub mod jail {
+    pub fn locked() -> bool {
+        false
+    }
+    pub fn refused(_: &std::io::Error) -> bool {
+        false
+    }
+}
 #[cfg(web)]
 mod memory;
 #[cfg(web)]
@@ -21,27 +33,124 @@ pub mod fs {
 
 #[cfg(not(web))]
 pub mod fs {
-    pub use std::fs::*;
+    use crate::jail::{allow, spend};
+    use std::fs;
+    pub use std::fs::{DirEntry, FileType, Metadata, ReadDir};
+    use std::io::{Read, Result, Seek, SeekFrom, Write};
     use std::path::{Path, PathBuf};
 
+    // كل ما يصل إلى ملف يسأل الوضع المعزول أولاً، فلا نصدّر دوال std مباشرة.
+
+    macro_rules! guarded {
+        ($($name:ident -> $out:ty;)*) => {$(
+            pub fn $name(p: impl AsRef<Path>) -> Result<$out> {
+                allow(p.as_ref())?;
+                fs::$name(p)
+            }
+        )*};
+    }
+
+    guarded! {
+        metadata -> Metadata;
+        symlink_metadata -> Metadata;
+        read_dir -> ReadDir;
+        create_dir_all -> ();
+        remove_file -> ();
+        remove_dir -> ();
+        remove_dir_all -> ();
+        read -> Vec<u8>;
+    }
+
+    /// ملف مفتوح، يُحسب ما يُكتب فيه على الوضع المعزول.
+    pub struct File(fs::File);
+
+    impl File {
+        pub fn metadata(&self) -> Result<Metadata> {
+            self.0.metadata()
+        }
+    }
+
+    impl Read for File {
+        fn read(&mut self, to: &mut [u8]) -> Result<usize> {
+            self.0.read(to)
+        }
+        fn read_to_end(&mut self, to: &mut Vec<u8>) -> Result<usize> {
+            self.0.read_to_end(to)
+        }
+    }
+
+    impl Write for File {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+            spend(bytes.len())?;
+            self.0.write(bytes)
+        }
+        fn flush(&mut self) -> Result<()> {
+            self.0.flush()
+        }
+    }
+
+    impl Seek for File {
+        fn seek(&mut self, to: SeekFrom) -> Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
+    pub fn open(p: impl AsRef<Path>) -> Result<File> {
+        allow(p.as_ref())?;
+        fs::File::open(p).map(File)
+    }
+
+    /// ملف فارغ للكتابة، ولو كان موجوداً.
+    pub fn create(p: impl AsRef<Path>) -> Result<File> {
+        allow(p.as_ref())?;
+        fs::File::create(p).map(File)
+    }
+
+    /// للكتابة في آخره، ويُنشأ إن لم يوجد.
+    pub fn append(p: impl AsRef<Path>) -> Result<File> {
+        allow(p.as_ref())?;
+        let mut options = fs::File::options();
+        options.create(true).append(true).open(p).map(File)
+    }
+
+    pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<()> {
+        allow(p.as_ref())?;
+        spend(bytes.as_ref().len())?;
+        fs::write(p, bytes)
+    }
+
+    pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<u64> {
+        allow(from.as_ref())?;
+        allow(to.as_ref())?;
+        spend(fs::metadata(&from)?.len() as usize)?;
+        fs::copy(from, to)
+    }
+
+    pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
+        allow(from.as_ref())?;
+        allow(to.as_ref())?;
+        fs::rename(from, to)
+    }
+
     pub fn is_file(p: &Path) -> bool {
-        p.is_file()
+        allow(p).is_ok() && p.is_file()
     }
 
     pub fn is_dir(p: &Path) -> bool {
-        p.is_dir()
+        allow(p).is_ok() && p.is_dir()
     }
 
     pub fn present(p: &Path) -> bool {
-        p.exists()
+        allow(p).is_ok() && p.exists()
     }
 
-    pub fn absolute(p: &Path) -> std::io::Result<PathBuf> {
+    pub fn absolute(p: &Path) -> Result<PathBuf> {
         std::path::absolute(p)
     }
 
     /// المسار الحقيقي كما يكتبه الناس: ويندوز يضيف إليه `\\\\?\\`، ولا يفهمها المستخدم ولا المحررات.
-    pub fn canonicalize(p: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    pub fn canonicalize(p: impl AsRef<Path>) -> Result<PathBuf> {
+        allow(p.as_ref())?;
         let real = std::fs::canonicalize(p)?;
         Ok(match real.to_str().and_then(super::without_prefix) {
             Some(short) => PathBuf::from(short),

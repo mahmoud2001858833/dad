@@ -6,7 +6,11 @@
 //! - `نصيحة` برنامج يعمل، لكن المدقق ينبه إليه.
 //! - `ملف=اسم` ملف يبقى للبرنامج الذي بعده، ولا يُشغَّل وحده.
 //! - `أمر=test` يُشغَّل بـ `dad test`.
+//! - `أمر=grade` اختبارات معلم، تصحح `الحل.dad` الذي قبلها.
 //! - `مستمر` لا ينتهي وحده، مثل خادم: يُفحص ولا يُشغَّل.
+//! - `بايثون` يحتاج بايثون على الجهاز، و`بايثون=numpy` يحتاج مكتبة فيها. بدونهما يُفحص ولا يُشغَّل.
+//!
+//! وكتل ```python و```js تُشغَّل ببايثون وnode إن وُجدا، ويُقارن ناتجها كذلك.
 
 mod common;
 
@@ -14,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 struct Example {
+    /// dad أو python أو js.
+    lang: &'static str,
     line: usize,
     flags: String,
     input: Vec<String>,
@@ -36,11 +42,17 @@ fn examples(text: &str) -> Vec<Example> {
             .map(|(_, l)| format!("{l}\n"))
             .collect();
         match info.split_once(' ').unwrap_or((info, "")) {
-            ("dad", flags) => {
+            (lang @ ("dad" | "python" | "js"), flags) => {
+                let lang = match lang {
+                    "dad" => "dad",
+                    "python" => "python",
+                    _ => "js",
+                };
                 let typed = flags
                     .split_once("إدخال=\"")
                     .and_then(|(_, r)| r.split_once('"'));
                 all.push(Example {
+                    lang,
                     line: n + 1,
                     flags: flags.split("إدخال=").next().unwrap_or("").to_owned(),
                     input: typed.map_or(vec![], |(t, _)| t.split('|').map(str::to_owned).collect()),
@@ -77,18 +89,87 @@ fn without_typed(shown: &str, input: &[String]) -> String {
     out + rest
 }
 
-fn check(name: &str, e: &Example, dir: &Path) -> Result<(), String> {
+/// برنامج بلغة أخرى يقارنه الكتاب ببرنامج ضاد.
+fn check_other(name: &str, e: &Example) -> Result<(), String> {
+    let place = format!("{name}، السطر {}", e.line);
+    let (program, flag) = match e.lang {
+        "python" => (common::python(&place), "-c"),
+        _ => (node(&place), "-e"),
+    };
+    let Some(program) = program else {
+        return Ok(());
+    };
+    let mut c = Command::new(program);
+    c.args([flag, &e.src])
+        .env("PYTHONUTF8", "1")
+        .env("NO_COLOR", "1");
+    let r = common::finish(&mut c, "");
+    let got = (r.out + &r.err).replace("\r\n", "\n");
+    match &e.output {
+        _ if !r.status.success() => Err(format!("{place}: فشل\n{got}")),
+        Some(want) if *want != got => Err(format!("{place}: الناتج الحقيقي:\n{got}")),
+        _ => Ok(()),
+    }
+}
+
+fn node(place: &str) -> Option<String> {
+    let ok = Command::new("node").arg("--version").output();
+    if ok.is_ok_and(|o| o.status.success()) {
+        return Some("node".into());
+    }
+    common::skipped(&format!("{place} يحتاج node"));
+    None
+}
+
+/// هل نستطيع تشغيل مثال علامته `بايثون` أو `بايثون=مكتبة`؟
+fn has_python(place: &str, flag: &str) -> bool {
+    let Some(python) = common::python(place) else {
+        return false;
+    };
+    let Some(library) = flag.strip_prefix("بايثون=") else {
+        return true;
+    };
+    let found = Command::new(python)
+        .args(["-c", &format!("import {library}")])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !found {
+        let must = std::env::var_os("DAD_TEST_LIBRARIES").is_some();
+        assert!(!must, "{library} مطلوبة هنا");
+        common::skipped(&format!("{place} يحتاج {library}"));
+    }
+    found
+}
+
+/// `files` ما بقي من ملفات الصفحة نفسها قبل هذا المثال.
+fn check(
+    name: &str,
+    e: &Example,
+    dir: &Path,
+    files: &mut Vec<(String, String)>,
+) -> Result<(), String> {
+    if e.lang != "dad" {
+        return check_other(name, e);
+    }
     let run = |args: &[&str], input: &str| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_dad"));
         c.args(args).current_dir(dir).env_remove("DAD_ERROR_FORMAT");
         common::finish(&mut c, input)
     };
     let word = |k: &str| e.flags.split(' ').find_map(|w| w.strip_prefix(k));
+    // مجلد جديد لكل مثال: ما يكتبه برنامج لا يصل إلى الذي بعده.
+    let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).expect("مجلد مؤقت");
+    for (file, src) in files.iter() {
+        std::fs::write(dir.join(file), src).expect("ملف مؤقت");
+    }
     let kept = word("ملف=");
     let file = format!("{}.dad", kept.unwrap_or("برنامج"));
     let file = file.as_str();
     std::fs::write(dir.join(file), &e.src).expect("ملف مؤقت");
+    if kept.is_some() {
+        files.push((file.to_owned(), e.src.clone()));
+    }
     let fail = |why: String| Err(format!("{name}، السطر {}: {why}\n{}", e.line, e.src));
 
     // قبل التشغيل: البرنامج قد يكتب ملفات.
@@ -103,20 +184,24 @@ fn check(name: &str, e: &Example, dir: &Path) -> Result<(), String> {
             return fail(format!("النصائح ليست كما كُتب\n{}", r.err));
         }
     }
+    let wants_python = e.flags.split(' ').find(|w| w.starts_with("بايثون"));
+    let place = format!("{name}، السطر {}", e.line);
+    let skip = wants_python.is_some_and(|f| !has_python(&place, f));
     let typed: String = e.input.iter().map(|l| format!("{l}\n")).collect();
     let r = match word("أمر=") {
+        Some("grade") => run(&["grade", "الحل.dad", file], &typed),
         Some(command) => run(&[command, file], &typed),
-        None if kept.is_some() || e.flags.contains("مستمر") => run(&["check", file], ""),
+        None if skip || kept.is_some() || e.flags.contains("مستمر") => {
+            run(&["check", file], "")
+        }
         None => run(&[file], &typed),
     };
     if r.status.success() == fails {
         return fail(format!("لم ينتهِ كما كُتب\n{}{}", r.out, r.err));
     }
-    if kept.is_none() {
-        std::fs::remove_dir_all(dir).expect("حذف المجلد المؤقت");
-    }
     let got = r.out + &r.err;
     match &e.output {
+        _ if skip => Ok(()),
         Some(want) if without_typed(want, &e.input) != got => {
             fail(format!("الناتج الحقيقي:\n{got}"))
         }
@@ -160,11 +245,10 @@ fn folder(folder: &str, at_least: usize) {
                 wrong.push(format!("{name}: رابط مكسور {link}"));
             }
         }
-        // بقايا فحص سابق فشل، أو ملف من الصفحة السابقة.
-        let _ = std::fs::remove_dir_all(&dir);
+        let mut files = vec![];
         for e in examples(&text) {
             count += 1;
-            wrong.extend(check(&name, &e, &dir).err());
+            wrong.extend(check(&name, &e, &dir, &mut files).err());
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n────\n"));
@@ -173,7 +257,7 @@ fn folder(folder: &str, at_least: usize) {
 
 #[test]
 fn the_book_is_true() {
-    folder("book", 50);
+    folder("book", 110);
 }
 
 #[test]

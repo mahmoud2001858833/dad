@@ -1,0 +1,25 @@
+# يحتاج: requests
+# الخادم هنا على الجهاز نفسه، فالمثال يعمل بلا إنترنت.
+استورد بايثون
+
+بايثون.نفذ("""
+import http.server, threading
+
+class Hello(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.end_headers()
+        self.wfile.write('{{"city": "عمّان", "degrees": 21}}'.encode())
+    def log_message(self, *a): pass
+
+server = http.server.HTTPServer(('127.0.0.1', 0), Hello)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+""")
+# العنوان من بايثون، ففيه أرقام 0-9. النص في ضاد يكتب العدد بالأرقام ٠-٩.
+متغير العنوان = بايثون.احسب("'http://127.0.0.1:%d/' % server.server_port")
+
+متغير requests = بايثون.وحدة("requests")
+متغير الرد = requests.get(العنوان، timeout = ٣٠)
+متغير الطقس = الرد.json()
+اطبع(الرد.status_code، الطقس["city"]، الطقس["degrees"])

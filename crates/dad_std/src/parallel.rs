@@ -454,9 +454,7 @@ mod module {
             queue: queue.clone(),
             roots: Default::default(),
         };
-        if dad_host::IN_BROWSER {
-            return Err(crate::os::needs_device(cx, "العمل على أكثر من نواة"));
-        }
+        crate::os::needs_real(cx, "العمل على أكثر من نواة")?;
         for _ in 0..count {
             let setup = Setup {
                 engine: cx.rt.engine(),

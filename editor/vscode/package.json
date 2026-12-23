@@ -1,0 +1,110 @@
+{
+  "name": "dad-lang",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "dad-lang",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/mahmoud2001858833/dad.git", "directory": "editor/vscode" },
+  "engines": { "vscode": "^1.100.0" },
+  "categories": ["Programming Languages", "Formatters", "Linters", "Snippets"],
+  "keywords": ["arabic", "عربي", "ضاد", "dad", "rtl"],
+  "type": "commonjs",
+  "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "activationEvents": ["workspaceContains:**/ضاد.toml"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "%trust%",
+      "restrictedConfigurations": ["dad.path"]
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "dad",
+        "aliases": ["ضاد", "Dad"],
+        "extensions": [".dad"],
+        "firstLine": "^#!.*\\bdad\\b",
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "dad", "scopeName": "source.dad", "path": "./dist/dad.tmLanguage.json" }
+    ],
+    "snippets": [{ "language": "dad", "path": "./snippets/dad.json" }],
+    "commands": [
+      { "command": "dad.run", "title": "%run%", "category": "ضاد", "icon": "$(play)", "enablement": "isWorkspaceTrusted" },
+      { "command": "dad.test", "title": "%test%", "category": "ضاد", "icon": "$(beaker)", "enablement": "isWorkspaceTrusted" },
+      { "command": "dad.format", "title": "%format%", "category": "ضاد" },
+      { "command": "dad.restart", "title": "%restart%", "category": "ضاد" },
+      { "command": "dad.log", "title": "%log%", "category": "ضاد" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "dad.run", "when": "resourceLangId == dad", "group": "navigation@0" },
+        { "command": "dad.test", "when": "resourceLangId == dad", "group": "navigation@1" }
+      ],
+      "commandPalette": [
+        { "command": "dad.run", "when": "editorLangId == dad" },
+        { "command": "dad.test", "when": "editorLangId == dad" },
+        { "command": "dad.format", "when": "editorLangId == dad" }
+      ]
+    },
+    "keybindings": [
+      { "command": "dad.run", "key": "f5", "when": "editorTextFocus && editorLangId == dad && !inDebugMode" }
+    ],
+    "configuration": {
+      "title": "ضاد",
+      "properties": {
+        "dad.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "%config.path%"
+        },
+        "dad.format.digits": {
+          "type": "string",
+          "enum": ["eastern", "western"],
+          "enumDescriptions": ["%digits.eastern%", "%digits.western%"],
+          "default": "eastern",
+          "scope": "window",
+          "markdownDescription": "%config.digits%"
+        },
+        "dad.run.errorFormat": {
+          "type": "string",
+          "enum": ["full", "simple"],
+          "enumDescriptions": ["%errors.full%", "%errors.simple%"],
+          "default": "full",
+          "scope": "window",
+          "markdownDescription": "%config.errors%"
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[dad]": {
+        "editor.unicodeHighlight.ambiguousCharacters": false,
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build",
+    "bless": "DAD_BLESS=1 vitest run test/language.test.ts",
+    "package": "npm run build && vsce package --no-dependencies --out dist/dad-lang.vsix",
+    "test:vscode": "npm run build && node test/vscode.mjs"
+  },
+  "devDependencies": {
+    "@dad/core": "*",
+    "@types/vscode": "~1.100.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "vscode-languageclient": "^12.0.0"
+  }
+}

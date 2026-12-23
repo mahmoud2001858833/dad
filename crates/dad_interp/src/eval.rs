@@ -71,9 +71,13 @@ impl Tree<'_> {
             ExprKind::Compare { first, rest } => {
                 let mut left_e: &Expr = first;
                 let mut left = self.eval(first)?;
-                for (op, right_e) in rest {
+                for (i, (op, right_e)) in rest.iter().enumerate() {
                     let right = self.eval(right_e)?;
-                    if !self.compare(*op, &left, &right, left_e.span, right_e.span)? {
+                    let v = self.compared(*op, &left, &right, left_e.span, right_e.span)?;
+                    if i + 1 == rest.len() {
+                        return Ok(v);
+                    }
+                    if !self.boolean(&v, left_e.span)? {
                         return Ok(Value::Bool(false));
                     }
                     left = right;

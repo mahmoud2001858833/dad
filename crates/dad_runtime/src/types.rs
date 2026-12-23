@@ -85,6 +85,7 @@ pub struct Types {
     pub coroutine: Gc<Class>,
     pub weak: Gc<Class>,
     pub handle: Gc<Class>,
+    pub foreign: Gc<Class>,
     /// بترتيب [`HIERARCHY`].
     pub errors: Vec<Gc<Class>>,
 }
@@ -133,6 +134,7 @@ impl Types {
             coroutine: make("عملية", Closed, None, &[]),
             weak: make("مرجع_ضعيف", Closed, m("مرجع_ضعيف"), builtins::WEAK),
             handle: make("مقبض", Closed, None, &[]),
+            foreign: make(crate::FOREIGN, Closed, None, &[]),
             errors: vec![],
         };
         for (name, parent) in HIERARCHY {
@@ -181,11 +183,12 @@ impl Types {
             coroutine,
             weak,
             handle,
+            foreign,
             errors,
         } = self;
         for c in [
             null, bool, int, float, str, range, list, tuple, dict, set, function, class, module,
-            iter, generator, coroutine, weak, handle,
+            iter, generator, coroutine, weak, handle, foreign,
         ]
         .into_iter()
         .chain(errors)
@@ -244,6 +247,7 @@ impl Runtime {
                 None => &t.iter,
             },
             Value::Weak(_) => &t.weak,
+            Value::Handle(_) if crate::is_foreign(v) => &t.foreign,
             Value::Handle(_) => &t.handle,
             Value::Instance(i) => return i.class(),
         }

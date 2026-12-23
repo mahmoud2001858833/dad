@@ -24,6 +24,10 @@ pub struct Timed {
 }
 
 impl Timed {
+    pub fn id(&self) -> u32 {
+        self.child.lock().unwrap().id()
+    }
+
     pub fn spawn(command: &mut Command, limit: Duration) -> (Timed, Child3) {
         let mut child = command.spawn().expect("تعذر تشغيل dad");
         let pipes = Child3 {
@@ -123,4 +127,47 @@ pub fn finish_in(command: &mut Command, input: &str, limit: Duration) -> Ran {
 /// المسار الحقيقي كما تعرضه ضاد، بلا بادئة ويندوز.
 pub fn real(p: impl AsRef<Path>) -> PathBuf {
     dad_host::fs::canonicalize(p).expect("مسار موجود")
+}
+
+pub fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// يُكتب مباشرة لا بـ `eprintln!`، لأن `cargo test` يخفي ما تطبعه الاختبارات الناجحة.
+pub fn skipped(what: &str) {
+    let _ = writeln!(std::io::stderr(), "تُخطي: {what}");
+}
+
+/// بايثون التي ستجدها ضاد، أو None بعد أن نكتب أن الاختبار تُخطي.
+pub fn python(test: &str) -> Option<String> {
+    let mut all = vec!["python3".to_owned(), "python".to_owned()];
+    all.splice(0..0, std::env::var("DAD_PYTHON"));
+    let check = "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)";
+    let found = all.into_iter().find(|p| {
+        let r = Command::new(p).args(["-c", check]).output();
+        r.is_ok_and(|o| o.status.success())
+    });
+    if found.is_none() {
+        let must = std::env::var("DAD_TEST_PYTHON").is_ok_and(|v| v == "required");
+        assert!(!must, "بايثون 3.8 أو أحدث مطلوبة هنا، ولم توجد");
+        skipped(&format!("{test} يحتاج بايثون 3.8 أو أحدث"));
+    }
+    found
+}
+
+/// مجلد مؤقت يُحذف في النهاية.
+pub struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn new(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("dad-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("مجلد مؤقت");
+        Scratch(real(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

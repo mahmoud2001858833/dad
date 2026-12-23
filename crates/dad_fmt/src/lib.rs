@@ -229,7 +229,7 @@ impl Formatter<'_> {
             tokens = before;
         }
         let first = &tokens[0].kind;
-        let closes = matches!(first, KwEnd | KwElse | KwCatch | KwFinally);
+        let closes = matches!(first, KwEnd | KwElse | KwCatch | KwFinally | KwCase);
         let was_class = if closes { self.blocks.pop() } else { None };
         let in_class = self.blocks.last() == Some(&true);
         let operator = in_class && self.speller().raw(&tokens[0]) == "عامل" && tokens.len() > 1;
@@ -245,9 +245,10 @@ impl Formatter<'_> {
         self.line(&all[0], &text, closes);
         self.last_end = all[all.len() - 1].span.end as usize;
         let opens = match first {
-            KwIf | KwWhile | KwFor | KwTry | KwWith | KwClass => true,
+            KwIf | KwWhile | KwFor | KwTry | KwWith | KwMatch | KwClass => true,
             KwFunc => tokens.get(1).is_some_and(|t| t.kind != LParen),
-            KwElse | KwCatch | KwFinally => true,
+            KwAsync => tokens.get(1).is_some_and(|t| t.kind == KwFunc),
+            KwElse | KwCatch | KwFinally | KwCase => true,
             _ => operator,
         };
         if opens {

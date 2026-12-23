@@ -142,6 +142,10 @@ fn interrupted() -> Arc<AtomicBool> {
     FLAG.get_or_init(Arc::default).clone()
 }
 
+pub fn was_interrupted() -> bool {
+    interrupted().load(Ordering::Relaxed)
+}
+
 /// الضغطة الأولى على Ctrl+C توقف البرنامج عند أقرب نقطة آمنة، والثانية فوراً.
 pub fn watch_interrupt() {
     let flag = interrupted();

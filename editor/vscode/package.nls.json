@@ -1,0 +1,17 @@
+{
+  "displayName": "Dad (ضاد): Arabic programming language",
+  "description": "Highlighting, errors, completion, formatting and running for .dad files",
+  "trust": "Running programs, and a dad path set by the folder, need a trusted folder.",
+  "run": "Run File",
+  "test": "Run Tests",
+  "format": "Format File",
+  "restart": "Restart Language Server",
+  "log": "Show Language Server Log",
+  "config.path": "Path to the `dad` program. Leave empty to look in `PATH`, then `~/.cargo/bin`.",
+  "config.digits": "Digits used by the formatter.",
+  "digits.eastern": "٠١٢٣٤٥٦٧٨٩",
+  "digits.western": "0123456789",
+  "config.errors": "How errors look when a program runs.",
+  "errors.full": "Message with the source line and help",
+  "errors.simple": "One short line"
+}

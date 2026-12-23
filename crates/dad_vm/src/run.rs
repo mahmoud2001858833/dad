@@ -74,13 +74,13 @@ impl Vm<'_> {
                         }
                     }
                     let (b, a) = (self.pop(), self.pop());
-                    let v = ok!(self.compare($op, &a, &b, at!(0), at!(1)));
-                    self.push(Value::Bool(v));
+                    let v = ok!(self.compared($op, &a, &b, at!(0), at!(1)));
+                    self.push(v);
                 }};
                 ($op:expr) => {{
                     let (b, a) = (self.pop(), self.pop());
-                    let v = ok!(self.compare($op, &a, &b, at!(0), at!(1)));
-                    self.push(Value::Bool(v));
+                    let v = ok!(self.compared($op, &a, &b, at!(0), at!(1)));
+                    self.push(v);
                 }};
             }
             macro_rules! condition {

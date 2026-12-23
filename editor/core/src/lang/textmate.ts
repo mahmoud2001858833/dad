@@ -10,7 +10,7 @@ const NAME = "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*";
 const forms = (word: string) =>
   [...word].map((c) => (c === "ا" ? "[اأإآٱ]" : c === "ي" ? "[يى]" : c) + MARKS).join("");
 
-const anyOf = (words: Iterable<string>) => {
+export const anyOf = (words: Iterable<string>) => {
   // الأطول أولاً، حتى لا تسبق كلمةٌ كلمةً تبدأ بها.
   const all = [...words].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
   return `(?<!${EDGE})(?:${all.map(forms).join("|")})(?!${EDGE})`;

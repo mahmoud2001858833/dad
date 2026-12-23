@@ -1,5 +1,6 @@
 //! تحويل القيم إلى نص: نص() لما يراه القارئ، وتمثيل() لما يُكتب في الشيفرة.
 
+use crate::foreign::is_foreign;
 use crate::ops::error;
 use crate::text::quoted;
 use crate::value::{Gc, Instance, Value};
@@ -26,11 +27,15 @@ impl Runtime {
                 }
                 self.repr(v, span)
             }
+            Value::Handle(_) if is_foreign(v) => self.foreign_text("str", v, span),
             _ => self.repr(v, span),
         }
     }
 
     pub fn repr(&mut self, v: &Value, span: Span) -> Eval<String> {
+        if is_foreign(v) {
+            return self.foreign_text("repr", v, span);
+        }
         if let Some(s) = v.simple(self.western) {
             return Ok(s);
         }

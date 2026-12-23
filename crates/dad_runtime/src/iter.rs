@@ -1,5 +1,6 @@
 //! المرور على العناصر: مكان واحد يعرف كيف نمر على كل نوع.
 
+use crate::foreign::is_foreign;
 use crate::generator::{generator, GenObj, Resume, Step};
 use crate::heap::{Each, Gc, Heap, Marker, Pool, Trace};
 use crate::ops::{error, from_big};
@@ -20,7 +21,7 @@ pub enum Iter {
     Set(Gc<SetObj>, usize, bool),
     /// مكرر يستعمله أكثر من مكان، ويتذكر أين وصل.
     Shared(Gc<IterObj>),
-    /// كائن يعرّف «التالي».
+    /// كائن يعرّف «التالي»، أو مكرر من لغة أخرى.
     User(Value),
     Generator(Gc<GenObj>),
     /// الدالة، ومصدر ما نعطيها.
@@ -202,6 +203,9 @@ impl Runtime {
                 return Ok(Iter::User(*over));
             }
         }
+        if is_foreign(over) {
+            return self.ask("iter", &[*over], span).map(Iter::User);
+        }
         let count = |locks: &std::cell::Cell<u32>| {
             if lock {
                 locks.set(locks.get() + 1);
@@ -367,6 +371,9 @@ impl Runtime {
     }
 
     fn advance_user(&mut self, v: Value, span: Span) -> Eval<Option<Value>> {
+        if is_foreign(&v) {
+            return self.foreign_next(&v, span);
+        }
         let trusted = self.heap.trusted();
         let Some(f) = self.class_of(&v).find(self.syms.next) else {
             return Ok(None);
@@ -386,6 +393,12 @@ impl Runtime {
                 return Err(crate::ops::too_many(span))
             }
             _ => {}
+        }
+        if is_foreign(over) {
+            // كلها في رسالة واحدة.
+            if let Value::List(l) = self.ask("list", &[*over], span)? {
+                return Ok(l.data.borrow().clone());
+            }
         }
         let it = self.iterate(over, span, false)?;
         match &it {

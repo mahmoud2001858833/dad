@@ -1,5 +1,6 @@
 //! ما تحتاجه جملة «مع» في المحركين.
 
+use crate::foreign::is_foreign;
 use crate::ops::error;
 use crate::raise::Raise;
 use crate::value::Value;
@@ -10,6 +11,13 @@ use dad_span::Span;
 impl Runtime {
     /// دالتا «دخول» و«خروج» مربوطتين بالكائن. نتأكد من الاثنتين قبل استدعاء أي منهما.
     pub fn managed(&mut self, v: &Value, at: Span) -> Eval<(Value, Value)> {
+        if is_foreign(v) {
+            if let Value::Tuple(t) = self.ask("managed", &[*v], at)? {
+                if let [enter, exit] = t.get()[..] {
+                    return Ok((enter, exit));
+                }
+            }
+        }
         let class = self.class_of(v);
         let (enter, exit) = (class.find(self.syms.enter), class.find(self.syms.exit));
         let missing = match (enter, exit) {

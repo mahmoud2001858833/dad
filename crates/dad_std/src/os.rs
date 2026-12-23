@@ -2,7 +2,7 @@
 
 use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_runtime::bridge::Cx;
-use dad_runtime::Raise;
+use dad_runtime::{Eval, Raise};
 use std::io::{Error, ErrorKind};
 use std::path::Path;
 
@@ -23,6 +23,15 @@ fn name(path: &Path) -> String {
 /// `verb` ما كنا نحاوله، مثل «قراءة».
 pub fn failed(cx: &Cx, verb: &str, path: &Path, e: &Error) -> Box<Raise> {
     let (name, place) = (name(path), place(path));
+    if dad_host::jail::refused(e) {
+        return forbidden(
+            cx,
+            &match e.kind() {
+                ErrorKind::StorageFull => "كتابة كل هذه البيانات".into(),
+                _ => format!("الوصول إلى «{name}»"),
+            },
+        );
+    }
     let made = |m: String, class| -> (Diagnostic, &'static str) {
         let d = cx.error(ErrorCode::FILE_ACTION, m, &format!("مشكلة في ال{verb}"));
         (d, class)
@@ -73,8 +82,34 @@ pub fn failed(cx: &Cx, verb: &str, path: &Path, e: &Error) -> Box<Raise> {
     Box::<Raise>::from(d).class(class)
 }
 
-/// ما لا يستطيع المتصفح إعطاءه. `what` مثل «الاستماع على منفذ».
-pub fn needs_device(cx: &Cx, what: &str) -> Box<Raise> {
+/// ما يحتاج الجهاز كله: لا يعطيه المتصفح ولا الوضع المعزول. `what` مثل «الاستماع على منفذ».
+pub fn needs_real(cx: &Cx, what: &str) -> Eval<()> {
+    if dad_host::IN_BROWSER {
+        return Err(needs_device(cx, what));
+    }
+    not_jailed(cx, what)
+}
+
+/// ما يعطيه المتصفح، ولا يعطيه الوضع المعزول.
+pub fn not_jailed(cx: &Cx, what: &str) -> Eval<()> {
+    match dad_host::jail::locked() {
+        true => Err(forbidden(cx, what)),
+        false => Ok(()),
+    }
+}
+
+fn forbidden(cx: &Cx, what: &str) -> Box<Raise> {
+    let d = cx
+        .error(
+            ErrorCode::SANDBOX,
+            format!("{what} ممنوع في الوضع المعزول"),
+            "لا يُسمح به هنا",
+        )
+        .help("في هذا الوضع يستعمل البرنامج ملفات مجلده فقط، وما يكتبه فيها محدود، بلا شبكة ولا برامج أخرى");
+    Box::<Raise>::from(d).class("خطأ_صلاحيات")
+}
+
+fn needs_device(cx: &Cx, what: &str) -> Box<Raise> {
     let d = cx
         .error(
             ErrorCode::NOT_IN_BROWSER,

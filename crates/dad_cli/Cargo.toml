@@ -28,12 +28,12 @@ dad_types.workspace = true
 dad_lsp.workspace = true
 rustyline.workspace = true
 ctrlc.workspace = true
+dad_host.workspace = true
+serde_json.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
-dad_host.workspace = true
 dad_doc.workspace = true
-serde_json.workspace = true
 
 [features]
 gc-stress = ["dad_lsp/gc-stress", "dad_std/gc-stress", "dad_runtime/gc-stress", "dad_vm/gc-stress", "dad_interp/gc-stress"]

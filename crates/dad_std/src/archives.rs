@@ -108,11 +108,11 @@ mod module {
         // نفتح المصادر قبل أن نمحو الأرشيف القديم.
         for (p, _) in &all {
             if !fs::is_dir(p) {
-                File::open(p).map_err(|e| os::failed(cx, "قراءة", p, &e))?;
+                fs::open(p).map_err(|e| os::failed(cx, "قراءة", p, &e))?;
             }
         }
         let bad = |cx: &Cx, e: &io::Error| os::failed(cx, "كتابة", &to.0, e);
-        let f = File::create(&to.0).map_err(|e| bad(cx, &e))?;
+        let f = fs::create(&to.0).map_err(|e| bad(cx, &e))?;
         let mut z = ZipWriter::new(BufWriter::new(f));
         let mut count = 0;
         for (p, name) in &all {
@@ -124,7 +124,7 @@ mod module {
             };
             made.map_err(|e| bad(cx, &io::Error::other(e)))?;
             if !fs::is_dir(p) {
-                let mut f = File::open(p).map_err(|e| os::failed(cx, "قراءة", p, &e))?;
+                let mut f = fs::open(p).map_err(|e| os::failed(cx, "قراءة", p, &e))?;
                 copy(cx, &mut f, &mut z)?.map_err(|e| bad(cx, &e))?;
                 count += 1;
             }
@@ -135,7 +135,7 @@ mod module {
     }
 
     fn open(cx: &Cx, path: &Path) -> Eval<ZipArchive<BufReader<File>>> {
-        let f = File::open(path).map_err(|e| os::failed(cx, "قراءة", path, &e))?;
+        let f = fs::open(path).map_err(|e| os::failed(cx, "قراءة", path, &e))?;
         ZipArchive::new(BufReader::new(f)).map_err(|e| damaged(cx, path, &e))
     }
 
@@ -234,7 +234,7 @@ mod module {
             if let Some(parent) = to.parent() {
                 fs::create_dir_all(parent).map_err(|e| bad(cx, &e))?;
             }
-            let mut out = BufWriter::new(File::create(&to).map_err(|e| bad(cx, &e))?);
+            let mut out = BufWriter::new(fs::create(&to).map_err(|e| bad(cx, &e))?);
             copy(cx, &mut f, &mut out)?.map_err(|e| match e.raw_os_error() {
                 Some(_) => bad(cx, &e),
                 None => damaged(cx, &path.0, &ZipError::Io(e)),
@@ -254,10 +254,10 @@ mod module {
     fn gzip(
         cx: &mut Cx, #[ar("المصدر")] from: PathArg, #[ar("الوجهة")] to: PathArg
     ) -> Eval<()> {
-        let mut f = File::open(&from.0).map_err(|e| os::failed(cx, "قراءة", &from.0, &e))?;
+        let mut f = fs::open(&from.0).map_err(|e| os::failed(cx, "قراءة", &from.0, &e))?;
         same(cx, &from.0, &to.0)?;
         let bad = |cx: &Cx, e: &io::Error| os::failed(cx, "كتابة", &to.0, e);
-        let out = File::create(&to.0).map_err(|e| bad(cx, &e))?;
+        let out = fs::create(&to.0).map_err(|e| bad(cx, &e))?;
         let mut z = GzEncoder::new(BufWriter::new(out), Compression::default());
         copy(cx, &mut f, &mut z)?.map_err(|e| bad(cx, &e))?;
         z.finish()
@@ -284,7 +284,7 @@ mod module {
     fn gunzip(
         cx: &mut Cx, #[ar("المصدر")] from: PathArg, #[ar("الوجهة")] to: PathArg
     ) -> Eval<()> {
-        let f = File::open(&from.0).map_err(|e| os::failed(cx, "قراءة", &from.0, &e))?;
+        let f = fs::open(&from.0).map_err(|e| os::failed(cx, "قراءة", &from.0, &e))?;
         same(cx, &from.0, &to.0)?;
         let mut z = MultiGzDecoder::new(BufReader::new(f));
         if z.header().is_none() {
@@ -292,7 +292,7 @@ mod module {
             return Err(bad_format(cx, m, "تعذر فكه").into());
         }
         let bad = |cx: &Cx, e: &io::Error| os::failed(cx, "كتابة", &to.0, e);
-        let mut out = BufWriter::new(File::create(&to.0).map_err(|e| bad(cx, &e))?);
+        let mut out = BufWriter::new(fs::create(&to.0).map_err(|e| bad(cx, &e))?);
         copy(cx, &mut z, &mut out)?.map_err(|e| match e.raw_os_error() {
             Some(_) => bad(cx, &e),
             None => bad_format(cx, format!("«{}» تالف", from.0.display()), "تعذر فكه").into(),

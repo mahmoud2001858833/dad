@@ -85,6 +85,7 @@ mod module {
         body: Option<String>,
         wait: f64,
     ) -> Eval<Request> {
+        crate::os::not_jailed(cx, "الاتصال بالشبكة")?;
         let wait = Duration::try_from_secs_f64(wait)
             .ok()
             .filter(|w| !w.is_zero());
@@ -220,9 +221,7 @@ mod module {
                 .error(ErrorCode::BAD_ARGUMENT, "رقم المنفذ من ٠ إلى ٦٥٥٣٥", "هنا")
                 .into());
         };
-        if dad_host::IN_BROWSER {
-            return Err(crate::os::needs_device(cx, "الاستماع على منفذ"));
-        }
+        crate::os::needs_real(cx, "الاستماع على منفذ")?;
         let server = Server::open(&host, port).map_err(|kind| {
             let (m, help) = match kind {
                 Some(std::io::ErrorKind::AddrInUse) => (

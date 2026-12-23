@@ -1,5 +1,6 @@
 //! العمليات على القيم. لا تحويل صامت بين الأنواع: ما ليس له معنى واضح خطأ.
 
+use crate::foreign::is_foreign;
 use crate::raise::Raise;
 use crate::value::{same, KeySet, Shared, Value};
 use crate::{Eval, Runtime};
@@ -100,6 +101,9 @@ impl Runtime {
                 return self.answer(&v, "عامل ==", span);
             }
         }
+        if is_foreign(a) || is_foreign(b) {
+            return self.foreign_test(CmpOp::Eq, a, b, span);
+        }
         if same(a, b) {
             return Ok(!matches!((a, b), (Value::Float(x), _) if x.is_nan()));
         }
@@ -192,6 +196,9 @@ impl Runtime {
         }
         if let Some(f) = self.defined(a, &operator(op.text())) {
             return self.call_method(a, &f, span, [*b]);
+        }
+        if is_foreign(a) || is_foreign(b) {
+            return self.foreign_binary(op, a, b, span);
         }
         match (op, a.base(), b.base()) {
             (BinOp::Add, Value::Str(x), Value::Str(y)) => {
@@ -458,6 +465,9 @@ impl Runtime {
                 return self.answer(&v, &name, span);
             }
         }
+        if is_foreign(a) || is_foreign(b) {
+            return self.foreign_test(op, a, b, span);
+        }
         let pair = match (a.base(), b.base()) {
             (Value::Str(x), Value::Str(y)) => return Ok(test(x.as_str().cmp(&*y.as_str()))),
             (Value::List(x), Value::List(y)) => {
@@ -534,6 +544,9 @@ impl Runtime {
                 return self.answer(&v, "يحتوي", inside_at);
             }
         }
+        if is_foreign(inside) {
+            return self.foreign_contains(inside, item, inside_at);
+        }
         match (inside.base(), item) {
             (Value::Str(s), Value::Str(part)) => Ok(s.as_str().contains(&*part.as_str())),
             (Value::Str(_), _) => Err(error(
@@ -601,6 +614,9 @@ impl Runtime {
                 return self.call_method(v, &f, span, []);
             }
         }
+        if is_foreign(v) {
+            return self.ask(if negative { "neg" } else { "pos" }, &[*v], span);
+        }
         match v {
             _ if v.is_number() && !negative => Ok(*v),
             Value::Int(n) => Ok(n
@@ -628,6 +644,12 @@ impl Runtime {
         }
         let d = error(ErrorCode::CONDITION_NOT_BOOL, "الشرط يجب أن يكون صح أو خطأ")
             .label(at, format!("هذه القيمة {}", v.described()));
+        if is_foreign(v) {
+            return Err(d
+                .help("مقارنة مصفوفة تعطي جواباً لكل عنصر. لجواب واحد ضعها بين قوسين وبعدها .any() أو .all()")
+                .help("ولغير المصفوفات: منطقي(القيمة)")
+                .into());
+        }
         let Some(shown) = name_of(at, self) else {
             return Err(d.help("اكتب مقارنة، مثل: العمر > ١٨").into());
         };

@@ -3,8 +3,8 @@
 use crate::Vm;
 use dad_bytecode::{ArgKind, FuncKind, Op};
 use dad_runtime::{
-    Args, Body, Class, Code, Eval, Frame, FrameKind, Func, Function, Gc, NativeFn, Spans, Up,
-    Upvalue, Value,
+    is_foreign, Args, Body, Class, Code, Eval, Frame, FrameKind, Func, Function, Gc, NativeFn,
+    Spans, Up, Upvalue, Value,
 };
 use dad_span::Span;
 use std::cell::Cell;
@@ -125,6 +125,16 @@ impl Vm<'_> {
                         }
                     }
                 }
+                other if is_foreign(&other) => {
+                    let mut values = self.values_from(first);
+                    self.vm.stack.truncate(at);
+                    let mut a = Args::inner(site.span, &values);
+                    a.spans = Spans::Site(&site.args);
+                    let result = self.call_with(&other, None, a);
+                    self.recycle(&mut values);
+                    self.push(result?);
+                    return Ok(Next::Same);
+                }
                 other => match self.callable(&other) {
                     Some(f) => {
                         func = f;
@@ -240,6 +250,11 @@ impl Vm<'_> {
                             return Ok(Next::Same);
                         }
                     }
+                }
+                other if is_foreign(&other) => {
+                    let v = self.call_with(&other, None, a)?;
+                    self.push(v);
+                    return Ok(Next::Same);
                 }
                 other => match self.callable(&other) {
                     Some(f) => {

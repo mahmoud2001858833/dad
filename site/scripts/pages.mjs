@@ -55,7 +55,7 @@ async function convert(text, from) {
     }
     const [code, end] = block(i);
     i = end;
-    if (fence[1] !== "dad") {
+    if (!["dad", "python", "js"].includes(fence[1])) {
       out.push("", fence[1] ? plainBlock(code, fence[1]) : await dadBlock(code), "");
       continue;
     }
@@ -63,6 +63,10 @@ async function convert(text, from) {
     while (lines[next] === "") next++;
     let shown = null;
     if (lines[next] === "```output") [shown, i] = block(next);
+    if (fence[1] !== "dad") {
+      out.push("", plainBlock(code, fence[1], shown), "");
+      continue;
+    }
     out.push("", await dadBlock(code, fence[2], shown, siblings), "");
     const kept = fence[2].match(/ملف=(\S+)/);
     if (kept) siblings = [...siblings, kept[1]];

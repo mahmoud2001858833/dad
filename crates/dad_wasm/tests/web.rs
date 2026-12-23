@@ -328,6 +328,8 @@ fn nothing_reaches_the_device() {
     let allowed = [
         "background.rs",
         "parallel.rs",
+        "link.rs",
+        "python.rs",
         "net.rs",
         "system.rs",
         "http.rs",
@@ -345,6 +347,10 @@ fn nothing_reaches_the_device() {
                 "std::thread::",
                 "std::fs::",
                 "std::env::v",
+                // تتجاوز الوضع المعزول.
+                " File::open(",
+                " File::create(",
+                "OpenOptions",
             ];
             for bad in clock {
                 let own = bad == "Instant::now()" && text.contains("dad_host::time");

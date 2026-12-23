@@ -16,6 +16,17 @@ mod module {
         static CHANGED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
     }
 
+    /// ما غيّره البرنامج، لكل عملية يشغّلها.
+    pub fn changed() -> BTreeMap<String, String> {
+        CHANGED.with_borrow(Clone::clone)
+    }
+
+    pub fn env_var(name: &str) -> Option<String> {
+        CHANGED
+            .with_borrow(|c| c.get(name).cloned())
+            .or_else(|| dad_host::env::var(name))
+    }
+
     /// ما كُتب بعد اسم الملف في الأمر.
     #[dad_value("معاملات")]
     fn args(rt: &mut Runtime) -> Value {
@@ -81,11 +92,10 @@ mod module {
         other: Value,
     ) -> Eval<Value> {
         let _ = cx;
-        let changed = CHANGED.with_borrow(|c| c.get(&name).cloned());
-        let found = changed.or_else(|| match name.is_empty() || name.contains(['=', '\0']) {
+        let found = match name.is_empty() || name.contains(['=', '\0']) {
             true => None,
-            false => dad_host::env::var(&name),
-        });
+            false => env_var(&name),
+        };
         Ok(found.map_or(other, Value::text))
     }
 
@@ -172,18 +182,15 @@ mod module {
         input: String,
     ) -> Eval<Value> {
         use std::process::{Command, Stdio};
-        if dad_host::IN_BROWSER {
-            return Err(os::needs_device(cx, "تشغيل أمر آخر"));
-        }
+        os::needs_real(cx, "تشغيل أمر آخر")?;
         let Some((program, args)) = command.split_first() else {
             return Err(cx
                 .invalid(0, "الأمر قائمة فارغة", "ينقص اسم البرنامج")
                 .into());
         };
-        let changed = CHANGED.with_borrow(Clone::clone);
         let child = Command::new(program)
             .args(args)
-            .envs(changed)
+            .envs(changed())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -219,4 +226,4 @@ mod module {
     }
 }
 
-pub use module::MODULE;
+pub use module::{changed, env_var, MODULE};

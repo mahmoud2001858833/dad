@@ -1,7 +1,9 @@
 //! الأمر `dad`: تشغيل البرامج وفحصها، وأوامر تشخيصية للمطورين.
 
+mod bridge;
 mod doc;
 mod files;
+mod grade;
 mod repl;
 mod session;
 mod test;
@@ -111,6 +113,12 @@ enum Command {
     /// تشغيل دوال «اختبار_*» في ملفات «اختبار_*.dad»
     #[command(help_template = SUB_HELP, override_usage = "dad test [خيارات] [ملف أو مجلد]")]
     Test(Paths),
+    /// تصحيح حل طالب باختبارات المعلم في وضع معزول، وإعطاؤه درجة
+    #[command(help_template = SUB_HELP, override_usage = "dad grade [خيارات] <حل> <اختبارات>")]
+    Grade(grade::GradeInput),
+    /// اختبار واحد في عملية معزولة، يشغّلها dad grade
+    #[command(hide = true)]
+    GradeOne,
     /// شرح خطأ برمزه، مثل: dad explain ض٠٣٠١
     #[command(help_template = SUB_HELP, override_usage = "dad explain <رمز>")]
     Explain {
@@ -136,6 +144,9 @@ enum Command {
         #[arg(long, hide = true)]
         stdio: bool,
     },
+    /// يشغّله import dad في بايثون، ويتحدث معه عبر stdin وstdout
+    #[command(hide = true, help_template = SUB_HELP, override_usage = "dad python-bridge")]
+    PythonBridge,
     /// طباعة رموز المحلل اللفظي (للمطورين)
     #[command(help_template = SUB_HELP, override_usage = "dad tokens [خيارات] <ملف>")]
     Tokens(Input),
@@ -280,6 +291,8 @@ fn real_main() -> ExitCode {
         Command::Lint(p) => files::lint_command(p, opts),
         Command::Typecheck(p) => files::types_command(p, opts),
         Command::Test(p) => test::test_command(p, opts),
+        Command::Grade(i) => grade::grade_command(i, opts),
+        Command::GradeOne => grade::child_command(opts),
         Command::Doc { what, out } => doc::doc_command(what, &out, opts),
         Command::Lsp { .. } => match dad_lsp::stdio() {
             Ok(()) => ExitCode::SUCCESS,
@@ -288,6 +301,7 @@ fn real_main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::PythonBridge => bridge::bridge_command(opts),
         Command::Tokens(i) => tokens_command(i, opts),
         Command::Ast(i) => ast_command(i, opts),
         Command::Dis(i) => dis_command(i, opts),

@@ -5,7 +5,7 @@ mod module {
     use crate::encoding::{Encoding, NAMES};
     use crate::os;
     use dad_diagnostics::ErrorCode;
-    use dad_host::fs::{self, File, OpenOptions};
+    use dad_host::fs::{self, File};
     use dad_runtime::bridge::{Cx, PathArg};
     use dad_runtime::{Eval, Gc, Handle, Value};
     use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -120,14 +120,12 @@ mod module {
         let fresh = !append || fs::metadata(path).map_or(true, |m| m.len() == 0);
         // نرمّز قبل أن نفتح، فلا يضيع المحتوى القديم إن تعذر الترميز.
         let bytes = e.encode(text, fresh).map_err(|c| unencodable(cx, c))?;
-        let mut options = OpenOptions::new();
-        options.create(true).write(true);
-        if append {
-            options.append(true);
+        let f = if append {
+            fs::append(path)
         } else {
-            options.truncate(true);
-        }
-        let mut f = options.open(path).map_err(|x| failed(&x))?;
+            fs::create(path)
+        };
+        let mut f = f.map_err(|x| failed(&x))?;
         f.write_all(&bytes).map_err(|x| failed(&x))
     }
 
@@ -392,7 +390,7 @@ mod module {
         let failed = |verb: &str, x: &std::io::Error| os::failed(cx, verb, &path, x);
         let what = match dad_lexer::normalize_ident(&mode).as_str() {
             "قراءة" if e == Encoding::Utf8 => {
-                let f = File::open(&path).map_err(|x| failed("قراءة", &x))?;
+                let f = fs::open(&path).map_err(|x| failed("قراءة", &x))?;
                 if fs::is_dir(&path) {
                     return Err(failed("قراءة", &std::io::ErrorKind::IsADirectory.into()));
                 }
@@ -405,12 +403,11 @@ mod module {
             }
             "قراءة" => What::Text(read_all(cx, &path, e)?, 0),
             "كتابة" => {
-                let f = File::create(&path).map_err(|x| failed("كتابة", &x))?;
+                let f = fs::create(&path).map_err(|x| failed("كتابة", &x))?;
                 What::Write(BufWriter::new(f), true)
             }
             "اضافة" => {
-                let f = OpenOptions::new().create(true).append(true).open(&path);
-                let f = f.map_err(|x| failed("كتابة", &x))?;
+                let f = fs::append(&path).map_err(|x| failed("كتابة", &x))?;
                 let fresh = f.metadata().map_or(true, |m| m.len() == 0);
                 What::Write(BufWriter::new(f), fresh)
             }

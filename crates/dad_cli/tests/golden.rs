@@ -567,6 +567,9 @@ fn explanations_are_true() {
         if code == "ض٠٥٠٦" {
             continue;
         }
+        if code == "ض٠٥٠٧" && common::python("explanations_are_true: ض٠٥٠٧").is_none() {
+            continue;
+        }
         let mut heading = "";
         let mut lines = text.lines();
         let (mut wrong, mut right) = (0, 0);
@@ -588,6 +591,17 @@ fn explanations_are_true() {
             let r = match (lint, heading.contains("خاطئ")) {
                 (_, true) if types => dad(&dir, &["typecheck", "-c", &src], ""),
                 (true, true) => dad(&dir, &["lint", "-c", &src], ""),
+                // يقع في الوضع المعزول وحده.
+                (_, true) if code == "ض٠٥٠٩" => {
+                    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sandbox-example");
+                    std::fs::create_dir_all(&dir).unwrap();
+                    std::fs::write(dir.join("حل.dad"), &src).unwrap();
+                    let tests = "استورد الحل\n\nدالة اختبار_أ()\n    تجاوز\nانتهى\n";
+                    std::fs::write(dir.join("اختبارات.dad"), tests).unwrap();
+                    let mut r = dad(&dir, &["grade", "حل.dad", "اختبارات.dad"], "");
+                    r.err += &r.out;
+                    r
+                }
                 (_, true) if code == "ض٠٢١٥" => {
                     dad(&dir, &["run", "--interp", "tree", "-c", &src], "")
                 }

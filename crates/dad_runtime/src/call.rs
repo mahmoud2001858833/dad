@@ -1,5 +1,6 @@
 //! استدعاء الدوال: توزيع القيم على المعاملات، والنطاق الجديد، وحدود التكرار.
 
+use crate::foreign::is_foreign;
 use crate::ops::error;
 use crate::raise::Raise;
 use crate::value::{Args, Function, Key, Map, Named, NativeFn, Shared, Value};
@@ -41,6 +42,7 @@ impl Runtime {
                 self.call_with(&b.func, Some(b.this), a)
             }
             Value::Class(c) => self.construct(c, a),
+            Value::Handle(_) if is_foreign(f) => self.foreign_call(f, &a),
             _ => match self.callable(f) {
                 Some(m) => self.call_with(&m, Some(*f), a),
                 None => Err(self.not_callable(f, a.name)),
