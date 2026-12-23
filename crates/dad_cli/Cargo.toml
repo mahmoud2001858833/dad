@@ -31,6 +31,7 @@ ctrlc.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
+dad_host.workspace = true
 dad_doc.workspace = true
 serde_json.workspace = true
 

@@ -40,6 +40,10 @@ pub fn failed(cx: &Cx, verb: &str, path: &Path, e: &Error) -> Box<Raise> {
             };
             (d, class)
         }
+        // ويندوز يسمي قراءة المجلد كأنه ملف منعاً.
+        ErrorKind::PermissionDenied if cfg!(windows) && dad_host::fs::is_dir(path) => {
+            made(format!("«{name}» مجلد وليس ملفاً"), "خطأ_نظام")
+        }
         ErrorKind::PermissionDenied => made(
             format!("لا صلاحية لـ{verb} «{name}» في المجلد {place}"),
             "خطأ_صلاحيات",

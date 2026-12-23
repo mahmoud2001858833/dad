@@ -1,8 +1,9 @@
 //! اختبارات أوامر `dad`: ما تكتبه في الملفات، ورموز خروجها، والطرفية التفاعلية.
 
-use std::io::Write;
+mod common;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 struct Ran {
     out: String,
@@ -11,25 +12,17 @@ struct Ran {
 }
 
 fn dad(dir: &Path, args: &[&str], input: &str) -> Ran {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dad"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+    command
         .args(args)
         .current_dir(dir)
         .env_remove("DAD_ERROR_FORMAT")
-        .env("DAD_HISTORY", dir.join("history.txt"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("تعذر تشغيل dad");
-    let _ = child
-        .stdin
-        .take()
-        .map(|mut s| s.write_all(input.as_bytes()));
-    let o = child.wait_with_output().expect("تعذر انتظار dad");
+        .env("DAD_HISTORY", dir.join("history.txt"));
+    let r = common::finish(&mut command, input);
     Ran {
-        out: String::from_utf8(o.stdout).expect("ناتج ليس UTF-8"),
-        err: String::from_utf8(o.stderr).expect("ناتج ليس UTF-8"),
-        code: o.status.code(),
+        out: r.out,
+        err: r.err,
+        code: r.status.code(),
     }
 }
 
@@ -300,10 +293,15 @@ fn library_hints_are_true() {
     for (f, m) in dad_diagnostics::IN_LIBRARY {
         src += &format!("من {m} استورد {f}\n");
     }
-    let r = std::process::Command::new(env!("CARGO_BIN_EXE_dad"))
-        .args(["run", "-c", &src])
-        .output()
-        .unwrap();
-    let err = String::from_utf8_lossy(&r.stderr);
-    assert!(r.status.success() && err.is_empty(), "{err}");
+    let r = dad(&project("hints", &[]), &["run", "-c", &src], "");
+    assert!(r.code == Some(0) && r.err.is_empty(), "{}", r.err);
+}
+
+/// برنامج معلّق يفشل اختباره باسمه، ولا يوقف الفحص.
+#[test]
+#[should_panic(expected = "لم ينتهِ خلال")]
+fn a_stuck_program_is_killed() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+    command.args(["run", "-c", "طالما صح\n    تجاوز\nانتهى"]);
+    common::finish_in(&mut command, "", std::time::Duration::from_millis(300));
 }

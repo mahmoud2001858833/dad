@@ -13,6 +13,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal --component rustfmt,clippy && rustup default 1.100
@@ -28,14 +29,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
-      - run: cargo +1.100 test --all --locked
+      # كل الأعطال في مرة واحدة، لا أولها فقط.
+      - run: cargo +1.100 test --all --locked --no-fail-fast
 
   # نسخة المتصفح: على الجهاز أولاً، ثم تُبنى لـ wasm32 لنتأكد أنها تُترجم.
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +56,7 @@ jobs:
   # الجامع يعمل بعد كل تخصيص، وكل مقبض يُفحص عند استعماله.
   gc-stress:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
@@ -60,6 +65,7 @@ jobs:
   # العدد الكامل من البرامج العشوائية بالمحركين.
   fuzz:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal

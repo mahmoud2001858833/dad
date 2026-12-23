@@ -39,6 +39,23 @@ pub mod fs {
     pub fn absolute(p: &Path) -> std::io::Result<PathBuf> {
         std::path::absolute(p)
     }
+
+    /// المسار الحقيقي كما يكتبه الناس: ويندوز يضيف إليه `\\\\?\\`، ولا يفهمها المستخدم ولا المحررات.
+    pub fn canonicalize(p: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+        let real = std::fs::canonicalize(p)?;
+        Ok(match real.to_str().and_then(super::without_prefix) {
+            Some(short) => PathBuf::from(short),
+            None => real,
+        })
+    }
+}
+
+/// `\\\\?\\C:\\م` ← `C:\\م`. المسارات الطويلة ومسارات الشبكة لا تعمل بدونها فتبقى.
+#[cfg_attr(web, allow(dead_code))]
+fn without_prefix(path: &str) -> Option<&str> {
+    let short = path.strip_prefix(r"\\?\")?;
+    let drive = short.as_bytes().first()?.is_ascii_alphabetic();
+    (drive && short[1..].starts_with(r":\") && short.encode_utf16().count() < 240).then_some(short)
 }
 
 pub mod time {
@@ -155,5 +172,23 @@ pub fn seed() -> u64 {
         use std::hash::{BuildHasher, Hasher};
         let state = std::collections::hash_map::RandomState::new();
         state.build_hasher().finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_prefix;
+
+    #[test]
+    fn windows_paths_lose_their_prefix() {
+        assert_eq!(
+            without_prefix(r"\\?\C:\مشروع\أ.dad"),
+            Some(r"C:\مشروع\أ.dad")
+        );
+        assert_eq!(without_prefix(r"\\?\UNC\جهاز\مجلد"), None);
+        assert_eq!(without_prefix(r"C:\أ"), None);
+        assert_eq!(without_prefix("/home/أ"), None);
+        let long = format!(r"\\?\C:\{}", "س".repeat(300));
+        assert_eq!(without_prefix(&long), None);
     }
 }

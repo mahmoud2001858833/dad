@@ -84,6 +84,19 @@ impl Parser<'_> {
             return lhs;
         }
         let span = self.here();
+        if *self.peek_next() == Lt {
+            self.bump();
+            let span = span.to(self.here());
+            self.report(
+                Diagnostic::error(ErrorCode::ASSIGN_IN_CONDITION, "«أصغر من أو يساوي» تُكتب <=")
+                    .label(span, "علامة = بعد < لا قبلها")
+                    .help("رموز المقارنة: == و != و < و > و <= و >=")
+                    .fix("اكتب <=", span, "<="),
+            );
+            self.bump();
+            self.expr();
+            return lhs;
+        }
         self.report(
             Diagnostic::error(
                 ErrorCode::ASSIGN_IN_CONDITION,

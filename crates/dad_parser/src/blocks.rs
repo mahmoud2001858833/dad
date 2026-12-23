@@ -5,7 +5,7 @@
 use crate::Parser;
 use dad_ast::Block;
 use dad_diagnostics::{Diagnostic, ErrorCode};
-use dad_lexer::TokenKind;
+use dad_lexer::{normalize_ident, TokenKind};
 use dad_span::Span;
 use TokenKind::*;
 
@@ -55,14 +55,17 @@ impl Parser<'_> {
         }
         if !self.eat(&Newline) && !self.at(&Eof) {
             let extra = self.then_word();
-            let d = extra.or_else(|| self.stuck_and()).unwrap_or_else(|| {
-                Diagnostic::error(
-                    ErrorCode::EXTRA_AFTER_STMT,
-                    format!("كتلة «{word}» تبدأ من سطر جديد"),
-                )
-                .label(self.here(), "الشرط أو القيمة اكتملا قبل هذا")
-                .help("إن كان هذا بداية الكتلة فانقله إلى سطر جديد، وإلا فتأكد من العملية قبله")
-            });
+            let d = extra
+                .or_else(|| self.stuck_and())
+                .or_else(|| self.odd_comparison())
+                .unwrap_or_else(|| {
+                    Diagnostic::error(
+                        ErrorCode::EXTRA_AFTER_STMT,
+                        format!("كتلة «{word}» تبدأ من سطر جديد"),
+                    )
+                    .label(self.here(), "الشرط أو القيمة اكتملا قبل هذا")
+                    .help("إن كان هذا بداية الكتلة فانقله إلى سطر جديد، وإلا فتأكد من العملية قبله")
+                });
             self.fail(d);
             self.sync(start);
             // «إذا صح اطبع(١) انتهى» في سطر واحد: الكتلة مغلقة، فلا نشكو من «انتهى» ناقصة.
@@ -73,6 +76,42 @@ impl Parser<'_> {
                 self.pos -= 2;
             }
         }
+    }
+
+    /// «س => ٣» رمز مقلوب، و«س يساوي ٣» كلمة بدل الرمز.
+    pub fn odd_comparison(&self) -> Option<Diagnostic> {
+        let span = self.here();
+        let (right, title, label, help) = if self.at(&FatArrow) {
+            (
+                ">=",
+                "«أكبر من أو يساوي» تُكتب >=".to_owned(),
+                "علامة = بعد > لا قبلها",
+                "الرمز => للدوال القصيرة فقط: دالة(س) => س * ٢",
+            )
+        } else {
+            let word = self.text(span);
+            let right = match normalize_ident(word).as_ref() {
+                "يساوي" => "==",
+                "اكبر" => ">",
+                "اصغر" => "<",
+                _ => return None,
+            };
+            (
+                right,
+                format!("المقارنة تُكتب بالرمز {right} لا بكلمة «{word}»"),
+                "ضع الرمز هنا",
+                "رموز المقارنة: == و != و < و > و <= و >=",
+            )
+        };
+        let d = Diagnostic::error(ErrorCode::EXTRA_AFTER_STMT, title)
+            .label(span, label)
+            .help(help);
+        // «أكبر من ٣»: يبقى بعد الكلمة ما لا يُصلحه الاستبدال.
+        Some(if *self.peek_next() == KwFrom {
+            d
+        } else {
+            d.fix(format!("اكتب {right}"), span, right)
+        })
     }
 
     /// «إذا س > ٠ فإن»: كلمة من الكلام العادي في آخر رأس الكتلة.

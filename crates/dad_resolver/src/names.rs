@@ -2,7 +2,7 @@
 
 use crate::{Found, Resolver};
 use dad_ast::Ident;
-use dad_diagnostics::{closest, foreign_word, Diagnostic, ErrorCode, IN_LIBRARY, LIBRARY};
+use dad_diagnostics::{closest, foreign_word, synonym, Diagnostic, ErrorCode, IN_LIBRARY, LIBRARY};
 use dad_lexer::{keyword, keyword_text, normalize_ident, KEYWORDS};
 use dad_span::{Span, Symbol};
 
@@ -24,6 +24,13 @@ impl Resolver<'_> {
                     "لعلك تقصد «{arabic}»؟ في ضاد نستخدم الكلمات العربية"
                 ))
                 .fix(format!("استبدل بـ «{arabic}»"), name.span, arabic);
+        }
+        if let Some(meant) = synonym(normalized) {
+            return d.help(format!("هل تقصد «{meant}»؟")).fix(
+                format!("استبدل بـ «{meant}»"),
+                name.span,
+                meant,
+            );
         }
         // «ولديه» بدل «و لديه»: الواو التصقت بالاسم.
         if let Some(rest) = normalized.strip_prefix('و') {

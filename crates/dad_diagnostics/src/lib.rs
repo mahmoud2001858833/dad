@@ -8,7 +8,10 @@ mod suggest;
 pub use codes::{explain, find_code, ErrorCode, ALL_CODES};
 pub use phrases::{count_errors, count_warnings};
 pub use render::{render_all, FullRenderer, JsonRenderer, Renderer, SimpleRenderer, MAX_SHOWN};
-pub use suggest::{closest, distance, foreign_word, FOREIGN, IN_LIBRARY, LIBRARY};
+pub use suggest::{
+    closest, distance, foreign_word, method_synonym, synonym, FOREIGN, IN_LIBRARY, LIBRARY,
+    TAKES_VALUE,
+};
 
 use dad_span::Span;
 

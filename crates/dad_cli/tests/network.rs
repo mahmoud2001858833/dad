@@ -1,59 +1,54 @@
 //! خادم وعميل مكتوبان بضاد، كل واحد في عملية، على هذا الجهاز وحده.
 
+mod common;
+
+use common::{Timed, LIMIT};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 struct Server {
-    child: Child,
+    _child: Timed,
+    err: ChildStderr,
     out: BufReader<ChildStdout>,
     url: String,
 }
 
 impl Server {
     fn start(file: &str, args: &[&str]) -> Server {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_dad"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+        command
             .arg(root().join(file))
             .args(args)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut out = BufReader::new(child.stdout.take().unwrap());
+            .stderr(Stdio::piped());
+        let (child, pipes) = Timed::spawn(&mut command, LIMIT);
+        let mut out = BufReader::new(pipes.out.unwrap());
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
         let at = line
             .find("http://")
             .unwrap_or_else(|| panic!("لم يبدأ الخادم: {line}"));
         let url = line[at..].trim().to_owned();
-        Server { child, out, url }
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        Server {
+            _child: child,
+            err: pipes.err.unwrap(),
+            out,
+            url,
+        }
     }
 }
 
 fn client(file: &str, url: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_dad"))
-        .arg(root().join(file))
-        .arg(url)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    assert!(
-        out.status.success(),
-        "{text}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    text
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+    let r = common::finish(command.arg(root().join(file)).arg(url), "");
+    assert!(r.status.success(), "{}{}", r.out, r.err);
+    r.out
 }
 
 #[test]
@@ -77,12 +72,7 @@ fn requests_and_replies() {
     s.out.read_to_string(&mut rest).unwrap();
     assert_eq!(rest, "توقف\n");
     let mut errors = String::new();
-    s.child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut errors)
-        .unwrap();
+    s.err.read_to_string(&mut errors).unwrap();
     assert_eq!(
         errors,
         "خطأ أثناء الرد على GET /خطأ: خطأ_قسمة_على_صفر: قسمة على صفر\n"
@@ -151,4 +141,24 @@ fn a_bad_client_does_not_stop_the_server() {
         got.starts_with("HTTP/1.1 200") && got.contains("مرحباً من ضاد!"),
         "{got}"
     );
+}
+
+/// نص أكبر من ذاكرة المقبس على أي نظام، في الاتجاهين، والطرف الآخر يتأخر في القراءة.
+#[test]
+fn big_texts_cross_whole() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let other = std::thread::spawn(move || {
+        let (mut c, _) = listener.accept().unwrap();
+        c.set_read_timeout(Some(LIMIT)).unwrap();
+        // حتى تمتلئ ذاكرة المرسل ويضطر إلى الانتظار.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let mut all = vec![0; 6_000_000];
+        c.read_exact(&mut all).unwrap();
+        c.write_all(&all).unwrap();
+        all
+    });
+    let got = client("tests/network/نص_كبير.dad", &port);
+    assert_eq!(got, "صح\n");
+    assert!(other.join().unwrap() == "ضاد".repeat(1_000_000).as_bytes());
 }

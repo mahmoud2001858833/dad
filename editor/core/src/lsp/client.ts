@@ -28,6 +28,14 @@ export interface Problem {
 
 type Waiting = { done: (v: unknown) => void; fail: (e: Error) => void };
 
+/** أُغلق الخادم قبل أن يجيب. */
+export class Closed extends Error {}
+
+/** لسؤال لا ينتظر أحد جوابه: إغلاق الصفحة ليس خطأ، وغيره يبقى ظاهراً. */
+export function unlessClosed(e: unknown) {
+  if (!(e instanceof Closed)) throw e;
+}
+
 export class LspClient {
   private next = 1;
   private waiting = new Map<number, Waiting>();
@@ -68,7 +76,7 @@ export class LspClient {
 
   close() {
     this.transport.close();
-    for (const w of this.waiting.values()) w.fail(new Error("أُغلق خادم اللغة"));
+    for (const w of this.waiting.values()) w.fail(new Closed("أُغلق خادم اللغة"));
     this.waiting.clear();
   }
 

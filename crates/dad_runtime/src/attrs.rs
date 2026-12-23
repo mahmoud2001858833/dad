@@ -5,7 +5,8 @@ use crate::raise::Raise;
 use crate::value::{Args, Class, Gc, Layout, NativeFn, Value};
 use crate::{Eval, Runtime};
 use dad_bytecode::FuncKind;
-use dad_diagnostics::{closest, ErrorCode};
+use dad_diagnostics::{closest, method_synonym, ErrorCode, TAKES_VALUE};
+use dad_lexer::normalize_ident;
 use dad_span::{Span, Symbol};
 
 /// دالة، والكائن الذي ستعمل عليه إن وُجد.
@@ -164,6 +165,40 @@ impl Runtime {
         all
     }
 
+    /// ما يقصده المبتدئ غالباً: دالة مدمجة، أو مفتاح قاموس، أو اسم آخر للدالة.
+    /// المساعدة، ومعها الاسم البديل إن كان يصلح مكان المكتوب.
+    fn meant_attr(
+        &self,
+        o: &Value,
+        name: Symbol,
+        obj: Span,
+        all: &[Symbol],
+    ) -> Option<(String, Option<&'static str>)> {
+        if let Value::Instance(_) | Value::Module(_) | Value::Class(_) = o {
+            return None;
+        }
+        let shown = self.names.shown(name);
+        let normalized = self.names.resolve(name);
+        let owner = Some(self.sm.text(obj)).filter(|t| !t.contains('\n') && t.chars().count() < 30);
+        if let (Value::Dict(d), Some(owner)) = (o, owner) {
+            let is_key = |k: &Value| matches!(k, Value::Str(s) if &*s.as_str() == shown);
+            if d.data.borrow().keys().any(|k| is_key(&k.value)) {
+                return Some((format!("للوصول إلى مفتاح اكتب: {owner}[\"{shown}\"]"), None));
+            }
+        }
+        if TAKES_VALUE.contains(&normalized) {
+            let owner = owner.unwrap_or("القيمة");
+            return Some((
+                format!("«{shown}» دالة تأخذ القيمة: {shown}({owner})"),
+                None,
+            ));
+        }
+        let meant = method_synonym(normalized)?;
+        let found = self.names.find(&normalize_ident(meant))?;
+        all.contains(&found)
+            .then(|| (format!("هل تقصد «{meant}»؟"), Some(meant)))
+    }
+
     pub fn no_attr(&self, o: &Value, name: Symbol, at: Span, obj: Span) -> Box<Raise> {
         let shown = self.names.shown(name).to_owned();
         let owner = match o {
@@ -187,6 +222,13 @@ impl Runtime {
         )
         .label(at, "خاصية غير موجودة");
         let all = self.attr_names(o);
+        if let Some((help, to)) = self.meant_attr(o, name, obj, &all) {
+            d = d.help(help);
+            if let Some(to) = to {
+                d = d.fix(format!("استبدل بـ «{to}»"), at, to);
+            }
+            return Box::<Raise>::from(d).with("الخاصية", Value::text(shown));
+        }
         let options = all.iter().map(|s| self.names.resolve(*s));
         let options = options.filter(|n| !n.starts_with("عامل "));
         let best = closest(self.names.resolve(name), options);

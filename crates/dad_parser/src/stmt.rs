@@ -2,8 +2,8 @@
 
 use crate::Parser;
 use dad_ast::*;
-use dad_diagnostics::{Diagnostic, ErrorCode};
-use dad_lexer::{keyword_text, TokenKind};
+use dad_diagnostics::{synonym, Diagnostic, ErrorCode};
+use dad_lexer::{keyword_text, normalize_ident, TokenKind};
 use dad_span::Span;
 use std::rc::Rc;
 use TokenKind::*;
@@ -80,6 +80,9 @@ impl Parser<'_> {
         if let Some(d) = self.stuck_and() {
             return self.fail(d);
         }
+        if let Some(d) = self.odd_comparison().or_else(|| self.after_end()) {
+            return self.fail(d);
+        }
         let mut d = Diagnostic::error(
             ErrorCode::EXTRA_AFTER_STMT,
             format!("لم أتوقع {} هنا", self.found()),
@@ -88,7 +91,16 @@ impl Parser<'_> {
         if is_name {
             let name = self.text(first).to_owned();
             d = match self.peek() {
+                Int(_) | TokenKind::Ident(_)
+                    if matches!(normalize_ident(&name).as_ref(), "كرر" | "تكرار") =>
+                {
+                    let times = self.text(here).to_owned();
+                    let d = d.help(format!("لتكرار كتلة عدداً من المرات: لكل _ في مدى({times})"));
+                    return self.fail(d);
+                }
                 StrStart | Int(_) | Float(_) | TokenKind::Ident(_) => {
+                    // «اكتب "مرحبا"»: الاسم خطأ أيضاً.
+                    let name = synonym(&normalize_ident(&name)).map_or(name, str::to_owned);
                     d.help(format!("لاستدعاء «{name}» ضع القيم بين قوسين: {name}(...)"))
                 }
                 Colon => d.help(format!(
@@ -101,6 +113,20 @@ impl Parser<'_> {
             d = d.help("للمقارنة استخدم ==، والإسناد يكون مرة واحدة في الجملة");
         }
         self.fail(d.help("إن كانت جملة جديدة فانقلها إلى سطر مستقل"));
+    }
+
+    /// «انتهى إذا»: من لغات تسمي الكتلة عند إغلاقها.
+    fn after_end(&self) -> Option<Diagnostic> {
+        let here = self.here();
+        let closes = self.pos > 0 && self.toks[self.pos - 1].kind == KwEnd;
+        let alone = matches!(self.peek_next(), Newline | Eof);
+        (closes && alone).then(|| {
+            let word = self.text(here);
+            Diagnostic::error(ErrorCode::EXTRA_AFTER_STMT, "«انتهى» تُكتب وحدها")
+                .label(here, "احذف هذه الكلمة")
+                .help("«انتهى» تغلق آخر كتلة مفتوحة، أياً كان نوعها")
+                .fix(format!("احذف «{word}»"), here, "")
+        })
     }
 
     fn stmt(&mut self) -> Stmt {
@@ -1067,10 +1093,28 @@ impl Parser<'_> {
             if self.at(&LParen) {
                 params = self.params();
             } else {
-                self.unexpected("«(» بعد اسم الدالة");
+                let at = name.as_ref().map_or(self.previous(), |n| n.span);
+                self.no_params(at);
             }
         }
         self.func_rest(open, start, name, params)
+    }
+
+    /// «دالة رحب» ثم سطر جديد: بلا قوسين.
+    fn no_params(&mut self, name: Span) {
+        if !self.at_line_break() {
+            return self.unexpected("«(» بعد اسم الدالة");
+        }
+        let shown = self.text(name).to_owned();
+        self.report(
+            Diagnostic::error(
+                ErrorCode::UNEXPECTED,
+                format!("ينقص القوسان بعد اسم الدالة «{shown}»"),
+            )
+            .label(name, "ضع بعده ()")
+            .help(format!("القوسان لازمان ولو كانت بلا معاملات: دالة {shown}()"))
+            .fix("أضف القوسين", name.end_point(), "()"),
+        );
     }
 
     /// ما بعد المعاملات: النوع والجسم.

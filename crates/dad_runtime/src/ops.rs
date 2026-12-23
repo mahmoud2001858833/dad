@@ -639,6 +639,8 @@ impl Runtime {
             | Value::Dict(_)
             | Value::Set(_) => format!("طول({shown}) > ٠"),
             Value::Null => format!("{shown} هو عدم"),
+            // «طالما صحيح»: اسم النوع بدل القيمة.
+            Value::Class(_) if shown == "صحيح" => "صح".into(),
             Value::Instance(_) => format!("{shown} ليس هو عدم"),
             Value::Native(_) | Value::Function(_) | Value::Bound(_) => format!("{shown}(...)"),
             _ => format!("{shown} != ٠"),

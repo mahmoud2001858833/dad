@@ -80,6 +80,7 @@ mod module {
     ) -> Eval<T> {
         cx.rt.flush();
         let start = Instant::now();
+        let mut pause = Duration::from_micros(50);
         loop {
             match attempt() {
                 Ok(v) => return Ok(v),
@@ -94,18 +95,19 @@ mod module {
                     if limit.is_some_and(|l| start.elapsed() >= l) {
                         return Err(failed(cx, "", &ErrorKind::TimedOut.into()));
                     }
+                    std::thread::sleep(pause);
+                    pause = (pause * 2).min(LONGEST_PAUSE);
                 }
                 Err(e) => return Err(failed(cx, "", &e)),
             }
         }
     }
 
-    const STEP: Duration = Duration::from_millis(25);
+    const LONGEST_PAUSE: Duration = Duration::from_millis(5);
 
     fn link(stream: TcpStream) -> std::io::Result<Value> {
-        stream.set_nonblocking(false)?;
-        stream.set_read_timeout(Some(STEP))?;
-        stream.set_write_timeout(Some(STEP))?;
+        // لا مهلة على المقبس نفسه: ويندوز لا يضمن حاله بعد إرسال انتهت مهلته، فلا يجوز أن نعيد.
+        stream.set_nonblocking(true)?;
         let _ = stream.set_nodelay(true);
         Ok(Handle::holding(
             "اتصال",
@@ -302,10 +304,7 @@ mod module {
             l.try_clone()
         })?;
         let l = l.map_err(|e| failed(cx, "", &e))?;
-        let (stream, _) = until(cx, limit, || {
-            l.accept()
-                .inspect_err(|_| std::thread::sleep(Duration::from_millis(5)))
-        })?;
+        let (stream, _) = until(cx, limit, || l.accept())?;
         link(stream).map_err(|e| failed(cx, "", &e))
     }
 
@@ -321,7 +320,7 @@ mod module {
         }
         let n = port(cx, n)?;
         let made = UdpSocket::bind((host.as_str(), n)).and_then(|s| {
-            s.set_read_timeout(Some(STEP))?;
+            s.set_nonblocking(true)?;
             let port = s.local_addr()?.port();
             Ok((Handle::holding("udp", s), port.into()))
         });
@@ -356,7 +355,13 @@ mod module {
         let s = cx.handle(h, CLOSED, |s: &mut UdpSocket| s.try_clone())?;
         let s = s.map_err(|e| failed(cx, "", &e))?;
         let mut buf = vec![0; 64 << 10];
-        let (n, from) = until(cx, limit, || s.recv_from(&mut buf))?;
+        let (n, from) = until(cx, limit, || {
+            // ويندوز يخبرنا هنا أن رسالة أرسلناها من قبل لم تجد من يستقبلها. وليست خطأ في الاستقبال.
+            s.recv_from(&mut buf).map_err(|e| match e.kind() {
+                ErrorKind::ConnectionReset => ErrorKind::Interrupted.into(),
+                _ => e,
+            })
+        })?;
         buf.truncate(n);
         Ok((text(buf), address(from)))
     }

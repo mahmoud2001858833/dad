@@ -17,6 +17,7 @@ jobs:
           - { os: macos-latest, target: x86_64-apple-darwin, bin: dad }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, bin: dad.exe }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -48,6 +49,7 @@ jobs:
   draft:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:

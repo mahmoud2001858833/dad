@@ -8,8 +8,13 @@ mod module {
     use dad_runtime::Eval;
     use std::path::{Component, Path, PathBuf};
 
+    /// بشرطة / على كل الأنظمة: ويندوز يفهمها، فالبرنامج يطبع الشيء نفسه أينما عمل.
     fn text(p: &Path) -> String {
-        p.to_string_lossy().into_owned()
+        let text = p.to_string_lossy().into_owned();
+        match cfg!(windows) && !text.starts_with(r"\\?\") {
+            true => text.replace('\\', "/"),
+            false => text,
+        }
     }
 
     /// يضيف جزءاً إلى المسار.

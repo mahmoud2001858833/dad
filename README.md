@@ -84,13 +84,21 @@ dad examples/٠٢_جدول_الضرب.dad
 cargo build && cd editor && npm ci && npm run dev
 ```
 
+## تعلّم
+
+- [تعلّم البرمجة بضاد](docs/book/README.md): كتاب لمن لم يكتب برنامجاً من قبل. كُتب منه ستة فصول، من أول سطر حتى الدوال، ومعها تمارين وحلولها.
+- [أدلة قصيرة](docs/guides/README.md): واحد وعشرون سؤالاً من نوع «كيف أقرأ ملفاً؟»، ومقارنة مع Python.
+- خمسة عشر درساً تفاعلياً داخل الملعب.
+
+كل مثال فيها يُشغَّل مع اختبارات المشروع، ويُقارن بالناتج المكتوب تحته.
+
 ## الوثائق
 
 [المواصفة](docs/SPEC.md) · [القواعد النحوية](docs/GRAMMAR.md) · [الأخطاء](docs/ERRORS.md) · [التسمية](docs/NAMING.md) · [بنية المشروع](docs/ARCHITECTURE.md) · [الأداء](docs/PERFORMANCE.md) · [دليل المكتبة](docs/STDLIB_GUIDE.md) · [القرارات](docs/DECISIONS)
 
 ## English
 
-Dad (ضاد) is a programming language with Arabic keywords and Arabic error messages, written in Rust. It accepts both Arabic-Indic and Western digits, and treats spelling variants of the same Arabic word (diacritics, hamza forms, tatweel) as one name. Version 0.1 is experimental and the syntax may change. It has functions and closures, lists, dictionaries, sets and tuples, exceptions, classes, modules and packages, an interactive prompt, a formatter, a linter and a test runner. Programs are compiled to bytecode and run on a virtual machine with a tracing garbage collector. There is no file or network library yet.
+Dad (ضاد) is a programming language with Arabic keywords and Arabic error messages, written in Rust. It accepts both Arabic-Indic and Western digits, and treats spelling variants of the same Arabic word (diacritics, hamza forms, tatweel) as one name. Version 0.1 is experimental and the syntax may change. It has functions and closures, lists, dictionaries, sets and tuples, exceptions, classes, modules and packages, an interactive prompt, a formatter, a linter and a test runner. Programs are compiled to bytecode and run on a virtual machine with a tracing garbage collector. The standard library covers files, dates (Gregorian and Hijri), JSON, CSV and HTTP.
 
 ## الترخيص
 

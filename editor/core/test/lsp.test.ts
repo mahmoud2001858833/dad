@@ -32,6 +32,36 @@ test("Markdown لا يحقن HTML", () => {
   expect(el.querySelector("code")?.textContent).toBe("س");
 });
 
+test("الإغلاق قبل وصول الجواب ليس خطأ", async () => {
+  // خادم يرسل خطأ، ولا يجيب عن سؤال أزرار الإصلاح.
+  const uri = "file:///a.dad";
+  let receive = (_: string) => {};
+  const asked: string[] = [];
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  const client = new LspClient({
+    listen: (f) => (receive = f),
+    close: () => {},
+    send(text) {
+      const m = JSON.parse(text);
+      asked.push(m.method);
+      if (m.method === "initialize") queueMicrotask(() => receive(JSON.stringify({ id: m.id, result: {} })));
+    },
+  });
+  const failed: unknown[] = [];
+  const note = (e: unknown) => failed.push(e);
+  process.on("unhandledRejection", note);
+  const view = createEditor({ parent: document.body, text: "س", extensions: languageServer({ client, uri }) });
+  await client.ready;
+  const params = { uri, diagnostics: [{ range, message: "خطأ" }] };
+  receive(JSON.stringify({ method: "textDocument/publishDiagnostics", params }));
+  expect(asked).toContain("textDocument/codeAction");
+  view.destroy();
+  client.close();
+  await new Promise((r) => setTimeout(r, 20));
+  process.off("unhandledRejection", note);
+  expect(failed).toEqual([]);
+});
+
 describe.skipIf(!hasDad)("مع `dad lsp` الحقيقي", () => {
   let view: EditorView | undefined;
   let client: LspClient | undefined;

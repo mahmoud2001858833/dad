@@ -15,10 +15,11 @@
 //! DAD_BLESS=1 يحدّث الملفات المتوقعة. راجع الفرق قبل اعتماده.
 //! DAD_TEST=كلمة يشغّل ما يحتوي اسمه على الكلمة فقط.
 
+mod common;
+
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -33,27 +34,26 @@ struct Ran {
 
 /// يعمل من مجلد الاختبار نفسه حتى لا تظهر مسارات الجهاز في الرسائل.
 fn dad(dir: &Path, args: &[&str], input: &str) -> Ran {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dad"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+    command
         .args(args)
         .current_dir(dir)
-        .env_remove("DAD_ERROR_FORMAT")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("تعذر تشغيل dad");
-    // برنامج لا يقرأ الإدخال قد يغلقه قبل أن نكتب، وهذا مقبول.
-    let _ = child
-        .stdin
-        .take()
-        .map(|mut s| s.write_all(input.as_bytes()));
-    let o = child.wait_with_output().expect("تعذر انتظار dad");
-    let text = |b| String::from_utf8(b).expect("ناتج ليس UTF-8");
+        .env_remove("DAD_ERROR_FORMAT");
+    let r = common::finish(&mut command, input);
     Ran {
-        out: text(o.stdout),
-        err: text(o.stderr),
-        ok: o.status.success(),
-        code: o.status.code().unwrap_or(-1),
+        out: r.out,
+        err: r.err,
+        ok: r.status.success(),
+        code: r.status.code().unwrap_or(-1),
+    }
+}
+
+/// مسارات ويندوز بشرطة أخرى، ومضاعفة داخل النصوص. لا فرق غيرها.
+fn slashes(text: &str) -> String {
+    if cfg!(windows) {
+        text.replace("\\\\", "/").replace('\\', "/")
+    } else {
+        text.to_owned()
     }
 }
 
@@ -126,7 +126,7 @@ impl Suite {
             return;
         }
         match std::fs::read_to_string(expected) {
-            Ok(want) if want == got => {}
+            Ok(want) if slashes(&want) == slashes(got) => {}
             Ok(want) => self.fail(name, &diff(&want, got)),
             Err(_) => self.fail(
                 name,
@@ -305,10 +305,10 @@ fn stdlib() {
     let mut s = Suite::default();
     let base = root().join("tests/stdlib");
     for (dir, fails) in [("run", false), ("errors", true)] {
-        let dir = std::fs::canonicalize(base.join(dir)).unwrap();
+        let dir = common::real(base.join(dir));
         stdlib_dir(&dir, &dir, fails, &mut s);
     }
-    let examples = std::fs::canonicalize(root().join("examples/stdlib")).unwrap();
+    let examples = common::real(root().join("examples/stdlib"));
     stdlib_dir(
         &examples,
         &root().join("tests/examples/stdlib"),
@@ -325,9 +325,8 @@ fn stdlib_dir(dir: &Path, expected: &Path, fails: bool, s: &mut Suite) {
             (true, _) => r.err.clone(),
             _ => format!("{}--- ثم الخطأ ---\n{}", r.out, r.err),
         };
-        let temp = temp.display().to_string();
-        let text = text.replace(&temp, "<المؤقت>");
-        text.replace(&format!("{}/", dir.display()), "")
+        let text = slashes(&text).replace(&slashes(&temp.display().to_string()), "<المؤقت>");
+        text.replace(&format!("{}/", slashes(&dir.display().to_string())), "")
     };
     let all = programs(dir);
     let results = in_parallel(&all, |(name, path)| {
@@ -338,7 +337,7 @@ fn stdlib_dir(dir: &Path, expected: &Path, fails: bool, s: &mut Suite) {
                 Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("stdlib-{engine}-{name}"));
             let _ = std::fs::remove_dir_all(&temp);
             std::fs::create_dir_all(&temp).unwrap();
-            let temp = std::fs::canonicalize(&temp).unwrap();
+            let temp = common::real(&temp);
             let file = path.display().to_string();
             let args = ["run", "--max-depth", "10000", "--interp", engine, &file];
             let r = dad(&temp, &args, &input);
@@ -479,10 +478,7 @@ fn modules() {
     all.sort();
     for project in all {
         let r = run_both(&project, &["رئيسي.dad", "أ", "٢"], "", &mut s);
-        let mut shown = format!("{}--- الرسائل ---\n{}", r.out, r.err);
-        if cfg!(windows) {
-            shown = shown.replace('\\', "/"); // المسارات هناك بشرطة أخرى
-        }
+        let shown = format!("{}--- الرسائل ---\n{}", r.out, r.err);
         s.compare(&file_name(&project), &project.join("متوقع.out"), &shown);
     }
     s.done(30);

@@ -419,6 +419,7 @@ dependencies = [
  "dad_diagnostics",
  "dad_doc",
  "dad_fmt",
+ "dad_host",
  "dad_interp",
  "dad_lexer",
  "dad_lint",

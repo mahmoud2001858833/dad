@@ -1,14 +1,17 @@
 //! اختبارات تكامل لخادم اللغة: نشغّل `dad lsp` كما يشغّله المحرر، ونكلمه برسائل JSON-RPC.
 
+mod common;
+
+use common::{Timed, LIMIT};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// محرر صغير.
 struct Editor {
-    child: Child,
+    child: Timed,
     input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
     next: i64,
@@ -20,7 +23,12 @@ struct Editor {
 
 fn encoded(p: &Path) -> String {
     let mut out = "file://".to_owned();
-    for b in p.to_str().expect("مسار UTF-8").bytes() {
+    let mut path = p.to_str().expect("مسار UTF-8").to_owned();
+    // كما تكتبه المحررات على ويندوز: file:///C%3A/مجلد
+    if cfg!(windows) {
+        path = format!("/{}", path.replace('\\', "/"));
+    }
+    for b in path.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
             out.push(b as char);
         } else {
@@ -40,20 +48,21 @@ impl Editor {
         let dir = std::env::temp_dir().join(format!("dad-lsp-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("مجلد مؤقت");
-        let dir = std::fs::canonicalize(dir).expect("مجلد مؤقت");
+        let dir = common::real(dir);
         for (file, src) in files {
             std::fs::write(dir.join(file), src).expect("ملف مؤقت");
         }
         let log = std::fs::File::create(dir.join("stderr.log")).expect("سجل");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_dad"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+        command
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(log)
-            .spawn()
-            .expect("تعذر تشغيل الخادم");
-        let input = child.stdin.take();
-        let output = BufReader::new(child.stdout.take().expect("stdout"));
+            .stderr(log);
+        // رسالة لا تصل أبداً: يُقتل الخادم، فتفشل القراءة بدل أن تعلق.
+        let (child, pipes) = Timed::spawn(&mut command, LIMIT * 3);
+        let input = pipes.input;
+        let output = BufReader::new(pipes.out.expect("stdout"));
         let mut e = Editor {
             child,
             input,
@@ -91,7 +100,7 @@ impl Editor {
         loop {
             let mut line = String::new();
             let count = self.output.read_line(&mut line).expect("قراءة");
-            assert!(count > 0, "أغلق الخادم الاتصال");
+            assert!(count > 0, "أغلق الخادم الاتصال، تأخر: {}", self.child.late());
             if let Some(n) = line.strip_prefix("Content-Length: ") {
                 length = n.trim().parse().expect("طول");
             }
@@ -195,7 +204,7 @@ impl Editor {
         self.answer("shutdown", Value::Null);
         self.tell("exit", Value::Null);
         self.input = None;
-        let status = self.child.wait().expect("انتظار الخادم");
+        let status = self.child.wait();
         assert!(status.success(), "{status}");
         // الخادم ينجو من الانهيار الداخلي، لكنه يبقى خللاً. وانهيار الإشعار لا رد له.
         let log = std::fs::read_to_string(self.dir.join("stderr.log")).expect("سجل");
@@ -785,7 +794,7 @@ fn works_on_real_programs() {
         }
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let root = std::fs::canonicalize(root).expect("الجذر");
+    let root = common::real(root);
     let mut files = vec![];
     all(&root.join("examples"), &mut files);
     all(&root.join("std"), &mut files);

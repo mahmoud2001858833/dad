@@ -9,7 +9,7 @@ import {
 import { type Action, type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import type { ChangeSet, Extension, Text } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import type { LspClient, Position, Problem, Range, TextEdit } from "./client";
+import { unlessClosed, type LspClient, type Position, type Problem, type Range, type TextEdit } from "./client";
 import { markdown } from "./markdown";
 
 export { LspClient, type Transport } from "./client";
@@ -94,7 +94,7 @@ export function languageServer(file: LspFile): Extension {
             textDocument: { uri, languageId: "dad", version: this.version, text },
           });
           this.open = true;
-        });
+        }).catch(unlessClosed);
       }
 
       update(u: ViewUpdate) {
@@ -118,7 +118,7 @@ export function languageServer(file: LspFile): Extension {
         });
         all.sort((a, b) => a.from - b.from);
         this.view.dispatch(setDiagnostics(this.view.state, all));
-        void this.fixes(problems, all);
+        this.fixes(problems, all).catch(unlessClosed);
       }
 
       /** أزرار الإصلاح تصل بعد الأخطاء، فنعيد عرض الأخطاء ومعها أزرارها. */
@@ -188,7 +188,7 @@ export function languageServer(file: LspFile): Extension {
       const place = Array.isArray(got) ? got[0] : got;
       if (place?.uri !== uri) return;
       view.dispatch({ selection: { anchor: toOffset(view.state.doc, place.range.start) }, scrollIntoView: true });
-    });
+    }).catch(unlessClosed);
     return true;
   };
 

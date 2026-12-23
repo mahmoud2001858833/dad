@@ -3,6 +3,8 @@
 //! في وضع الفحص يعمل الجامع عند كل تخصيص، فلا معنى لهذه الأعداد فيه.
 #![cfg(not(feature = "gc-stress"))]
 
+mod common;
+
 use std::process::Command;
 
 /// يشغّل البرنامج بالمحركين. كل سطر يطبعه شرط يجب أن يكون صح.
@@ -12,15 +14,12 @@ fn holds(src: &str) {
 
 fn holds_in(engines: &[&str], src: &str) {
     for engine in engines {
-        let o = Command::new(env!("CARGO_BIN_EXE_dad"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+        command
             .args(["run", "--interp", engine, "-c", src])
-            .env("DAD_GC_LOG", "1")
-            .output()
-            .expect("تعذر تشغيل dad");
-        let (out, err) = (
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr),
-        );
+            .env("DAD_GC_LOG", "1");
+        let o = common::finish(&mut command, "");
+        let (out, err) = (o.out, o.err);
         assert!(o.status.success(), "{engine}\n{err}");
         assert!(!out.is_empty(), "{engine}");
         assert!(out.lines().all(|l| l == "صح"), "{engine}\n{out}\n{err}");
