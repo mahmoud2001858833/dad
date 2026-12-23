@@ -1,0 +1,52 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import data from "../generated.json";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const { hello, fault, book, setup } = data.home;
+---
+
+<StarlightPage frontmatter={{ title: "ضاد: لغة برمجة عربية", description: "لغة برمجة كلماتها عربية، ورسائل أخطائها عربية.", template: "splash", tableOfContents: false, pagefind: false }}>
+  <div class="home">
+    <section class="first">
+      <div>
+        <h1 id="_top">ضاد لغة برمجة كلماتها عربية، ورسائل أخطائها عربية.</h1>
+        <p>لمن يريد أن يتعلم البرمجة بلغته، من أول سطر. ولمن يكتب برامج للعربية، فاللغة تعرف حروفها وأرقامها ومعدودها.</p>
+        <p class="go"><a class="main" href={`${base}/book/`}>ابدأ الكتاب</a><a href={`${base}/install/`}>التثبيت</a></p>
+      </div>
+      <div>
+        <Fragment set:html={hello} />
+        <p class="note">من فصل <a href={`${base}/book/09-arabic-text/`}>النصوص العربية بعمق</a>. كل مثال في الكتاب والأدلة يشغّله اختبار، ويقارن ناتجه بالمكتوب تحته.</p>
+      </div>
+    </section>
+
+    <section class="second">
+      <div>
+        <h2>حين تخطئ، تعرف أين</h2>
+        <p>الرسالة تشير إلى المكان، وتقول ما المسموح. ولكل خطأ رمز وصفحة فيها مثال خاطئ ومثال صحيح.</p>
+        <p><a href={`${base}/errors/`}>فهرس الأخطاء</a></p>
+      </div>
+      <Fragment set:html={fault} />
+    </section>
+
+    <section>
+      <h2>الكتاب</h2>
+      <div class="parts">
+        {book.map((part) => (
+          <div>
+            <h3>{part.label}</h3>
+            <ul>{part.items.map((c) => <li><a href={`${base}/${c.slug}/`}>{c.label}</a></li>)}</ul>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="second">
+      <div>
+        <h2>اليوم</h2>
+        <p>ضاد نسخة تجريبية، وقد تتغير صياغتها. لم يُنشر ملف جاهز للتثبيت بعد، فتبنيها من المصدر على جهازك.</p>
+        <p><a href={`${base}/install/`}>ما يلزم، وأوامر ضاد</a></p>
+      </div>
+      <Fragment set:html={setup} />
+    </section>
+  </div>
+</StarlightPage>

@@ -1,0 +1,18 @@
+---
+import { SECTIONS, sectionOf } from "../section";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const here = sectionOf(Astro.locals.starlightRoute.id);
+---
+
+<nav class="sections" aria-label="أقسام الموقع">
+  {SECTIONS.map(([label, slug]) => (
+    <a href={`${base}/${slug}/`} aria-current={slug === here ? "true" : undefined}>{label}</a>
+  ))}
+</nav>
+
+<style>
+  nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+  a { color: var(--dim); text-decoration: none; padding-block: 0.35rem; border-block-end: 2px solid transparent; }
+  a:hover { color: var(--text); }
+  a[aria-current] { color: var(--text); border-color: var(--accent); }
+</style>

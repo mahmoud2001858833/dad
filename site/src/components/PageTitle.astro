@@ -1,0 +1,21 @@
+---
+// العنوان، وقبله رقم الفصل أو رمز الخطأ إن وُجد.
+const { entry, id } = Astro.locals.starlightRoute;
+const m = entry.data.title.match(/^([٠-٩]+)\. (.+)$/) ?? entry.data.title.match(/^([ضق][٠-٩]+): (.+)$/);
+const chapter = id.startsWith("book/");
+// الباحث عن «دالة» يريد فصل الدوال قبل عشرين خطأ تذكرها.
+const weight = id.startsWith("errors/") ? "1" : "10";
+---
+
+{id !== "" && (
+  <h1 id="_top" data-pagefind-weight={weight} data-pagefind-meta="title">
+    {m && <span class:list={["number", { chapter }]} data-pagefind-ignore>{m[1]}<span class="sr-only">: </span></span>}
+    <span>{m && !chapter ? <><span class="sr-only">{m[1]}: </span>{m[2]}</> : (m?.[2] ?? entry.data.title)}</span>
+  </h1>
+)}
+
+<style>
+  h1 { font: 600 clamp(1.75rem, 1.3rem + 2vw, 2.5rem) / 1.6 var(--display); color: var(--text); margin-top: 1rem; text-wrap: balance; }
+  .number { display: block; color: var(--accent); font-size: 0.5em; line-height: 1.6; }
+  .number.chapter { font: 600 2em/1.1 var(--mark); }
+</style>

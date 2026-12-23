@@ -1,0 +1,11 @@
+{
+  "skipLink.label": "انتقل إلى المحتوى",
+  "search.label": "ابحث",
+  "search.devWarning": "البحث يعمل في الموقع المبني فقط. شغّل: npm run local",
+  "themeSelect.accessibleLabel": "ألوان الموقع",
+  "sidebarNav.accessibleLabel": "صفحات هذا القسم",
+  "tableOfContents.onThisPage": "في هذه الصفحة",
+  "tableOfContents.overview": "البداية",
+  "404.text": "هذه الصفحة غير موجودة.",
+  "heading.anchorLabel": "رابط إلى «{{title}}»"
+}

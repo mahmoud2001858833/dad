@@ -11,6 +11,7 @@
   "scripts": {
     "grammar": "lezer-generator src/lang/dad.grammar -o src/lang/parser --typeScript",
     "check": "npm run grammar && tsc --noEmit",
+    "textmate": "npm run grammar && DAD_BLESS=1 vitest run test/textmate.test.ts",
     "test": "npm run grammar && vitest run"
   },
   "dependencies": {

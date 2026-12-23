@@ -53,6 +53,8 @@
 لم يُنشر ملف جاهز بعد، فابنِ البرنامج من المصدر. يلزم [Rust](https://www.rust-lang.org/tools/install) بالإصدار ١٫١٠٠ أو أحدث.
 
 ```bash
+git clone https://github.com/mahmoud2001858833/dad
+cd dad
 cargo install --path crates/dad_cli
 dad examples/٠٢_جدول_الضرب.dad
 ```
@@ -91,6 +93,16 @@ cargo build && cd editor && npm ci && npm run dev
 - خمسة عشر درساً تفاعلياً داخل الملعب.
 
 كل مثال فيها يُشغَّل مع اختبارات المشروع، ويُقارن بالناتج المكتوب تحته.
+
+## موقع التوثيق
+
+في [site](site) موقع فيه الكتاب والأدلة وصفحات الأخطاء ومرجع المكتبة، وبحث. يُبنى من `docs/` ومن `dad doc`، فالتعديل هناك. لم يُنشر بعد. لتشغيله على جهازك، ثم افتح `http://localhost:4330`:
+
+```bash
+cargo build && cd site && npm ci && npm run local
+```
+
+بعد البناء، يفحص `npm run test:links` كل الروابط، ويسأل `npm run test:search` البحث عشرة أسئلة.
 
 ## الوثائق
 

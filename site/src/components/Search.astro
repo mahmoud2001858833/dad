@@ -1,0 +1,141 @@
+---
+// بحث الموقع: الفهرس من Pagefind، والواجهة هنا حتى تكون كلها عربية.
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<site-search data-base={base}>
+  <button type="button" class="open" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="13.5" cy="10.5" r="6.5"></circle><path d="m8.7 15.3-5 5"></path></svg>
+    ابحث
+  </button>
+  <dialog aria-label="البحث في الموقع">
+    <form role="search" method="dialog">
+      <input type="search" aria-label="ابحث في الموقع" placeholder="كلمة، أو رمز خطأ مثل ض٠٤١٣" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+      <button type="submit" class="close">إغلاق</button>
+    </form>
+    <p class="state" role="status"></p>
+    <ol></ol>
+  </dialog>
+</site-search>
+
+<script>
+  import { ranking, term } from "../term.mjs";
+  import { SECTIONS } from "../section-names.mjs";
+
+  type Data = { url: string; excerpt: string; meta: { title: string }; sub_results: { url: string; title: string; excerpt: string }[] };
+  type Pagefind = { options(o: object): Promise<void>; init(): Promise<void>; debouncedSearch(q: string, o?: object, ms?: number): Promise<null | { results: { data(): Promise<Data> }[] }> };
+
+  class SiteSearch extends HTMLElement {
+    connectedCallback() {
+      const base = this.dataset.base ?? "";
+      const open = this.querySelector<HTMLButtonElement>(".open")!;
+      const dialog = this.querySelector("dialog")!;
+      const input = this.querySelector("input")!;
+      const state = this.querySelector(".state")!;
+      const list = this.querySelector("ol")!;
+      let engine: Promise<Pagefind> | undefined;
+
+      const load = () =>
+        (engine ??= (async () => {
+          const at = `${base}/pagefind/pagefind.js`;
+          const pagefind: Pagefind = await import(/* @vite-ignore */ at);
+          await pagefind.options({ excerptLength: 18, ranking });
+          await pagefind.init();
+          return pagefind;
+        })());
+
+      const show = () => {
+        dialog.showModal();
+        input.select();
+        load().catch(() => {
+          engine = undefined;
+          state.textContent = "البحث يعمل في الموقع المبني فقط. شغّل: npm run local";
+        });
+      };
+      open.addEventListener("click", show);
+      window.addEventListener("keydown", (e) => {
+        // حرف «ن» على لوحة المفاتيح العربية هو مفتاح K نفسه.
+        if ((e.metaKey || e.ctrlKey) && e.code === "KeyK") {
+          e.preventDefault();
+          dialog.open ? dialog.close() : show();
+        }
+      });
+      dialog.addEventListener("click", (e) => {
+        if (e.target === dialog || (e.target as Element).closest("a")) dialog.close();
+      });
+
+      let turn = 0;
+      input.addEventListener("input", async () => {
+        const mine = ++turn;
+        const query = term(input.value);
+        if (!query) {
+          list.replaceChildren();
+          state.textContent = "";
+          return;
+        }
+        const pagefind = await load();
+        const found = await pagefind.debouncedSearch(query, {}, 120);
+        if (!found || mine !== turn) return;
+        const top = await Promise.all(found.results.slice(0, 12).map((r) => r.data()));
+        if (mine !== turn) return;
+        state.textContent = top.length ? "" : `لا نتائج لـ «${input.value.trim()}». جرّب كلمة واحدة، أو المفرد بدل الجمع.`;
+        list.replaceChildren(...top.map((d) => this.row(d, base)));
+        list.scrollTop = 0;
+      });
+
+      dialog.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && !(e.key === "Enter" && e.target === input)) return;
+        e.preventDefault();
+        const links = [...list.querySelectorAll("a")];
+        if (e.key === "Enter") return links[0]?.click();
+        const at = links.indexOf(document.activeElement as HTMLAnchorElement) + (e.key === "ArrowDown" ? 1 : -1);
+        (links[at] ?? (at < 0 ? input : links.at(-1)))?.focus();
+      });
+    }
+
+    row(d: Data, base: string) {
+      const slug = decodeURIComponent(d.url).slice(base.length + 1).split("/")[0];
+      // أقرب عنوان داخل الصفحة إلى الكلمة، إن لم يكن عنوان الصفحة نفسه.
+      const best = d.sub_results.find((s) => s.excerpt === d.excerpt) ?? d.sub_results[0];
+      const inside = best && best.url.includes("#") && !best.url.endsWith("#_top") ? best : undefined;
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = inside?.url ?? d.url;
+      const section = document.createElement("small");
+      section.textContent = SECTIONS[slug as keyof typeof SECTIONS] ?? "";
+      const title = document.createElement("strong");
+      title.textContent = inside ? `${d.meta.title} ← ${inside.title}` : d.meta.title;
+      const text = document.createElement("span");
+      // Pagefind يهرّب النص، ولا يترك فيه إلا <mark>.
+      text.innerHTML = inside?.excerpt ?? d.excerpt;
+      link.append(title, section, text);
+      item.append(link);
+      return item;
+    }
+  }
+  customElements.define("site-search", SiteSearch);
+</script>
+
+<style is:global>
+  site-search .open { display: flex; align-items: center; gap: 0.5rem; min-height: 2.5rem; padding-inline: 0.75rem; border: 1px solid var(--line); border-radius: 4px; background: var(--page); color: var(--dim); font: inherit; font-size: 1rem; cursor: pointer; }
+  site-search .open:hover { color: var(--text); border-color: var(--dim); }
+  @media (min-width: 50rem) { site-search .open { min-width: 11rem; } }
+  site-search dialog { width: min(42rem, 100vw - 1.5rem); max-height: min(80dvh, 44rem); margin: 8dvh auto auto; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--text); box-shadow: 0 1.5rem 4rem #0004; }
+  site-search dialog[open] { display: flex; flex-direction: column; }
+  site-search dialog::backdrop { background: #0008; }
+  site-search form { display: flex; gap: 0.5rem; padding: 0.75rem; border-block-end: 1px solid var(--line); }
+  site-search input { flex: 1; min-width: 0; min-height: 2.75rem; padding-inline: 0.75rem; border: 0; border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; font-size: 1.125rem; }
+  site-search input::placeholder { color: var(--dim); opacity: 1; }
+  site-search .close { border: 0; background: none; color: var(--accent); font: inherit; font-size: 1rem; padding-inline: 0.75rem; cursor: pointer; }
+  site-search .state { padding: 1rem 1.25rem; color: var(--dim); }
+  site-search .state:empty { display: none; }
+  site-search ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+  site-search li + li { border-block-start: 1px solid var(--line); }
+  site-search li a { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: 0.75rem 1.25rem; color: inherit; text-decoration: none; }
+  site-search li a:hover, site-search li a:focus-visible { background: var(--surface); }
+  site-search li a:focus-visible { outline-offset: -2px; }
+  site-search li strong { font: 600 1rem/1.9 var(--display); }
+  site-search li small { color: var(--dim); font-size: 0.9rem; line-height: 1.95; }
+  site-search li span { grid-column: 1 / -1; color: var(--dim); font-size: 1rem; line-height: 1.8; overflow-wrap: anywhere; }
+  site-search mark { background: none; color: var(--accent); font-weight: 700; }
+</style>

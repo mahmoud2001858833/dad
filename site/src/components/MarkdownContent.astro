@@ -1,0 +1,23 @@
+---
+import "@astrojs/starlight/style/markdown.css";
+const errors = Astro.locals.starlightRoute.id.startsWith("errors/");
+---
+
+<div class="sl-markdown-content" data-pagefind-weight={errors ? "0.3" : undefined}><slot /></div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>("button.copy")) {
+    if (!navigator.clipboard) break;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      const code = button.closest("figure")?.querySelector("pre")?.textContent ?? "";
+      try {
+        await navigator.clipboard.writeText(`${code}\n`);
+        button.textContent = "نُسخ";
+      } catch {
+        button.textContent = "لم يُنسخ";
+      }
+      setTimeout(() => (button.textContent = "نسخ"), 1600);
+    });
+  }
+</script>

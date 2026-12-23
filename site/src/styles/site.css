@@ -1,0 +1,173 @@
+/* خط القراءة نسخي، والعناوين كوفية كخط الملعب، والاسم بخط ريم، والشيفرة بعرض ثابت حتى تقع علامة ^ تحت مكانها. كلها ملفات محلية. */
+@import "@fontsource/noto-naskh-arabic/arabic-400.css";
+@import "@fontsource/noto-naskh-arabic/arabic-700.css";
+@import "@fontsource/noto-naskh-arabic/latin-400.css";
+@import "@fontsource/noto-naskh-arabic/latin-700.css";
+@import "@fontsource/noto-kufi-arabic/arabic-600.css";
+@import "@fontsource/noto-kufi-arabic/latin-600.css";
+@import "@fontsource/reem-kufi/arabic-600.css";
+@font-face {
+  font-family: "Vazir Code Hack";
+  src: url("vazir-code-font/dist/Vazir-Code-Hack.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --reading: "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", Tahoma, serif;
+  --display: "Noto Kufi Arabic", "Geeza Pro", Tahoma, sans-serif;
+  --mark: "Reem Kufi", var(--display);
+  --code: "Vazir Code Hack", ui-monospace, Menlo, Consolas, monospace;
+
+  --page: #131816;
+  --surface: #1b2220;
+  --line: #34403b;
+  --dim: #a3b0aa;
+  --text: #e4e9e6;
+  --accent: #66c9b4;
+  --on-accent: #0c1f1a;
+  --quote: #dcb27c;
+  --fault: #ffa39a;
+
+  --sl-font: var(--reading);
+  --sl-font-mono: var(--code);
+  --sl-color-white: var(--text);
+  --sl-color-gray-1: var(--text);
+  --sl-color-gray-2: var(--text);
+  --sl-color-gray-3: var(--dim);
+  --sl-color-gray-4: var(--dim);
+  --sl-color-gray-5: var(--line);
+  --sl-color-gray-6: var(--surface);
+  --sl-color-gray-7: var(--page);
+  --sl-color-black: var(--page);
+  --sl-color-text: var(--text);
+  --sl-color-accent: var(--accent);
+  --sl-color-accent-high: var(--accent);
+  --sl-color-accent-low: var(--on-accent);
+  --sl-color-text-accent: var(--accent);
+  --sl-color-text-invert: var(--on-accent);
+  --sl-color-bg: var(--page);
+  --sl-color-bg-nav: var(--page);
+  --sl-color-bg-sidebar: var(--page);
+  --sl-color-bg-inline-code: var(--surface);
+  --sl-color-hairline: var(--line);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline-shade: var(--line);
+
+  --sl-text-base: 1.0625rem;
+  --sl-text-sm: 1rem;
+  --sl-text-xs: 0.9375rem;
+  --sl-text-code: 0.9375rem;
+  --sl-text-code-sm: 0.88em;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1.0625rem;
+  --sl-line-height: 1.95;
+  --sl-line-height-headings: 1.7;
+  --sl-content-width: 40rem;
+  --sl-content-gap-y: 1.15rem;
+  --sl-sidebar-width: 17rem;
+}
+:root[data-theme="light"] {
+  --page: #fbfcfb;
+  --surface: #f0f3f1;
+  --line: #d5ddd8;
+  --dim: #56635d;
+  --text: #19211d;
+  --accent: #0f6b5c;
+  --on-accent: #ffffff;
+  --quote: #7a4a12;
+  --fault: #a3261e;
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.site-title { font: 600 1.875rem/1 var(--mark) !important; color: var(--accent) !important; }
+
+/* ── القراءة ── */
+.content-panel + .content-panel { border-top: 0; padding-top: 0; }
+.sl-markdown-content { font-size: 1.25rem; }
+/* نحو ٧٠ محرفاً في السطر. الشيفرة والجداول تأخذ العرض كله. */
+.sl-markdown-content > :is(p, ul, ol, blockquote) { max-width: 35rem; }
+.sl-markdown-content :is(h2, h3, h4) { font-family: var(--display); }
+.sl-markdown-content h2 { margin-top: 2.25em !important; }
+.sl-markdown-content a { text-underline-offset: 0.3em; text-decoration-thickness: 1px; }
+.sl-markdown-content :is(ul, ol) { padding-inline-start: 1.4em; }
+.sl-markdown-content ol { list-style-type: arabic-indic; }
+.sl-markdown-content li::marker { color: var(--accent); }
+/* الشيفرة داخل الجملة جزيرة لها اتجاهها. */
+.sl-markdown-content :not(pre) > code { unicode-bidi: isolate; border-radius: 3px; overflow-wrap: anywhere; }
+.sl-markdown-content table { width: 100%; font-size: 1.0625rem; }
+.sl-markdown-content details { border-inline-start-color: var(--line); }
+.sl-markdown-content summary { color: var(--accent); font-weight: 400; }
+
+/* ── كتلة البرنامج ── */
+figure { margin-inline: 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--surface); }
+figure .bar { display: flex; align-items: center; gap: 1rem; min-height: 2.25rem; margin: 0; padding-inline: 1rem 0.25rem; font-size: 1rem; line-height: 1.6; color: var(--dim); }
+figure figcaption { margin-inline-end: auto; }
+figure figcaption code { background: none !important; padding: 0 !important; margin: 0 !important; color: inherit; }
+figure :is(.copy, .try) { min-height: 2.25rem; margin: 0; padding-inline: 0.75rem; border: 0; background: none; color: var(--accent); font: inherit; line-height: 2.25rem; text-decoration: none; cursor: pointer; }
+figure :is(.copy, .try):hover { text-decoration: underline; }
+.copy[hidden] { display: none; }
+figure pre { margin: 0 !important; border: 0 !important; padding: 0 1rem 1rem !important; overflow-x: auto; font: 0.9375rem/2 var(--code) !important; }
+figure pre code { font: inherit !important; }
+figure pre:focus-visible { outline-offset: -3px; }
+.out { margin: 0 !important; border-block-start: 1px solid var(--line); background: var(--page); }
+.out p { margin: 0; padding: 0.35rem 1rem 0; color: var(--dim); font-size: 0.95rem; line-height: 1.7; }
+.out pre { padding-block-start: 0.25rem !important; line-height: 1.8 !important; }
+.out b { color: var(--accent); font-weight: inherit; }
+.out .fault { color: var(--fault); }
+pre [dir] { unicode-bidi: isolate; }
+.flip { display: inline-block; transform: scaleX(-1); }
+pre .k { color: var(--accent); }
+pre :is(.s, .n) { color: var(--quote); }
+pre .e { color: var(--quote); }
+pre :is(.x, .x *) { color: var(--text); }
+pre .c { color: var(--dim); }
+
+/* ── مرجع المكتبة ── */
+.sig { margin-top: 0.25rem !important; color: var(--dim); }
+.sig code { padding: 0.2rem 0.6rem !important; color: var(--text); }
+.sl-markdown-content dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.25rem; font-size: 1.0625rem; }
+.sl-markdown-content :is(dt, dd) { margin: 0 !important; padding: 0 !important; }
+.sl-markdown-content dt { color: var(--dim); font-weight: 400 !important; }
+@media (max-width: 30rem) { .sl-markdown-content dl { grid-template-columns: 1fr; gap: 0; } .sl-markdown-content dd { margin-bottom: 0.5rem !important; } }
+
+/* ── القوائم الجانبية ── */
+.sidebar-content [aria-current="page"], .sidebar-content [aria-current="page"]:is(:hover, :focus) { background: none; color: var(--accent); font-weight: 700; }
+.sidebar-content ul ul li { border-inline-start: 0 !important; margin-inline-start: 0 !important; }
+.sidebar-content summary .large { font: 600 0.9375rem/1.8 var(--display); }
+.sidebar-content a.large { font-weight: 400; font-size: var(--sl-text-sm); }
+.sidebar-content .top-level > li + li { margin-top: 0; }
+.sidebar-content .top-level > li:has(details) { margin-top: 0.75rem !important; }
+.sidebar-pane { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.sidebar-content :is(a, summary) { padding-block: 0.35em !important; line-height: 1.6 !important; }
+.right-sidebar { border-inline-start: 0 !important; }
+.right-sidebar-panel h2 { font: 600 0.9375rem/1.8 var(--display) !important; }
+.right-sidebar-panel a { line-height: 1.6 !important; }
+
+/* ── الصفحة الأولى ── */
+.home { --gap: clamp(2rem, 5vw, 4.5rem); display: grid; gap: clamp(4rem, 9vw, 7rem); padding-block: clamp(1.5rem, 5vw, 4rem); }
+.home > section { margin: 0 !important; }
+.home :is(h1, h2, h3, ul, figure) { margin: 0 !important; }
+.home h1 { font: 600 clamp(1.875rem, 1.3rem + 2.2vw, 2.875rem) / 1.65 var(--display) !important; text-wrap: balance; }
+.home p { max-width: 34rem; }
+.home :is(.first, .second) { display: grid; gap: var(--gap); align-items: center; }
+.home :is(.first, .second) > * { min-width: 0; margin: 0 !important; }
+@media (min-width: 60rem) { .home .first { grid-template-columns: 1.05fr 1fr; } .home .second { grid-template-columns: 1fr 1.6fr; } }
+.home .go { display: flex; align-items: center; gap: 1.75rem; }
+.home .main { padding: 0.55rem 1.75rem; border-radius: 4px; background: var(--accent); color: var(--on-accent) !important; font: 600 1.0625rem/1.9 var(--display); text-decoration: none; }
+.home .main:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+.home .note { margin-top: 0.75rem; color: var(--dim); font-size: 1rem; }
+.home .parts { display: grid; gap: 2rem var(--gap); margin-top: 1.5rem; border-block-start: 1px solid var(--line); padding-block-start: 1.5rem; }
+@media (min-width: 50rem) { .home .parts { grid-template-columns: repeat(3, 1fr); } }
+.home .parts > div { margin: 0 !important; }
+.home h3 { color: var(--dim) !important; font-size: 1rem !important; }
+.home .parts ul { list-style: none; padding: 0; }
+.home .parts li { margin: 0 !important; line-height: 1.7; }
+.home .parts ul { margin-top: 0.5rem !important; }
+.home .parts a { display: block; padding-block: 0.3rem; color: var(--text); text-decoration: none; }
+.home .parts a:hover { color: var(--accent); text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+
+/* ── زر القائمة على الهاتف ── */
+.sl-menu-button.sl-menu-button { border: 1px solid var(--line) !important; border-radius: 4px !important; background: var(--page) !important; color: var(--text) !important; box-shadow: none !important; }

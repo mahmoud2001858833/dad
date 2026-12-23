@@ -53,6 +53,19 @@ jobs:
       - run: npm ci --ignore-scripts && npm run check && npm test
         working-directory: editor
 
+  # موقع التوثيق: يُبنى، وتُفحص روابطه، ويُسأل بحثه. لا يُنشر من هنا.
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup toolchain install 1.100 --profile minimal && rustup default 1.100
+      - run: cargo build --locked -p dad_cli
+      - run: npm ci --ignore-scripts && npm run build && npm run test:links && npm run test:search
+        working-directory: site
+
   # الجامع يعمل بعد كل تخصيص، وكل مقبض يُفحص عند استعماله.
   gc-stress:
     runs-on: ubuntu-latest

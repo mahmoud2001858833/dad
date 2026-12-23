@@ -1,0 +1,22 @@
+{
+  "name": "dad-site",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource/noto-kufi-arabic": "^5.3.1",
+    "@fontsource/noto-naskh-arabic": "^5.3.1",
+    "@fontsource/reem-kufi": "^5.3.1",
+    "astro": "^7.5.3",
+    "shiki": "^4.8.2",
+    "vazir-code-font": "^1.1.2"
+  },
+  "scripts": {
+    "dev": "astro dev --port 4330",
+    "build": "astro build",
+    "test:links": "node scripts/links.test.mjs",
+    "test:search": "node scripts/search.test.mjs",
+    "preview": "astro preview --port 4330",
+    "local": "npm run build && npm run preview"
+  }
+}
