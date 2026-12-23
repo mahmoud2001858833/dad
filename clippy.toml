@@ -1,0 +1,6 @@
+# نسخة المقبس على ويندوز توقف الخيط ولو كان الأصل لا يوقفه، فلا تنتهي مهلة: docs/DECISIONS/0019-windows.md
+disallowed-methods = [
+    { path = "std::net::TcpStream::try_clone", reason = "على ويندوز توقف الخيط. استعمل Rc أو Arc" },
+    { path = "std::net::TcpListener::try_clone", reason = "على ويندوز توقف الخيط. استعمل Rc أو Arc" },
+    { path = "std::net::UdpSocket::try_clone", reason = "على ويندوز توقف الخيط. استعمل Rc أو Arc" },
+]

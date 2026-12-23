@@ -448,7 +448,7 @@ impl Runtime {
         } else {
             ("أقل من", "احذف الأسماء الزائدة، أو أضف القيم الناقصة")
         };
-        Err(error(
+        let mut d = error(
             ErrorCode::UNPACK_COUNT,
             format!(
                 "عدد العناصر {more} عدد الأسماء: {} مقابل {}",
@@ -457,9 +457,14 @@ impl Runtime {
             ),
         )
         .label(from, format!("عدد العناصر هنا {}", eastern(items.len())))
-        .secondary(names, format!("عدد الأسماء هنا {}", eastern(wants)))
-        .help(fix)
-        .into())
+        .secondary(names, format!("عدد الأسماء هنا {}", eastern(wants)));
+        // «لكل ك، ق في قاموس» تعطي المفاتيح، والمفتاح نص توزّع حروفه.
+        if let Value::Str(_) = v {
+            d = d.help("هذا نص، وعناصره حروفه. للمرور على قاموس بمفاتيحه وقيمه: القاموس.عناصر()");
+        } else {
+            d = d.help(fix);
+        }
+        Err(d.into())
     }
 
     /// يستدعي دالة وجدناها في صنف الكائن.

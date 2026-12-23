@@ -475,10 +475,12 @@ impl Loader {
                         next.span,
                         format!("لا توجد وحدة «{}» داخلها", cx.sm.text(next.span)),
                     )
-                    .help(format!(
-                        "إن كنت تقصد اسماً معرّفاً فيها، فاكتب: من {full} استورد {}",
-                        cx.sm.text(next.span)
-                    )),
+                    .help(match cx.sm.text(next.span) {
+                        "dad" => format!("اكتب اسم الملف بلا .dad في آخره: استورد {full}"),
+                        inner => {
+                            format!("إن كنت تقصد اسماً معرّفاً فيها، فاكتب: من {full} استورد {inner}")
+                        }
+                    }),
                 );
                 return None;
             }

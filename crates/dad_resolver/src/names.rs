@@ -25,6 +25,11 @@ impl Resolver<'_> {
                 ))
                 .fix(format!("استبدل بـ «{arabic}»"), name.span, arabic);
         }
+        if self.members.last().is_some_and(|m| m.contains(&name.sym)) {
+            return d
+                .help(format!("دالة في الصنف نفسه تُستدعى من الكائن: ذات.{shown}"))
+                .fix("أضف «ذات.»", name.span, format!("ذات.{shown}"));
+        }
         if let Some(meant) = synonym(normalized) {
             return d.help(format!("هل تقصد «{meant}»؟")).fix(
                 format!("استبدل بـ «{meant}»"),

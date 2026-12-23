@@ -143,12 +143,7 @@ impl Runtime {
         at: Span,
         wants: &str,
     ) -> Box<crate::raise::Raise> {
-        let d = error(
-            ErrorCode::BAD_ARGUMENT,
-            format!("الدالة «{}» لا تقبل قيمة من نوع «{}»", f.name, v.type_name()),
-        )
-        .label(at, format!("المطلوب هنا: {wants}"))
-        .help(example(f));
+        let d = self.not_accepted(f.name, v, at, wants).help(example(f));
         Box::<crate::raise::Raise>::from(d).class("خطأ_نوع")
     }
 }

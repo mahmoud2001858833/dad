@@ -110,6 +110,7 @@ pub fn resolve(
         scopes: vec![],
         functions: vec![],
         method: vec![],
+        members: vec![],
         bodies: vec![],
         around: None,
         diags: vec![],
@@ -167,6 +168,8 @@ struct Resolver<'a> {
     functions: Vec<Declared>,
     /// هل كل دالة محيطة دالة صنف (فيعمل فيها «الأصل»)؟
     method: Vec<bool>,
+    /// دوال الأصناف المحيطة، لمن نسي «ذات.» قبل إحداها.
+    members: Vec<Vec<Symbol>>,
     /// ما يجوز في الدالة الحالية من «أنتج» و«انتظر».
     bodies: Vec<Body>,
     /// الجزء من الملف الذي نفتح فيه النطاق التالي، للفهرس.
@@ -918,6 +921,11 @@ impl Resolver<'_> {
         }
         self.place(&mut c.name);
         let mut seen: Vec<Ident> = vec![];
+        let funcs = c.body.stmts.iter().filter_map(|s| match &s.kind {
+            StmtKind::FuncDecl(f) => f.name.map(|n| n.sym),
+            _ => None,
+        });
+        self.members.push(funcs.collect());
         for s in &mut c.body.stmts {
             let name = match &s.kind {
                 StmtKind::VarDecl { name, .. } => Some(*name),
@@ -945,6 +953,7 @@ impl Resolver<'_> {
                 _ => {}
             }
         }
+        self.members.pop();
     }
 
     fn yields(&mut self, at: Span) {

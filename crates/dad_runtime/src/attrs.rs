@@ -193,6 +193,13 @@ impl Runtime {
                 None,
             ));
         }
+        if let (Value::List(_) | Value::Tuple(_), "اربط") = (o, normalized) {
+            let owner = owner.unwrap_or("القائمة");
+            return Some((
+                format!("«اربط» تُكتب بعد الفاصل: \"، \".اربط({owner})"),
+                None,
+            ));
+        }
         let meant = method_synonym(normalized)?;
         let found = self.names.find(&normalize_ident(meant))?;
         all.contains(&found)

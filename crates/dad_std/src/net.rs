@@ -9,12 +9,14 @@ mod module {
     use dad_runtime::{Eval, Gc, Handle, Raise, Value};
     use std::io::{Error, ErrorKind, Read, Write};
     use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+    use std::rc::Rc;
     use std::time::Duration;
 
     const CLOSED: &str = "الاتصال مغلق";
 
+    /// المقابس في `Rc`، ولا نستعمل `try_clone`: نسخته على ويندوز توقف الخيط ولو كان الأصل لا يوقفه.
     struct Link {
-        stream: TcpStream,
+        stream: Rc<TcpStream>,
         /// ما وصل ولم يُطلب بعد. قد ينقطع الحرف العربي بين قطعتين.
         rest: Vec<u8>,
         ended: bool,
@@ -112,7 +114,7 @@ mod module {
         Ok(Handle::holding(
             "اتصال",
             Link {
-                stream,
+                stream: Rc::new(stream),
                 rest: vec![],
                 ended: false,
             },
@@ -159,10 +161,10 @@ mod module {
         #[ar("المهلة")] seconds: Option<f64>,
     ) -> Eval<()> {
         let limit = wait(cx, seconds)?;
-        let mut stream = with(cx, h, |l| l.stream.try_clone())?.map_err(|e| failed(cx, "", &e))?;
+        let stream = with(cx, h, |l| l.stream.clone())?;
         let mut left = text.as_bytes();
         while !left.is_empty() {
-            let n = until(cx, limit, || match stream.write(left)? {
+            let n = until(cx, limit, || match (&*stream).write(left)? {
                 0 => Err(ErrorKind::BrokenPipe.into()),
                 n => Ok(n),
             })?;
@@ -176,9 +178,9 @@ mod module {
         if with(cx, h, |l| l.ended)? {
             return Ok(false);
         }
-        let mut stream = with(cx, h, |l| l.stream.try_clone())?.map_err(|e| failed(cx, "", &e))?;
+        let stream = with(cx, h, |l| l.stream.clone())?;
         let mut buf = vec![0; 64 << 10];
-        let n = until(cx, limit, || stream.read(&mut buf))?;
+        let n = until(cx, limit, || (&*stream).read(&mut buf))?;
         with(cx, h, |l| {
             l.ended = n == 0;
             l.rest.extend_from_slice(&buf[..n]);
@@ -287,7 +289,7 @@ mod module {
         let made = TcpListener::bind((host.as_str(), n)).and_then(|l| {
             l.set_nonblocking(true)?;
             let port = l.local_addr()?.port();
-            Ok((Handle::holding("مستمع", l), port.into()))
+            Ok((Handle::holding("مستمع", Rc::new(l)), port.into()))
         });
         made.map_err(|e| failed(cx, &format!("{host}:{n}"), &e))
     }
@@ -300,10 +302,9 @@ mod module {
         #[ar("المهلة")] seconds: Option<f64>,
     ) -> Eval<Value> {
         let limit = wait(cx, seconds)?;
-        let l = cx.handle(h, "المستمع مغلق", |l: &mut TcpListener| {
-            l.try_clone()
+        let l = cx.handle(h, "المستمع مغلق", |l: &mut Rc<TcpListener>| {
+            l.clone()
         })?;
-        let l = l.map_err(|e| failed(cx, "", &e))?;
         let (stream, _) = until(cx, limit, || l.accept())?;
         link(stream).map_err(|e| failed(cx, "", &e))
     }
@@ -322,7 +323,7 @@ mod module {
         let made = UdpSocket::bind((host.as_str(), n)).and_then(|s| {
             s.set_nonblocking(true)?;
             let port = s.local_addr()?.port();
-            Ok((Handle::holding("udp", s), port.into()))
+            Ok((Handle::holding("udp", Rc::new(s)), port.into()))
         });
         made.map_err(|e| failed(cx, &format!("{host}:{n}"), &e))
     }
@@ -337,7 +338,7 @@ mod module {
         #[ar("المنفذ")] n: i64,
     ) -> Eval<()> {
         let n = port(cx, n)?;
-        let sent = cx.handle(h, CLOSED, |s: &mut UdpSocket| {
+        let sent = cx.handle(h, CLOSED, |s: &mut Rc<UdpSocket>| {
             s.send_to(text.as_bytes(), (host.as_str(), n))
         })?;
         sent.map(|_| ())
@@ -352,8 +353,7 @@ mod module {
         #[ar("المهلة")] seconds: Option<f64>,
     ) -> Eval<(Value, Value)> {
         let limit = wait(cx, seconds)?;
-        let s = cx.handle(h, CLOSED, |s: &mut UdpSocket| s.try_clone())?;
-        let s = s.map_err(|e| failed(cx, "", &e))?;
+        let s = cx.handle(h, CLOSED, |s: &mut Rc<UdpSocket>| s.clone())?;
         let mut buf = vec![0; 64 << 10];
         let (n, from) = until(cx, limit, || {
             // ويندوز يخبرنا هنا أن رسالة أرسلناها من قبل لم تجد من يستقبلها. وليست خطأ في الاستقبال.

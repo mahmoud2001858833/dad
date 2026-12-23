@@ -7,7 +7,7 @@ use crate::value::{
     Value,
 };
 use crate::{Eval, Runtime};
-use dad_diagnostics::ErrorCode;
+use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_span::{eastern, Span};
 use indexmap::Equivalent;
 use num_bigint::BigInt;
@@ -44,6 +44,13 @@ fn hashed(kind: u8, x: impl Hash) -> u64 {
     x.hash(&mut h);
     h.finish()
 }
+
+/// من أين جاءت «عدم»؟ أكثر ما يحيّر المبتدئ: ق = ق.أضف(س).
+pub const NOTHING_HELP: &str =
+    "«عدم» تعني لا شيء. دوال مثل أضف ورتّب تغيّر القائمة نفسها ولا ترجعها، والدالة بلا «أرجع» ترجع عدم";
+
+/// وصف معامل هو قائمة لعناصرها نوع محدد.
+pub const ELEMENTS: &str = "قائمة، وعناصرها من النوع الصحيح";
 
 impl Runtime {
     // ───── المفاتيح ─────
@@ -218,6 +225,10 @@ impl Runtime {
             format!("الفهرس {shown} خارج حدود {what}"),
         )
         .label(at, format!("الطول {}", eastern(len)));
+        let sets = |t: &str| t.starts_with('=') && !t.starts_with("==");
+        if n == len as i64 && what == "القائمة" && self.after_index(at).is_some_and(sets) {
+            d = d.help("الفهرس يغيّر عنصراً موجوداً. لإضافة عنصر في الآخر: القائمة.أضف(القيمة)");
+        }
         d = if len == 0 {
             d.help("لا عناصر فيها. تحقق من الطول قبل القراءة")
         } else {
@@ -294,8 +305,15 @@ impl Runtime {
                     i.class().info().name
                 ))
                 .into(),
+            Value::Null => d.help(NOTHING_HELP).into(),
             _ => d.help("تعمل مع القوائم والصفوف والقواميس والنصوص").into(),
         }
+    }
+
+    /// ما كُتب بعد «]» التي تغلق الفهرس.
+    fn after_index(&self, at: Span) -> Option<&str> {
+        let rest = self.sm.file(at.file).src.get(at.end as usize..)?;
+        Some(rest.trim_start().strip_prefix(']')?.trim_start())
     }
 
     pub fn missing_key(&mut self, d: &DictObj, k: &Value, at: Span) -> Box<Raise> {
@@ -316,7 +334,11 @@ impl Runtime {
         if let Some(near) = near {
             e = e.help(format!("هل تقصد «{near}»؟"));
         }
-        let e = e.help("للقراءة بلا خطأ استخدم: القاموس.احصل(المفتاح، القيمة_الافتراضية)");
+        let e = if self.after_index(at).is_some_and(|t| t.starts_with("+=")) {
+            e.help("أول مرة لا توجد قيمة نزيد عليها. اكتب: ق[المفتاح] = ق.احصل(المفتاح، ٠) + ١")
+        } else {
+            e.help("للقراءة بلا خطأ استخدم: القاموس.احصل(المفتاح، القيمة_الافتراضية)")
+        };
         Box::<Raise>::from(e).with("المفتاح", *k)
     }
 
@@ -859,16 +881,39 @@ impl Runtime {
         Ok(Value::Int(n))
     }
 
+    /// رسالة «لا تقبل قيمة من نوع»، ومعها الحل إن كان معروفاً.
+    pub fn not_accepted(&self, name: &str, v: &Value, at: Span, wants: &str) -> Diagnostic {
+        let title = format!("الدالة «{name}» لا تقبل قيمة من نوع «{}»", v.type_name());
+        let mut title = title;
+        let mut label = format!("المطلوب هنا: {wants}");
+        if let (Value::List(l), true) = (v.base(), wants == ELEMENTS) {
+            // النوع «قائمة» مقبول، والمشكلة في العناصر.
+            let mut kinds: Vec<String> = vec![];
+            for x in l.data.borrow().iter() {
+                let kind = format!("«{}»", x.type_name());
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
+            }
+            title = format!("الدالة «{name}» لا تقبل بعض عناصر هذه القائمة");
+            label = format!("أنواع العناصر هنا: {}", kinds.join("، "));
+        }
+        let d = error(ErrorCode::BAD_ARGUMENT, title).label(at, label);
+        match v {
+            Value::Null => d.help(NOTHING_HELP),
+            Value::Int(_) | Value::BigInt(_) | Value::Float(_) if wants == "نص" => {
+                d.help(format!("حوّل العدد إلى نص أولاً: نص({})", self.sm.text(at)))
+            }
+            _ if wants == ELEMENTS => {
+                d.help("إن كان المطلوب نصوصاً فحوّلها: [نص(س) لكل س في القائمة]")
+            }
+            _ => d,
+        }
+    }
+
     /// معامل من نوع غير مقبول في دالة ملحقة.
     pub fn bad(&self, a: &Args, n: usize, name: &str, wants: &str) -> Box<Raise> {
-        let d = error(
-            ErrorCode::BAD_ARGUMENT,
-            format!(
-                "الدالة «{name}» لا تقبل قيمة من نوع «{}»",
-                arg(a, n).type_name()
-            ),
-        )
-        .label(a.at(n), format!("المطلوب هنا: {wants}"));
+        let d = self.not_accepted(name, &arg(a, n), a.at(n), wants);
         Box::<Raise>::from(d).class("خطأ_نوع")
     }
 }

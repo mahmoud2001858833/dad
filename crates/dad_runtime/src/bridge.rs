@@ -109,11 +109,7 @@ fn converted<T: Take>(
     if a.get(i).is_some() {
         return Err(rt.bad(a, i, name, T::WANTS));
     }
-    let d = error(
-        ErrorCode::BAD_ARGUMENT,
-        format!("الدالة «{name}» لا تقبل قيمة من نوع «{}»", v.type_name()),
-    )
-    .label(at, format!("المطلوب هنا: {}", T::WANTS));
+    let d = rt.not_accepted(name, v, at, T::WANTS);
     Err(Box::<Raise>::from(d).class("خطأ_نوع"))
 }
 
@@ -215,7 +211,7 @@ impl<T: Take> Take for Option<T> {
 }
 
 impl<T: Take> Take for Vec<T> {
-    const WANTS: &'static str = "قائمة، وعناصرها من النوع الصحيح";
+    const WANTS: &'static str = crate::collections::ELEMENTS;
     fn read(rt: &mut Runtime, v: &Value, at: Span) -> Eval<Option<Self>> {
         if matches!(v, Value::Str(_)) || v.is_number() {
             return Ok(None);

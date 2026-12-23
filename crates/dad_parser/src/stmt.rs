@@ -1411,6 +1411,13 @@ impl Parser<'_> {
 
     fn dotted(&mut self) -> Vec<dad_ast::Ident> {
         let mut path = vec![];
+        if self.at(&StrStart) {
+            let d = Diagnostic::error(ErrorCode::UNEXPECTED, "اسم الوحدة يُكتب بلا علامتي تنصيص")
+                .label(self.here(), "احذف العلامتين")
+                .help("مثل: استورد ملفات. ولملف بجانب هذا الملف اكتب اسمه بلا .dad");
+            self.fail(d);
+            return path;
+        }
         while let Some(n) = self.ident("اسم الوحدة") {
             path.push(n);
             if !self.eat(&Dot) {
