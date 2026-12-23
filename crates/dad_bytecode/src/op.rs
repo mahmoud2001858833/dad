@@ -36,6 +36,8 @@ pub enum Operand {
     ImportName,
     /// رقم في [`crate::Failure`].
     Failure,
+    /// رقم في [`crate::Pause`].
+    Pause,
     /// النصف الأعلى من معامل التعليمة التالية.
     High,
 }
@@ -330,6 +332,8 @@ ops! {
     ImportFrom "IMPORT_FROM" ImportName;
     /// `قيمة ←`: يطبع تمثيلها إلا «عدم».
     PrintResult "PRINT_RESULT" None;
+    /// قبل كل جملة، حين يعمل المنقّح وحده. لا تُكتب في غيره.
+    Pause "PAUSE" Pause;
 
     Extended "EXTENDED" High;
 

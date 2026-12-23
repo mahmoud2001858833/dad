@@ -16,22 +16,30 @@ use assemble::Draft;
 use dad_ast::Program;
 use dad_bytecode::{
     ArgSite, CallSite, ClassInfo, CodeObject, Constant, Flow, FuncInfo, FuncKind, ImportSite,
-    ImportedName, UpvalueDesc,
+    ImportedName, Pause, UpvalueDesc,
 };
 use dad_span::{Interner, Span, Symbol};
 use func::{Control, Scope};
 use std::collections::HashMap;
 
+/// لمن نترجم؟
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Normal,
+    /// تطبع ناتج كل جملة تعبير، كما تفعل الطرفية التفاعلية.
+    Interactive,
+    /// قبل كل جملة `Pause`، ليقف عندها المنقّح.
+    Debug,
+}
+
 /// يترجم وحدة حُللت بلا أخطاء. `max_depth` أقصى تداخل لتعبير واحد.
-///
-/// `interactive` تطبع ناتج كل جملة تعبير، كما تفعل الطرفية التفاعلية.
 pub fn compile(
     program: &Program,
     name: &str,
     at: Span,
     names: &Interner,
     max_depth: usize,
-    interactive: bool,
+    mode: Mode,
 ) -> CodeObject {
     let info = FuncInfo {
         name: None,
@@ -44,7 +52,7 @@ pub fn compile(
     let mut c = Compiler {
         names,
         max_depth,
-        interactive,
+        mode,
         funcs: vec![Func::new(name.to_owned(), info)],
     };
     c.module(program);
@@ -54,7 +62,7 @@ pub fn compile(
 struct Compiler<'a> {
     names: &'a Interner,
     max_depth: usize,
-    interactive: bool,
+    mode: Mode,
     /// الدوال التي نترجمها الآن، الخارجية أولاً.
     funcs: Vec<Func>,
 }
@@ -70,6 +78,9 @@ struct Func {
     scopes: Vec<Scope>,
     next_local: u32,
     local_names: Vec<Option<Symbol>>,
+    /// الأسماء المحلية التي يراها السطر الحالي وكُتبت قبله، للمنقّح.
+    seen: Vec<(Symbol, u32)>,
+    pauses: Vec<Pause>,
     /// كل خانة التُقطت، بترتيب التقاطها.
     captures: Vec<u32>,
     upvalues: Vec<UpvalueDesc>,
@@ -109,6 +120,8 @@ impl Func {
             scopes: vec![],
             next_local: 0,
             local_names: vec![],
+            seen: vec![],
+            pauses: vec![],
             captures: vec![],
             upvalues: vec![],
             controls: vec![],
@@ -170,6 +183,7 @@ impl Func {
             classes: self.classes,
             imports: self.imports,
             import_names: self.import_names,
+            pauses: self.pauses,
         };
         code.max_stack = depth(&code);
         code

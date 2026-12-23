@@ -142,6 +142,7 @@ struct Setup {
     engine: &'static dyn Engine,
     max_calls: usize,
     western: bool,
+    out: fn() -> Box<dyn std::io::Write>,
     queue: Arc<Queue>,
 }
 
@@ -187,8 +188,7 @@ impl Worker {
         let stop = Arc::new(Signal::default());
         // سطر الإدخال للبرنامج الرئيسي وحده.
         let input = Box::new(|_: &mut String| Ok(0));
-        let out = Box::new(std::io::BufWriter::new(std::io::stdout()));
-        let mut rt = Runtime::new(out, input, stop.clone(), vec![], s.engine);
+        let mut rt = Runtime::new((s.out)(), input, stop.clone(), vec![], s.engine);
         rt.max_calls = s.max_calls;
         rt.set_western(s.western);
         let loader = Loader::new(rt.builtin_ids(), rt.install(crate::MODULES));
@@ -459,6 +459,7 @@ mod module {
                 engine: cx.rt.engine(),
                 max_calls: cx.rt.max_calls,
                 western: cx.rt.western(),
+                out: cx.rt.worker_out,
                 queue: queue.clone(),
             };
             hire(setup).map_err(|e| {

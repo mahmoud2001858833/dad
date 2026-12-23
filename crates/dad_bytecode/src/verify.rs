@@ -34,7 +34,7 @@ pub fn stack_effect(code: &CodeObject, op: Op, arg: u32) -> Effect {
         MakeGenerator | EndAsyncIter => same(0, 0),
         Pick => same(arg.saturating_add(1), 1),
         CloseUpvalue | ClearLocals | Jump | Loop | ReturnNull | SaveThis | RaiseAgain | Reraise
-        | AssertFail | Fail | Extended => same(0, 0),
+        | AssertFail | Fail | Pause | Extended => same(0, 0),
         // داخلية: لا تُقرأ من بايت، فلا تصل إلى هنا.
         TestLocal | TestConst | MathLocal | MathConst | TopMathLocal | TopMathConst | ItemLocal
         | ItemConst | TopItemLocal | FieldLocal => same(0, 0),
@@ -220,6 +220,7 @@ fn operand(code: &CodeObject, i: &Instruction) -> Result<(), String> {
         Operand::Import => code.imports.len(),
         Operand::ImportName => code.import_names.len(),
         Operand::Failure => Failure::ALL.len(),
+        Operand::Pause => code.pauses.len(),
         _ => usize::MAX,
     };
     // تفريغ الخانات من بعد آخرها لا يفعل شيئاً، وهو مقبول.

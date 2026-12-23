@@ -13,6 +13,7 @@ mod run;
 mod unwind;
 
 use dad_ast::ModuleId;
+use dad_compiler::Mode;
 use dad_runtime::{
     Args, Engine, Eval, Frame, FrameKind, Func, Gc, GenObj, Resume, Runtime, Step, Value, MAX_DEPTH,
 };
@@ -53,8 +54,12 @@ impl Engine for VmEngine {
         let m = &rt.modules[id.0 as usize];
         let first = m.program.stmts.first().map(|s| s.span);
         let at = first.unwrap_or(Span::new(dad_span::FileId(0), 0, 0));
-        let code =
-            dad_compiler::compile(&m.program, &m.name, at, &rt.names, MAX_DEPTH, interactive);
+        let mode = match interactive {
+            true => Mode::Interactive,
+            false if rt.debugging(at.file) => Mode::Debug,
+            false => Mode::Normal,
+        };
+        let code = dad_compiler::compile(&m.program, &m.name, at, &rt.names, MAX_DEPTH, mode);
         let code = prepare::prepare(code);
         let _hold = (!rt.vm.frames.is_empty()).then(|| rt.heap.hold());
         let mut vm = Vm(rt);

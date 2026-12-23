@@ -10,6 +10,7 @@ mod builtins;
 mod call;
 mod class;
 mod collections;
+mod debug;
 mod fields;
 mod foreign;
 pub mod generator;
@@ -34,6 +35,7 @@ pub use bridge::Native;
 pub use builtins::described;
 pub use builtins::reading_input;
 pub use collections::Bounds;
+pub use debug::{Debugger, Place as VarPlace};
 pub use foreign::{is_foreign, Foreign, FOREIGN};
 pub use generator::{generator, GenObj, GenState, Resume, Saved, Step};
 pub use heap::{heap, Each, Gc, Heap, Hold, Stats};
@@ -216,6 +218,11 @@ pub struct Runtime {
     pub foreign: Option<Rc<dyn Foreign>>,
     /// كيف نعرض خطأ لا يوقف البرنامج.
     pub show_error: fn(&SourceMap, &dad_diagnostics::Diagnostic),
+    /// أين يكتب العمّال، ولكل منهم وقت تشغيل وحده.
+    pub worker_out: fn() -> Box<dyn Write>,
+    debugger: Option<Box<dyn Debugger>>,
+    /// قيم يعرضها المنقّح الآن، فلا تُحرَّر.
+    pub watched: Vec<Value>,
     /// هل نطبع سطراً عن كل جمع؟
     gc_log: bool,
     /// رؤوس الدوال التي رآها المفسّر الشجري. المفتاح عنوان التعريف، ونبقيه حياً حتى لا يتكرر.
@@ -281,6 +288,9 @@ impl Runtime {
             events: Events::default(),
             foreign: None,
             show_error: |_, d| dad_host::error(&format!("{}\n", d.message)),
+            worker_out: || Box::new(std::io::BufWriter::new(std::io::stdout())),
+            debugger: None,
+            watched: vec![],
             gc_log: dad_host::env::var("DAD_GC_LOG").is_some_and(|v| v == "1"),
             handling: None,
             showing: vec![],
@@ -572,6 +582,7 @@ impl Runtime {
             vm,
             events,
             foreign,
+            watched,
             sm: _,
             names: _,
             out: _,
@@ -593,6 +604,8 @@ impl Runtime {
             syms: _,
             heap: _,
             show_error: _,
+            worker_out: _,
+            debugger: _,
             gc_log: _,
             infos: _,
         } = self;
@@ -603,6 +616,7 @@ impl Runtime {
             m.values(&loaded.globals);
         }
         m.values(builtins);
+        m.values(watched);
         types.mark(m);
         let TreeFrame {
             scope,

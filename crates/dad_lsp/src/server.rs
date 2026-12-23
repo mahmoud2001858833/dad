@@ -233,6 +233,8 @@ impl Server {
     // ───── الحلقة ─────
 
     fn run(&mut self, c: &Connection) -> Result<(), Fail> {
+        // بعد `shutdown` ننتظر `exit`. قد تسبقها رسائل أرسلها المحرر قبل أن يصله ردنا، كإلغاء طلب.
+        let mut ending = false;
         loop {
             let waiting = c.receiver.try_recv().ok();
             let next = match waiting {
@@ -246,8 +248,16 @@ impl Server {
                 }
             };
             match next {
-                Message::Request(r) if c.handle_shutdown(&r)? => return Ok(()),
                 Message::Notification(n) if n.method == "exit" => return Ok(()),
+                Message::Request(r) if r.method == "shutdown" => {
+                    ending = true;
+                    self.send(Response::new_ok(r.id, Value::Null));
+                }
+                Message::Request(r) if ending => {
+                    let code = ErrorCode::InvalidRequest as i32;
+                    self.send(Response::new_err(r.id, code, "الخادم يُغلق".into()));
+                }
+                _ if ending => {}
                 m => self.receive(m),
             }
         }

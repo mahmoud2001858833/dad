@@ -67,7 +67,7 @@ fn examples(text: &str) -> Vec<Example> {
                 assert!(fresh, "السطر {}: ناتج بلا برنامج قبله", n + 1);
                 all.last_mut().expect("برنامج").output = Some(body);
             }
-            ("text" | "bash" | "toml", _) => {}
+            ("text" | "bash" | "toml" | "json", _) => {}
             (other, _) => panic!("السطر {}: كتلة من نوع مجهول «{other}»", n + 1),
         }
         fresh = false;

@@ -9,6 +9,7 @@ impl Vm<'_> {
     /// يجد من يعالج الخطأ. عند النجاح يكون الإطار الأعلى جاهزاً لإكمال التنفيذ، وعند الفشل
     /// يكون الإطار الذي بدأت به الحلقة قد أُزيل.
     pub fn unwind(&mut self, mut r: Box<Raise>, called: Span) -> Eval<()> {
+        self.raised(&r);
         loop {
             let Some(frame) = self.vm.frames.last() else {
                 return Err(r);

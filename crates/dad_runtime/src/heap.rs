@@ -792,6 +792,7 @@ mod tests {
             classes: vec![],
             imports: vec![],
             import_names: vec![],
+            pauses: vec![],
         };
         let code = || Code {
             name: "م".into(),

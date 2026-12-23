@@ -2,13 +2,14 @@
 
 use dad_ast::BinOp;
 use dad_bytecode::{arith, verify, CodeObject, Constant, Op};
+use dad_compiler::Mode;
 use dad_diagnostics::Diagnostic;
 use dad_loader::{Loader, Shared};
 use dad_runtime::Runtime;
 use dad_span::Span;
 use std::path::{Path, PathBuf};
 
-/// كل وحدات البرنامج مترجمة، أو None إن كان فيه خطأ يمنع تشغيله.
+/// كل وحدات البرنامج مترجمة، ثم مترجمة للمنقّح، أو None إن كان فيه خطأ يمنع تشغيله.
 fn compile(name: &str, src: &str, path: Option<&Path>) -> Option<Vec<CodeObject>> {
     let mut i = Runtime::new(
         Box::new(std::io::sink()),
@@ -27,15 +28,15 @@ fn compile(name: &str, src: &str, path: Option<&Path>) -> Option<Vec<CodeObject>
     if loaded.diags.iter().any(Diagnostic::is_error) {
         return None;
     }
-    let modules = loader.modules.iter().filter(|m| !m.native);
-    Some(
-        modules
-            .map(|m| {
-                let at = Span::new(file, 0, 0);
-                dad_compiler::compile(&m.program, &m.name, at, &i.names, 10_000, false)
-            })
-            .collect(),
-    )
+    let at = Span::new(file, 0, 0);
+    let mut all = vec![];
+    for mode in [Mode::Normal, Mode::Debug] {
+        let modules = loader.modules.iter().filter(|m| !m.native);
+        all.extend(
+            modules.map(|m| dad_compiler::compile(&m.program, &m.name, at, &i.names, 10_000, mode)),
+        );
+    }
+    Some(all)
 }
 
 fn main_of(src: &str) -> CodeObject {

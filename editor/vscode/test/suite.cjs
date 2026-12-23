@@ -60,8 +60,12 @@ const tests = {
 
   async "التنسيق وأرقامه"() {
     const { doc } = await open("تنسيق.dad", "متغير س=1\nاذا س>0\nاطبع(س)\nانتهى\n");
-    await vscode.commands.executeCommand("dad.format");
-    assert.equal(doc.getText(), "متغير س = ١\nإذا س > ٠\n    اطبع(س)\nانتهى\n");
+    // VS Code يتجاهل الأمر بصمت إن لم يكن التركيز على المحرر، كأن تُفتح نافذة أخرى الآن.
+    await until("التنسيق", async () => {
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+      await vscode.commands.executeCommand("dad.format");
+      return doc.getText() === "متغير س = ١\nإذا س > ٠\n    اطبع(س)\nانتهى\n";
+    });
     // تغيير الإعداد يعيد تشغيل الخادم بنفسه.
     await vscode.workspace.getConfiguration("dad").update("format.digits", "western", true);
     await until("أرقام غربية", async () => {
@@ -101,6 +105,35 @@ const tests = {
     await vscode.commands.executeCommand("dad.run");
     assert.equal(await ended, 3);
     assert.equal(fs.readFileSync(path.join(path.dirname(file), "ناتج.txt"), "utf8"), "تم");
+  },
+
+  async "المنقّح"() {
+    const src = "دالة ضعف(س)\n    متغير ن = س * ٢\n    أرجع ن\nانتهى\nاطبع(ضعف(٤))\n";
+    const { uri } = await open("تنقيح.dad", src);
+    const point = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(2, 0)));
+    vscode.debug.addBreakpoints([point]);
+    let printed = "";
+    const tracker = vscode.debug.registerDebugAdapterTrackerFactory("dad", {
+      createDebugAdapterTracker: () => ({
+        onDidSendMessage(m) {
+          if (m.event === "output" && m.body.category === "stdout") printed += m.body.output;
+        },
+      }),
+    });
+    const ended = new Promise((done) => vscode.debug.onDidTerminateDebugSession(done));
+    await vscode.commands.executeCommand("dad.debug");
+    const item = await until("الوقوف عند النقطة", () => vscode.debug.activeStackItem?.frameId && vscode.debug.activeStackItem);
+    const ask = (command, args) => item.session.customRequest(command, args);
+    const { stackFrames } = await ask("stackTrace", { threadId: 1 });
+    assert.equal(stackFrames[0].name, "ضعف");
+    assert.equal(stackFrames[0].line, 3);
+    const { result } = await ask("evaluate", { expression: "ن + ١", frameId: item.frameId });
+    assert.equal(result, "٩");
+    await vscode.commands.executeCommand("workbench.action.debug.continue");
+    await ended;
+    assert.equal(printed, "٨\n");
+    tracker.dispose();
+    vscode.debug.removeBreakpoints([point]);
   },
 };
 

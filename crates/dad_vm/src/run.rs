@@ -326,6 +326,8 @@ impl Vm<'_> {
                         ip = arg;
                     }
 
+                    Op::Pause => ok!(self.paused(ip, at!(0))),
+
                     // ───── الدوال ─────
                     Op::Call => {
                         let count = code.object.sites[arg].args.len();
@@ -985,6 +987,14 @@ impl Vm<'_> {
 
 /// ما لا تكفيه المسارات السريعة. خارج حلقة التنفيذ عمداً: كل ما يكبّرها يبطئ كل تعليمة فيها.
 impl Vm<'_> {
+    #[inline(never)]
+    fn paused(&mut self, ip: usize, at: Span) -> Eval<()> {
+        if let Some(f) = self.vm.frames.last_mut() {
+            f.ip = ip;
+        }
+        self.statement(at)
+    }
+
     #[inline(never)]
     fn slow_binary(&mut self, op: BinOp, lhs: Span, rhs: Span) -> Eval<()> {
         let (b, a) = (self.pop(), self.pop());

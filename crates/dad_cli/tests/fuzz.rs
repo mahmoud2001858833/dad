@@ -294,8 +294,14 @@ fn sources() {
             };
             shown(&dad_types::check(loaded.id, &cx), &rt.sm);
             let at = Span::new(file, 0, 0);
-            let code =
-                dad_compiler::compile(&module.program, &module.name, at, &rt.names, 200, false);
+            let code = dad_compiler::compile(
+                &module.program,
+                &module.name,
+                at,
+                &rt.names,
+                200,
+                dad_compiler::Mode::Normal,
+            );
             code.each(&mut |c| {
                 dad_bytecode::verify(c).expect("المدقق رفض ما كتبه المترجم");
             });
@@ -753,8 +759,14 @@ fn bytecode() {
         assert!(loaded.diags.is_empty(), "{}", shown(&loaded.diags, &rt.sm));
         let module = &loader.modules[loaded.id.0 as usize];
         let at = Span::new(file, 0, 0);
-        let mut code =
-            dad_compiler::compile(&module.program, &module.name, at, &rt.names, 200, false);
+        let mut code = dad_compiler::compile(
+            &module.program,
+            &module.name,
+            at,
+            &rt.names,
+            200,
+            dad_compiler::Mode::Normal,
+        );
         let mut d = Dice(input.iter().fold(0, |a, b| a << 8 | u64::from(*b)));
         let whole = std::mem::take(&mut code.code);
         code.code = mutate::bytes(&mut d, &[whole]);

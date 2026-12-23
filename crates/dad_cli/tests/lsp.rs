@@ -202,6 +202,8 @@ impl Editor {
 
     fn close(mut self) {
         self.answer("shutdown", Value::Null);
+        // المحرر يرسل أحياناً ما كان في طريقه قبل أن يصله ردنا.
+        self.tell("$/cancelRequest", json!({ "id": 1 }));
         self.tell("exit", Value::Null);
         self.input = None;
         let status = self.child.wait();

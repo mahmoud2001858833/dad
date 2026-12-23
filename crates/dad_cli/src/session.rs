@@ -126,13 +126,17 @@ pub fn show(sm: &SourceMap, diags: &[Diagnostic], format: Format) {
     }
     let color =
         io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let text = rendered(sm, diags, format, color);
+    let _ = io::stderr().write_all(text.as_bytes());
+}
+
+pub fn rendered(sm: &SourceMap, diags: &[Diagnostic], format: Format, color: bool) -> String {
     let renderer: &dyn Renderer = match format {
         Format::Full => &FullRenderer { color },
         Format::Simple => &SimpleRenderer,
         Format::Json => &JsonRenderer,
     };
-    let text = render_all(diags, sm, renderer, format == Format::Json);
-    let _ = io::stderr().write_all(text.as_bytes());
+    render_all(diags, sm, renderer, format == Format::Json)
 }
 
 /// إشارة واحدة لكل الجلسات، لأن النظام لا يقبل إلا معالجاً واحداً لـ Ctrl+C.

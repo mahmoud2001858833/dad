@@ -8,12 +8,12 @@
   "license": "MIT OR Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/mahmoud2001858833/dad.git", "directory": "editor/vscode" },
   "engines": { "vscode": "^1.100.0" },
-  "categories": ["Programming Languages", "Formatters", "Linters", "Snippets"],
+  "categories": ["Programming Languages", "Debuggers", "Formatters", "Linters", "Snippets"],
   "keywords": ["arabic", "عربي", "ضاد", "dad", "rtl"],
   "type": "commonjs",
   "main": "./dist/extension.js",
   "l10n": "./l10n",
-  "activationEvents": ["workspaceContains:**/ضاد.toml"],
+  "activationEvents": ["workspaceContains:**/ضاد.toml", "onDebugResolve:dad", "onDebugDynamicConfigurations:dad"],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -38,6 +38,7 @@
     "snippets": [{ "language": "dad", "path": "./snippets/dad.json" }],
     "commands": [
       { "command": "dad.run", "title": "%run%", "category": "ضاد", "icon": "$(play)", "enablement": "isWorkspaceTrusted" },
+      { "command": "dad.debug", "title": "%debug%", "category": "ضاد", "icon": "$(debug-alt)", "enablement": "isWorkspaceTrusted" },
       { "command": "dad.test", "title": "%test%", "category": "ضاد", "icon": "$(beaker)", "enablement": "isWorkspaceTrusted" },
       { "command": "dad.format", "title": "%format%", "category": "ضاد" },
       { "command": "dad.restart", "title": "%restart%", "category": "ضاد" },
@@ -46,16 +47,48 @@
     "menus": {
       "editor/title/run": [
         { "command": "dad.run", "when": "resourceLangId == dad", "group": "navigation@0" },
-        { "command": "dad.test", "when": "resourceLangId == dad", "group": "navigation@1" }
+        { "command": "dad.debug", "when": "resourceLangId == dad", "group": "navigation@1" },
+        { "command": "dad.test", "when": "resourceLangId == dad", "group": "navigation@2" }
       ],
       "commandPalette": [
         { "command": "dad.run", "when": "editorLangId == dad" },
+        { "command": "dad.debug", "when": "editorLangId == dad" },
         { "command": "dad.test", "when": "editorLangId == dad" },
         { "command": "dad.format", "when": "editorLangId == dad" }
       ]
     },
     "keybindings": [
-      { "command": "dad.run", "key": "f5", "when": "editorTextFocus && editorLangId == dad && !inDebugMode" }
+      { "command": "dad.run", "key": "f5", "when": "editorTextFocus && editorLangId == dad && !inDebugMode && !breakpointsExist" },
+      { "command": "dad.debug", "key": "f5", "when": "editorTextFocus && editorLangId == dad && !inDebugMode && breakpointsExist" }
+    ],
+    "breakpoints": [{ "language": "dad" }],
+    "debuggers": [
+      {
+        "type": "dad",
+        "label": "ضاد",
+        "languages": ["dad"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": { "type": "string", "description": "%debug.program%", "default": "${file}" },
+              "args": { "type": "array", "items": { "type": "string" }, "description": "%debug.args%", "default": [] },
+              "cwd": { "type": "string", "description": "%debug.cwd%", "default": "${fileDirname}" },
+              "stopOnEntry": { "type": "boolean", "description": "%debug.entry%", "default": false }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "dad", "request": "launch", "name": "ضاد", "program": "${file}" }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "ضاد",
+            "description": "%debug.snippet%",
+            "body": { "type": "dad", "request": "launch", "name": "${1:ضاد}", "program": "^\"\\${file}\"" }
+          }
+        ]
+      }
     ],
     "configuration": {
       "title": "ضاد",

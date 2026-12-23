@@ -5,6 +5,7 @@
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod bridge;
+mod debug;
 mod doc;
 mod files;
 mod grade;
@@ -199,6 +200,9 @@ enum Command {
         #[arg(long, hide = true)]
         stdio: bool,
     },
+    /// المنقّح للمحررات: تنفيذ البرنامج خطوة خطوة، عبر stdin وstdout
+    #[command(help_template = SUB_HELP, override_usage = "dad debug")]
+    Debug,
     /// يشغّله import dad في بايثون، ويتحدث معه عبر stdin وstdout
     #[command(hide = true, help_template = SUB_HELP, override_usage = "dad python-bridge")]
     PythonBridge,
@@ -380,6 +384,7 @@ fn real_main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Debug => debug::debug_command(opts),
         Command::PythonBridge => bridge::bridge_command(opts),
         Command::Tokens(i) => tokens_command(i, opts),
         Command::Ast(i) => ast_command(i, opts),
@@ -493,7 +498,7 @@ fn dis_command(input: Input, opts: Options) -> ExitCode {
         dad_span::Span::new(file, 0, 0),
         &s.interp.names,
         dad_runtime::MAX_DEPTH,
-        false,
+        dad_compiler::Mode::Normal,
     );
     if let Err(why) = dad_bytecode::verify(&code) {
         eprintln!("خلل داخلي في المترجم: {why}");

@@ -29,6 +29,14 @@ pub struct CodeObject {
     pub classes: Vec<ClassInfo>,
     pub imports: Vec<ImportSite>,
     pub import_names: Vec<ImportedName>,
+    /// فارغة إلا في وضع التنقيح.
+    pub pauses: Vec<Pause>,
+}
+
+/// ما يعرفه المنقّح عند جملة: الأسماء المحلية التي كُتبت قبلها وخاناتها، الداخلي منها أخيراً.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pause {
+    pub names: Vec<(Symbol, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

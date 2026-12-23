@@ -77,7 +77,7 @@ dad_loader: يجد ملفات الوحدات، ويمررها كلها على ا
 
 ## إضافة VS Code
 
-`editor/vscode` غلاف حول `dad lsp`: لا منطق للغة فيها. التلوين من `dad.tmLanguage.json`، والإزاحة في `language-configuration.json`، وكلاهما من `editor/core/src/lang/words.ts` ويفحص اختبار أنهما مطابقان. مقتطفاتها برامج كاملة، أما قوالب الكتل (`إذا` و`لكل`) فيعطيها الخادم لكل المحررات. التشغيل بمهمة (`ProcessExecution`) لا بنص في الطرفية، فلا يفسر أي shell اسم الملف.
+`editor/vscode` غلاف حول `dad lsp`: لا منطق للغة فيها. التلوين من `dad.tmLanguage.json`، والإزاحة في `language-configuration.json`، وكلاهما من `editor/core/src/lang/words.ts` ويفحص اختبار أنهما مطابقان. مقتطفاتها برامج كاملة، أما قوالب الكتل (`إذا` و`لكل`) فيعطيها الخادم لكل المحررات. التشغيل بمهمة (`ProcessExecution`) لا بنص في الطرفية، فلا يفسر أي shell اسم الملف. والمنقّح يكلم `dad debug` مباشرة.
 
 ## مدقق الأنواع
 
@@ -119,6 +119,16 @@ DAD_BLESS=1 cargo test --test golden         # تحديث النواتج الم�
 للجملة الناقصة (`س.` أو `د(`) نستعمل `Db::suppose`: يضع في النص اسماً مؤقتاً ويغلق الأقواس، ويسأل، ثم يعيد كل شيء كما كان. و`rename` يستعمله ليتأكد أن كل اسم بقي يشير إلى ما كان يشير إليه.
 
 الاختبارات: `crates/dad_cli/tests/lsp.rs` يشغّل الخادم ويكلمه كما يفعل المحرر، و`crates/dad_lsp/tests/incremental.rs` يعدّ ما أُعيد حسابه. `DAD_FUZZ=10000` لعدد التعديلات العشوائية، و`DAD_SEED` لسلسلة أخرى.
+
+## المنقّح
+
+`dad debug` يكلم المحرر بـ Debug Adapter Protocol. القرار `docs/DECISIONS/0025`.
+
+- `dad_compiler::Mode::Debug` يكتب `Pause` قبل كل جملة، ومعها `CodeObject::pauses`: الأسماء المحلية التي كُتبت قبلها وخاناتها. بقية الأوضاع لا تكتبها.
+- `dad_runtime::debug` السمة `Debugger` التي تناديها الآلة عند `Pause` وعند كل خطأ (من `unwind`)، وقراءة الأسماء من الإطارات وتغييرها، وتوقع هل سيُلتقط الخطأ. المنقّح يخرج من مكانه أثناء عمله، فما يحسبه من شيفرة المستخدم لا يقف فيه.
+- `dad_cli/debug`: ‏`wire` خيط القراءة وكل ما يُرسل، و`view` القيم وحساب التعبيرات، و`mod` متى نقف وماذا نجيب. قيمة تُعرض تبقى في `Runtime::watched` حتى يكمل البرنامج.
+- لا يُكتب شيء على stdout إلا رسالة بروتوكول. لذلك للعمّال `Runtime::worker_out`.
+- الاختبارات في `crates/dad_cli/tests/debug.rs`، وفي VS Code حقيقي في `editor/vscode/test/suite.cjs`.
 
 ## الوضع المعزول و`dad grade`
 

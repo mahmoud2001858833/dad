@@ -1,7 +1,7 @@
 //! ترجمة الجمل. الجملة تترك المكدس كما وجدته.
 
 use crate::func::{Control, Exit};
-use crate::Compiler;
+use crate::{Compiler, Mode};
 use dad_ast::*;
 use dad_bytecode::{
     Action, ArgKind, ArgSite, CallSite, ClassInfo, Constant, ImportSite, ImportedName, Op,
@@ -37,7 +37,7 @@ impl Compiler<'_> {
                 StmtKind::FuncDecl(f) if f.decorators.is_empty() => {
                     self.define(f, again.next());
                 }
-                StmtKind::Expr(e) if self.interactive => {
+                StmtKind::Expr(e) if self.mode == Mode::Interactive => {
                     self.expr(e);
                     self.op(Op::PrintResult, &[e.span]);
                 }
@@ -62,6 +62,14 @@ impl Compiler<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        match &s.kind {
+            // ليس فيها ما يُنفَّذ. و«طالما» تقف عند شرطها في كل دورة.
+            StmtKind::Nonlocal(_)
+            | StmtKind::Global(_)
+            | StmtKind::Error
+            | StmtKind::While { .. } => {}
+            _ => self.pause(s.span),
+        }
         match &s.kind {
             StmtKind::VarDecl { name, value, .. } => {
                 self.expr(value);
@@ -99,7 +107,10 @@ impl Compiler<'_> {
                 else_block,
             } => {
                 let end = self.label();
-                for (cond, body) in branches {
+                for (i, (cond, body)) in branches.iter().enumerate() {
+                    if i > 0 {
+                        self.pause(cond.span);
+                    }
                     let next = self.label();
                     self.unless(cond, next);
                     self.block(body);
@@ -113,6 +124,7 @@ impl Compiler<'_> {
             }
             StmtKind::While { cond, body } => {
                 let top = self.here();
+                self.pause(s.span);
                 let end = self.label();
                 self.unless(cond, end);
                 self.body(body, false, top, end, cond.span, |_| {});

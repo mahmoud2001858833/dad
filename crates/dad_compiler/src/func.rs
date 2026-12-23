@@ -3,10 +3,10 @@
 use crate::assemble::{Ins, Label, Range};
 use crate::expr::Element;
 use crate::uses::{uses_super, uses_super_in};
-use crate::{Compiler, Func};
+use crate::{Compiler, Func, Mode};
 use dad_ast::{Block, CompClause, Expr, FuncDecl, Ident, ParamKind, Res};
 use dad_bytecode::{
-    Action, CodeObject, Constant, Flow, FuncInfo, FuncKind, Op, ParamInfo, UpvalueDesc,
+    Action, CodeObject, Constant, Flow, FuncInfo, FuncKind, Op, ParamInfo, Pause, UpvalueDesc,
 };
 use dad_span::{Span, Symbol};
 use std::rc::Rc;
@@ -77,6 +77,18 @@ impl Compiler<'_> {
 
     pub fn op(&mut self, op: Op, spans: &[Span]) {
         self.emit(op, 0, spans);
+    }
+
+    /// نقطة يستطيع المنقّح أن يقف عندها. لا شيء في غير وضعه.
+    pub fn pause(&mut self, at: Span) {
+        if self.mode != Mode::Debug {
+            return;
+        }
+        let f = self.f();
+        let names = f.seen.clone();
+        f.pauses.push(Pause { names });
+        let i = f.pauses.len() as u32 - 1;
+        self.emit(Op::Pause, i, &[at]);
     }
 
     pub fn constant(&mut self, c: Constant, span: Span) {
@@ -174,6 +186,8 @@ impl Compiler<'_> {
             let f = self.f();
             f.scopes.pop();
             f.next_local -= count;
+            let end = f.next_local;
+            f.seen.retain(|(_, slot)| *slot < end);
         }
     }
 
@@ -230,7 +244,11 @@ impl Compiler<'_> {
         let (owner, local) = found?;
         let here = self.funcs.len() - 1;
         if owner == here {
-            self.f().local_names[local as usize] = Some(name.sym);
+            let f = self.f();
+            f.local_names[local as usize] = Some(name.sym);
+            if !f.seen.iter().any(|(_, slot)| *slot == local) {
+                f.seen.push((name.sym, local));
+            }
             return Some((true, local));
         }
         self.funcs[owner].captures.push(local);
@@ -366,6 +384,8 @@ impl Compiler<'_> {
             }
             let me = self.f();
             me.next_local = next;
+            let given = f.params.iter().zip(0..);
+            me.seen = given.map(|(p, i)| (p.name.sym, i)).collect();
             me.local_names = f.params.iter().map(|p| Some(p.name.sym)).collect();
             me.local_names.resize(next as usize, None);
             me.scopes.push(Scope { slots });
