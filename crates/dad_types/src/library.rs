@@ -45,7 +45,10 @@ pub(crate) fn builtin(name: &str, args: &[Ty]) -> Ty {
         "مجموعة" => Ty::Set(Box::new(item())),
         "صف" => Ty::Tuple(None),
         "قاموس" => Ty::Dict(Box::new(Ty::Any), Box::new(Ty::Any)),
-        "معكوس" | "مكرر" => Ty::iter(item()),
+        // «معكوس» ترجع قائمة لا مكرراً، ونصاً إن كان المعطى نصاً.
+        "معكوس" if matches!(first, Ty::Str) => Ty::Str,
+        "معكوس" => Ty::list(item()),
+        "مكرر" => Ty::iter(item()),
         "مصفاة" => Ty::iter(args.get(1).and_then(Ty::item).unwrap_or(Ty::Any)),
         "خريطة" => Ty::iter(match args.first() {
             Some(Ty::Func(f)) => f.ret.clone(),
