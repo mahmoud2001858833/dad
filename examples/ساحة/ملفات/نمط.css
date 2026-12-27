@@ -1,0 +1,286 @@
+/* ساحة ضاد. الألوان والخطوط من هوية اللغة نفسها، فالساحة جزء من عالمها. */
+
+@font-face {
+  font-family: "Noto Naskh Arabic";
+  src: url("/ملفات/خطوط/noto-naskh-arabic-arabic-400-normal.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: "Noto Naskh Arabic";
+  src: url("/ملفات/خطوط/noto-naskh-arabic-arabic-700-normal.woff2") format("woff2");
+  font-weight: 700; font-display: swap;
+}
+@font-face {
+  font-family: "Noto Kufi Arabic";
+  src: url("/ملفات/خطوط/noto-kufi-arabic-arabic-600-normal.woff2") format("woff2");
+  font-weight: 600; font-display: swap;
+}
+@font-face {
+  font-family: "Reem Kufi";
+  src: url("/ملفات/خطوط/reem-kufi-arabic-600-normal.woff2") format("woff2");
+  font-weight: 600; font-display: swap;
+}
+@font-face {
+  font-family: "Vazir Code Hack";
+  src: url("/ملفات/خطوط/Vazir-Code-Hack.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+
+:root {
+  --صفحة: #131816;
+  --سطح: #1b2220;
+  --خط: #34403b;
+  --باهت: #a3b0aa;
+  --نص: #e4e9e6;
+  --لون: #66c9b4;
+  --على-اللون: #0c1f1a;
+  --رمل: #dcb27c;
+  --عطب: #ffa39a;
+
+  --قراءة: "Noto Naskh Arabic", "Geeza Pro", serif;
+  --عرض: "Noto Kufi Arabic", "Geeza Pro", sans-serif;
+  --علامة: "Reem Kufi", var(--عرض);
+  --شيفرة: "Vazir Code Hack", ui-monospace, Menlo, monospace;
+
+  --حد: 1180px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--صفحة);
+  color: var(--نص);
+  font-family: var(--قراءة);
+  font-size: 17px;
+  line-height: 1.8;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--لون); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--نص); }
+h1, h2, h3 { font-family: var(--عرض); line-height: 1.45; font-weight: 600; }
+
+/* ───── الرأس ───── */
+
+.رأس {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 1.5rem; flex-wrap: wrap;
+  max-width: var(--حد); margin: 0 auto; padding: 1.4rem 1.5rem;
+  border-bottom: 1px solid var(--خط);
+}
+.شعار { display: flex; align-items: center; gap: .7rem; text-decoration: none; color: var(--نص); }
+.شعار .حرف {
+  font-family: var(--علامة); font-size: 1.8rem; line-height: 1;
+  width: 2.3rem; height: 2.3rem; display: grid; place-items: center;
+  color: var(--على-اللون); background: var(--لون); border-radius: 2px;
+}
+.شعار .اسم { font-family: var(--علامة); font-size: 1.25rem; }
+.تنقل { display: flex; align-items: center; gap: 1.4rem; font-family: var(--عرض); font-size: .95rem; }
+.تنقل a { text-decoration: none; color: var(--باهت); }
+.تنقل a:hover { color: var(--نص); }
+.تنقل .دعوة { color: var(--على-اللون); background: var(--لون); padding: .45rem 1rem; border-radius: 2px; }
+.تنقل .دعوة:hover { background: var(--نص); color: var(--صفحة); }
+
+main { max-width: var(--حد); margin: 0 auto; padding: 0 1.5rem 5rem; }
+
+/* ───── الصدارة: البرنامج نفسه هو الواجهة ───── */
+
+.صدارة { padding: 3.5rem 0 3rem; border-bottom: 1px solid var(--خط); }
+.شيفرة.ضخمة {
+  margin: 0; max-height: 16rem; overflow: hidden;
+  font-family: var(--شيفرة); font-size: 1.15rem; line-height: 1.85;
+  color: var(--نص); white-space: pre-wrap; word-break: break-word;
+  -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 94%);
+  mask-image: linear-gradient(to bottom, #000 58%, transparent 94%);
+}
+.توقيع { margin-top: .4rem; }
+.توقيع h1 { margin: .2rem 0 .3rem; font-size: 2rem; }
+.توقيع h1 a { text-decoration: none; color: var(--نص); }
+.توقيع h1 a:hover { color: var(--لون); }
+
+.لافتة {
+  margin: 0; font-family: var(--علامة); font-size: .85rem;
+  color: var(--رمل); letter-spacing: .02em;
+}
+
+/* ───── الساحة: جدار وعمود ───── */
+
+.ساحة { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 3.5rem; padding-top: 2.5rem; }
+/* بلا هذا يرفض عمود الشبكة أن يضيق دون محتواه، فتهرب الصفحة عرضاً على الهاتف. */
+.ساحة > *, .قيد > * { min-width: 0; }
+@media (max-width: 860px) { .ساحة { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; } }
+
+.عنوان-قسم {
+  margin: 0 0 1.2rem; font-family: var(--علامة); font-size: 1rem;
+  color: var(--باهت); font-weight: 600;
+}
+
+/* السجل: قيود مرقّمة، والرقم هو رقم البرنامج لا زينة */
+.سجل { list-style: none; margin: 0; padding: 0; }
+.قيد {
+  display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; gap: 1rem;
+  padding: 1.4rem 0; border-top: 1px solid var(--خط);
+}
+.قيد:last-child { border-bottom: 1px solid var(--خط); }
+.رقم {
+  font-family: var(--شيفرة); font-size: 1.05rem; color: var(--باهت);
+  text-decoration: none; padding-top: .25rem;
+}
+.رقم:hover { color: var(--لون); }
+.متن-قيد h3 { margin: 0 0 .25rem; font-size: 1.15rem; }
+.متن-قيد h3 a { text-decoration: none; color: var(--نص); }
+.متن-قيد h3 a:hover { color: var(--لون); }
+.شرح { margin: 0 0 .5rem; color: var(--باهت); font-size: .97rem; line-height: 1.7; }
+.لمحة {
+  display: block; font-family: var(--شيفرة); font-size: .92rem;
+  color: var(--لون); background: var(--سطح);
+  padding: .5rem .8rem; border-right: 2px solid var(--خط);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.بيانات { margin: .55rem 0 0; color: var(--باهت); font-size: .86rem; font-family: var(--عرض); }
+
+.عداد, .عدّاد { margin: 0 0 2.5rem; }
+.عدّاد > div { padding: .9rem 0; border-top: 1px solid var(--خط); }
+.عدّاد dt { font-family: var(--عرض); font-size: .82rem; color: var(--باهت); }
+.عدّاد dd {
+  margin: 0; font-family: var(--شيفرة); font-size: 2rem;
+  color: var(--رمل); line-height: 1.2;
+}
+
+.قائمة-جانبية { list-style: none; margin: 0 0 2.5rem; padding: 0; font-size: .95rem; }
+.قائمة-جانبية li {
+  display: flex; justify-content: space-between; gap: .8rem;
+  padding: .55rem 0; border-top: 1px solid var(--خط);
+}
+.قائمة-جانبية a { text-decoration: none; }
+.قائمة-جانبية span { font-family: var(--شيفرة); color: var(--باهت); font-size: .85rem; }
+
+.دعوة-جانبية {
+  font-size: .95rem; color: var(--باهت);
+  border-right: 2px solid var(--رمل); padding-right: 1rem;
+}
+
+/* ───── صفحة البرنامج ───── */
+
+.برنامج { padding-top: 3rem; }
+.ترويسة-برنامج h1 { margin: .3rem 0 .6rem; font-size: 2.1rem; }
+.شرح-كبير { margin: 0 0 .8rem; color: var(--باهت); font-size: 1.08rem; max-width: 58ch; }
+
+.شيفرة.كاملة {
+  margin: 1.6rem 0 0; padding: 1.8rem;
+  background: var(--سطح); border: 1px solid var(--خط);
+  font-family: var(--شيفرة); font-size: 1.02rem; line-height: 2;
+  white-space: pre-wrap; word-break: break-word; overflow-x: auto;
+}
+
+.أدوات { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin-top: 1.4rem; }
+.بجانب { display: inline; }
+
+button, .زر {
+  font: inherit; font-family: var(--عرض); font-size: .92rem;
+  color: var(--نص); background: transparent;
+  border: 1px solid var(--خط); border-radius: 2px;
+  padding: .5rem 1.1rem; cursor: pointer; text-decoration: none;
+  transition: border-color .15s, color .15s;
+}
+button:hover, .زر:hover { border-color: var(--لون); color: var(--لون); }
+button.دعوة, .زر.دعوة { background: var(--لون); color: var(--على-اللون); border-color: var(--لون); }
+button.دعوة:hover, .زر.دعوة:hover { background: var(--نص); border-color: var(--نص); color: var(--صفحة); }
+button.خطر { color: var(--عطب); border-color: transparent; }
+button.خطر:hover { border-color: var(--عطب); color: var(--عطب); }
+button.صغير { font-size: .82rem; padding: .3rem .7rem; }
+
+.جوار { margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--خط); }
+.جوار .قيد { grid-template-columns: 2.6rem minmax(0, 1fr); }
+
+/* ───── النشر والبحث ───── */
+
+.نشر, .بحث { padding-top: 3rem; max-width: 46rem; }
+.نشر h1, .بحث h1 { margin: .3rem 0 .6rem; font-size: 2rem; }
+
+.نموذج { display: grid; gap: 1.4rem; margin-top: 2rem; }
+.نموذج label { display: grid; gap: .45rem; }
+.نموذج label > span { font-family: var(--عرض); font-size: .9rem; color: var(--باهت); }
+.نموذج label small { color: var(--خط); }
+
+input, textarea {
+  font: inherit; width: 100%;
+  color: var(--نص); background: var(--سطح);
+  border: 1px solid var(--خط); border-radius: 2px; padding: .7rem .9rem;
+}
+input:focus, textarea:focus { outline: 2px solid var(--لون); outline-offset: 1px; border-color: transparent; }
+textarea { font-family: var(--شيفرة); font-size: .98rem; line-height: 1.9; resize: vertical; }
+::placeholder { color: var(--خط); }
+
+.شكوى {
+  margin: 1.5rem 0 0; padding: .8rem 1.1rem;
+  color: var(--عطب); background: var(--سطح); border-right: 2px solid var(--عطب);
+}
+
+.شريط-بحث { display: flex; gap: .7rem; margin: 1.6rem 0 2.5rem; }
+.شريط-بحث input { flex: 1; }
+
+.فراغ { color: var(--باهت); }
+.فراغ-كبير { padding: 6rem 0; text-align: center; }
+.فراغ-كبير h1 { font-size: 2.2rem; margin: .4rem 0 .8rem; }
+.فراغ-كبير .شرح-كبير { margin-inline: auto; }
+.فراغ-كبير code { font-family: var(--شيفرة); color: var(--رمل); }
+
+/* ───── الذيل ───── */
+
+.ذيل {
+  max-width: var(--حد); margin: 0 auto; padding: 2rem 1.5rem 3rem;
+  border-top: 1px solid var(--خط); color: var(--باهت); font-size: .9rem;
+}
+.ذيل p { margin: .2rem 0; }
+.باهت { color: var(--خط); }
+.باهت a { color: var(--باهت); }
+
+/* الحركة الوحيدة: برنامج يصل إلى الساحة ونحن ننظر */
+@keyframes يحل { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.قيد.وصل-الآن { animation: يحل .5s ease-out; border-right: 2px solid var(--لون); }
+@media (prefers-reduced-motion: reduce) {
+  .قيد.وصل-الآن { animation: none; }
+  * { transition: none !important; }
+}
+
+/* ───── الهاتف ───── */
+
+@media (max-width: 620px) {
+  body { font-size: 16px; }
+  .رأس { padding: 1rem; gap: .8rem; }
+  .تنقل { gap: .9rem; font-size: .88rem; }
+  main { padding: 0 1rem 3.5rem; }
+  .صدارة { padding: 2rem 0; }
+  .شيفرة.ضخمة { font-size: .95rem; max-height: 11rem; }
+  .توقيع { margin-top: 0; }
+  .توقيع h1 { font-size: 1.5rem; }
+  .ترويسة-برنامج h1, .نشر h1, .بحث h1 { font-size: 1.6rem; }
+  .شيفرة.كاملة { padding: 1rem; font-size: .9rem; }
+  .أدوات { gap: .5rem; }
+  .ذيل { padding: 1.5rem 1rem 2.5rem; }
+}
+
+/* ───── ألوان الشيفرة ───── */
+/* يبرزها مُبرِز مكتوب بضاد نفسها: examples/ساحة/إبراز.dad */
+
+.شيفرة i, .لمحة i { font-style: normal; }
+.شيفرة .k, .لمحة .k { color: var(--لون); }            /* كلمة من اللغة */
+.شيفرة .s, .لمحة .s { color: var(--رمل); }            /* نص */
+.شيفرة .n, .لمحة .n { color: #c3a6ff; }               /* عدد */
+.شيفرة .c, .لمحة .c { color: var(--باهت); font-style: italic; }
+.شيفرة .f, .لمحة .f { color: #8ecbff; }               /* دالة */
+.شيفرة .b, .لمحة .b { color: #8ecbff; }               /* دالة مدمجة */
+.شيفرة .m, .لمحة .m { color: #b7d98f; }               /* وحدة من المكتبة */
+.شيفرة .x, .لمحة .x { color: #ffd9a0; }               /* استيفاء داخل نص */
+
+/* ───── صفحات السجل ───── */
+
+.مزيد { padding: 1.4rem 0 0; text-align: center; }
+.مزيد a { color: var(--لون); }
+.صفحات {
+  display: flex; align-items: center; justify-content: center; gap: 1.2rem;
+  padding: 2.5rem 0 0; border-top: 1px solid var(--خط); margin-top: 2rem;
+}
+.موضع { color: var(--باهت); font-size: .9rem; }

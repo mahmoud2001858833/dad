@@ -1,0 +1,42 @@
+{% يمتد "أساس.html" %}
+{% كتلة متن %}
+
+<section class="نشر">
+  <p class="لافتة">إلى الساحة</p>
+  <h1>انشر برنامجاً بضاد</h1>
+  <p class="شرح-كبير">اكتبه أو الصقه، ويصير له رابط تشاركه مع من شئت. بلا حساب ولا كلمة سر.</p>
+
+  {% إذا خطأ_ != "" %}<p class="شكوى">{{ خطأ_ }}</p>{% انتهى %}
+
+  <form method="post" action="/انشر" class="نموذج">
+    <label>
+      <span>عنوان البرنامج</span>
+      <input name="العنوان" required maxlength="120" placeholder="مثلاً: الأعداد الأولية حتى مئة"
+             value="{{ سابق["العنوان"] إذا "العنوان" في سابق وإلا "" }}">
+    </label>
+
+    <label>
+      <span>سطر يشرحه <small>اختياري</small></span>
+      <input name="الشرح" maxlength="300" placeholder="ماذا يفعل، وما الطريف فيه"
+             value="{{ سابق["الشرح"] إذا "الشرح" في سابق وإلا "" }}">
+    </label>
+
+    <label>
+      <span>اسمك <small>اختياري</small></span>
+      <input name="الكاتب" maxlength="40" placeholder="مجهول"
+             value="{{ سابق["الكاتب"] إذا "الكاتب" في سابق وإلا "" }}">
+    </label>
+
+    <label class="حقل-شيفرة">
+      <span>الشيفرة</span>
+      <textarea name="الشيفرة" rows="18" dir="rtl" spellcheck="false" required
+                placeholder="اطبع(&quot;مرحباً بالساحة&quot;)">{{ سابق["الشيفرة"] إذا "الشيفرة" في سابق وإلا "" }}</textarea>
+    </label>
+
+    <div class="أدوات">
+      <button type="submit" class="دعوة">انشره</button>
+      <span class="باهت" id="عدّاد-حروف"></span>
+    </div>
+  </form>
+</section>
+{% انتهى %}

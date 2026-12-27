@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ العنوان }}{% إذا العنوان != الموقع %} · {{ الموقع }}{% انتهى %}</title>
+<link rel="stylesheet" href="/ملفات/نمط.css">
+<link rel="icon" href="/ملفات/شعار.svg" type="image/svg+xml">
+</head>
+<body>
+
+<header class="رأس">
+  <a class="شعار" href="/"><span class="حرف">ض</span><span class="اسم">ساحة ضاد</span></a>
+  <nav class="تنقل">
+    <a href="/">الساحة</a>
+    <a href="/الكل">كل البرامج</a>
+    <a href="/بحث">بحث</a>
+    <a href="/مني">برامجي</a>
+    <a class="دعوة" href="/انشر">انشر برنامجاً</a>
+  </nav>
+</header>
+
+<main>
+{% كتلة متن %}{% انتهى %}
+</main>
+
+<footer class="ذيل">
+  <p>هذا الموقع — خادمه وصفحاته وقاعدته — مكتوب بلغة ضاد.</p>
+  <p class="باهت">
+    <a href="/واجهة/برامج">واجهة JSON</a> ·
+    <span id="حالة-المباشر">يتصل…</span>
+  </p>
+</footer>
+
+<script src="/ملفات/ساحة.js" defer></script>
+</body>
+</html>
