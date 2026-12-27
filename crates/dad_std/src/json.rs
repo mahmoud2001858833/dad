@@ -317,6 +317,17 @@ mod module {
         Ok(w.out)
     }
 
+    /// القيمة في سطر واحد، لوحدات أخرى.
+    pub fn encoded(cx: &mut Cx, value: &Value) -> Eval<String> {
+        let mut w = Writer {
+            out: String::new(),
+            indent: 0,
+            sorted: false,
+        };
+        w.value(cx, value, 0)?;
+        Ok(w.out)
+    }
+
     impl Writer {
         fn line(&mut self, depth: usize) {
             if self.indent > 0 {
@@ -429,4 +440,4 @@ mod module {
     }
 }
 
-pub use module::MODULE;
+pub use module::{encoded, MODULE};

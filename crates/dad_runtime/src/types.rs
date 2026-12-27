@@ -72,6 +72,7 @@ pub struct Types {
     pub int: Gc<Class>,
     pub float: Gc<Class>,
     pub str: Gc<Class>,
+    pub bytes: Gc<Class>,
     pub range: Gc<Class>,
     pub list: Gc<Class>,
     pub tuple: Gc<Class>,
@@ -121,6 +122,7 @@ impl Types {
             int: make("صحيح", Closed, m("صحيح"), &[]),
             float: make("عشري", Closed, m("عشري"), &[]),
             str: make("نص", Closed, m("نص"), strings::METHODS),
+            bytes: make("بايتات", Closed, m("بايتات"), crate::bytes::METHODS),
             range: make("مدى", Closed, m("مدى"), &[]),
             list: make("قائمة", List, m("قائمة"), collections::LIST),
             tuple: make("صف", Closed, m("صف"), collections::TUPLE),
@@ -170,6 +172,7 @@ impl Types {
             int,
             float,
             str,
+            bytes,
             range,
             list,
             tuple,
@@ -187,8 +190,8 @@ impl Types {
             errors,
         } = self;
         for c in [
-            null, bool, int, float, str, range, list, tuple, dict, set, function, class, module,
-            iter, generator, coroutine, weak, handle, foreign,
+            null, bool, int, float, str, bytes, range, list, tuple, dict, set, function, class,
+            module, iter, generator, coroutine, weak, handle, foreign,
         ]
         .into_iter()
         .chain(errors)
@@ -202,6 +205,7 @@ impl Types {
         let mut all = vec![
             &self.str,
             &self.float,
+            &self.bytes,
             &self.range,
             &self.int,
             &self.bool,
@@ -225,6 +229,7 @@ impl Runtime {
         }
     }
 
+    #[inline(always)] // لكل استدعاء دالة ملحقة
     pub fn class_of(&self, v: &Value) -> Gc<Class> {
         let t = &self.types;
         *match v {
@@ -233,6 +238,7 @@ impl Runtime {
             Value::Int(_) | Value::BigInt(_) => &t.int,
             Value::Float(_) => &t.float,
             Value::Str(_) => &t.str,
+            Value::Bytes(_) => &t.bytes,
             Value::Range(_) => &t.range,
             Value::List(_) => &t.list,
             Value::Tuple(_) => &t.tuple,

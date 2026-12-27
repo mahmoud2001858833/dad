@@ -3,7 +3,7 @@
        0  BUILD_LIST           0
        3  STORE_GLOBAL         0 (الدوال)
    2 | لكل س في مدى(٣)
-       6  LOAD_BUILTIN         31 (مدى)
+       6  LOAD_BUILTIN         32 (مدى)
        9  LOAD_CONST           0 (٣)
       12  CALL                 0 (قيم 1)
       15  GET_ITER

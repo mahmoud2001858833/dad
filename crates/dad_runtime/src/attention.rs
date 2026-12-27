@@ -9,6 +9,7 @@ use dad_span::{eastern, Span};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 const STOP: u8 = 1;
 const SAMPLE: u8 = 2;
@@ -79,6 +80,16 @@ impl Runtime {
     /// هل ضغط المستخدم Ctrl+C؟
     pub fn interrupted(&self) -> bool {
         self.signal.stopped()
+    }
+
+    /// لمن يعمل طويلاً خارج الآلة، فيفحص طلب الإيقاف بنفسه.
+    pub fn signal(&self) -> Arc<Signal> {
+        self.signal.clone()
+    }
+
+    /// ما بقي من الخطوات، إن كان لها حد.
+    pub fn steps_left(&self) -> Option<u64> {
+        self.limit.as_ref().map(|s| s.left)
     }
 
     /// هل ينتظر شيء عند نقطة الفحص؟ فحص واحد سريع قبل [`Runtime::step`].

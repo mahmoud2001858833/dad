@@ -22,6 +22,8 @@ jobs:
       - run: cargo run --locked -p dad_cli -- fmt --check examples std
       - run: cargo run --locked -p dad_cli -- lint examples std
       - run: cargo run --locked -p dad_cli -- test examples
+      # كل مكتبة جديدة لها نص رخصة يُرفق مع الإصدار.
+      - run: python3 .github/licenses.py x86_64-unknown-linux-musl > /dev/null
 
   test:
     strategy:

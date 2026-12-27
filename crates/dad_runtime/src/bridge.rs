@@ -175,6 +175,27 @@ simple! {
     Gc<Handle>, "مقبض", Value::Handle(h) => *h;
 }
 
+/// محتوى خام.
+pub struct Raw(pub Vec<u8>);
+
+/// محتوى خام، أو نص يُكتب بترميز UTF-8.
+pub struct TextOrRaw(pub Vec<u8>);
+
+simple! {
+    Raw, "بايتات", Value::Bytes(b) => Raw(b.get().clone());
+}
+
+impl Take for TextOrRaw {
+    const WANTS: &'static str = "نص أو بايتات";
+    fn read(_: &mut Runtime, v: &Value, _: Span) -> Eval<Option<Self>> {
+        Ok(match v {
+            Value::Str(s) => Some(TextOrRaw(s.as_str().as_bytes().to_vec())),
+            Value::Bytes(b) => Some(TextOrRaw(b.get().clone())),
+            _ => None,
+        })
+    }
+}
+
 impl Take for Value {
     const WANTS: &'static str = "أي قيمة";
     fn read(_: &mut Runtime, v: &Value, _: Span) -> Eval<Option<Self>> {
@@ -252,6 +273,35 @@ impl Take for Pairs {
     }
 }
 
+/// ترويسات رد: كـ [`Pairs`]، والقيمة قد تكون قائمة، فتتكرر الترويسة.
+pub struct Fields(pub Vec<(String, String)>);
+
+impl Take for Fields {
+    const WANTS: &'static str = Pairs::WANTS;
+    fn read(rt: &mut Runtime, v: &Value, at: Span) -> Eval<Option<Self>> {
+        let Value::Dict(d) = v.base() else {
+            return Ok(None);
+        };
+        let all: Vec<_> = d.data.borrow().iter().map(|(k, v)| (k.value, *v)).collect();
+        let mut out = vec![];
+        for (k, v) in all {
+            let Some(k) = k.as_str() else { return Ok(None) };
+            let each = match v {
+                Value::List(l) => l.data.borrow().clone(),
+                v => vec![v],
+            };
+            for v in each {
+                let v = match v {
+                    Value::Int(n) => n.to_string(),
+                    v => rt.show(&v, at)?,
+                };
+                out.push((k.to_owned(), v));
+            }
+        }
+        Ok(Some(Fields(out)))
+    }
+}
+
 /// مسار: نص، أو كائن من صنف له «نص» مثل مسار.مسار.
 pub struct PathArg(pub PathBuf);
 
@@ -292,6 +342,7 @@ give! {
     usize, v => from_big(BigInt::from(v));
     u64, v => from_big(BigInt::from(v));
     f64, v => Value::Float(v);
+    Raw, v => Value::bytes(v.0);
     BigInt, v => from_big(v);
     String, v => Value::text(v);
     &str, v => Value::text(v);

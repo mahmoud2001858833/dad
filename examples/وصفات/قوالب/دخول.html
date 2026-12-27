@@ -1,0 +1,16 @@
+{% يمتد "أساس.html" %}
+{% كتلة العنوان %}{{ "دخول" إذا العمل == "دخول" وإلا "حساب جديد" }} | {% الأصل %}{% انتهى %}
+{% كتلة المحتوى %}
+<form class="card" method="post">
+  <h1>{{ "دخول" إذا العمل == "دخول" وإلا "حساب جديد" }}</h1>
+  {% إذا الخطأ هو ليس عدم %}
+  <p class="error" role="alert">{{ الخطأ }}</p>
+  {% انتهى %}
+  <label>الاسم <input name="الاسم" value="{{ الاسم }}" required autocomplete="username"></label>
+  <label>كلمة السر
+    <input name="الكلمة" type="password" required
+      autocomplete="{{ "current-password" إذا العمل == "دخول" وإلا "new-password" }}">
+  </label>
+  <button>{{ العمل }}</button>
+</form>
+{% انتهى %}

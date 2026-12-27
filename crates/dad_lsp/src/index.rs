@@ -213,6 +213,7 @@ impl Builder<'_> {
             "قاموس",
             "مجموعة",
             "مدى",
+            "بايتات",
         ];
         let name = self.db.names.resolve(sym);
         let errors = dad_runtime::HIERARCHY.iter().map(|(n, _)| n);

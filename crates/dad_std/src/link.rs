@@ -327,6 +327,11 @@ impl Link {
                 out.extend(x.to_le_bytes());
             }
             Value::Str(s) => put_text(out, &s.as_str()),
+            Value::Bytes(b) => {
+                let b = b.get();
+                put_length(out, b'y', b.len());
+                out.extend(&*b);
+            }
             Value::Range(r) => {
                 let r = r.get();
                 out.push(b'r');
@@ -460,6 +465,10 @@ impl Link {
             b'b' => {
                 let n = b.length()?;
                 from_big(BigInt::from_signed_bytes_le(b.take(n)?))
+            }
+            b'y' => {
+                let n = b.length()?;
+                Value::bytes(b.take(n)?.to_vec())
             }
             tag @ (b'I' | b'G') => {
                 let n = b.length()?;

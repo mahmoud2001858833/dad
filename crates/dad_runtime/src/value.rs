@@ -30,6 +30,8 @@ pub enum Value {
     BigInt(Gc<Big>),
     Float(f64),
     Str(Gc<Str>),
+    /// محتوى خام: ملف ثنائي، أو جزء من طلب.
+    Bytes(Gc<Blob>),
     Range(Gc<Cell<Range>>),
     List(Gc<ListObj>),
     Tuple(Gc<Tuple>),
@@ -91,6 +93,7 @@ impl<T> Fixed<T> {
 
 pub type Str = Fixed<DadStr>;
 pub type Big = Fixed<BigInt>;
+pub type Blob = Fixed<Vec<u8>>;
 pub type Tuple = Fixed<Vec<Value>>;
 pub type Func = Fixed<Function>;
 
@@ -185,6 +188,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Unset, Unset) | (Null, Null) => true,
         (Bool(a), Bool(b)) => a == b,
         (Str(a), Str(b)) => a.same(b) || *a.as_str() == *b.as_str(),
+        (Bytes(a), Bytes(b)) => a.same(b) || *a.get() == *b.get(),
         (Range(a), Range(b)) => a.get() == b.get(),
         (List(a), List(b)) => a.same(b),
         (Tuple(a), Tuple(b)) => {
@@ -699,6 +703,10 @@ impl Value {
         Value::BigInt(Gc::new(Fixed(RefCell::new(n))))
     }
 
+    pub fn bytes(b: Vec<u8>) -> Value {
+        Value::Bytes(Gc::new(Fixed(RefCell::new(b))))
+    }
+
     pub fn range(r: Range) -> Value {
         Value::Range(Gc::new(Cell::new(r)))
     }
@@ -738,6 +746,7 @@ impl Value {
             Value::Int(_) | Value::BigInt(_) => "صحيح",
             Value::Float(_) => "عشري",
             Value::Str(_) => "نص",
+            Value::Bytes(_) => "بايتات",
             Value::Range(_) => "مدى",
             Value::List(_) => "قائمة",
             Value::Tuple(_) => "صف",
@@ -782,6 +791,7 @@ impl Value {
             Value::Int(n) => western_to(n.to_string(), western),
             Value::BigInt(n) => western_to(n.get().to_string(), western),
             Value::Float(v) => western_to(format_float(*v), western),
+            Value::Bytes(b) => crate::bytes::shown(&b.get(), western),
             Value::Range(r) => {
                 let r = r.get();
                 let step = if r.step == 1 {
@@ -821,6 +831,7 @@ impl Value {
             | Value::Module(_) => {}
             Value::BigInt(g) => m.mark(g),
             Value::Str(g) => m.mark(g),
+            Value::Bytes(g) => m.mark(g),
             Value::Range(g) => m.mark(g),
             Value::List(g) => m.mark(g),
             Value::Tuple(g) => m.mark(g),
@@ -848,6 +859,7 @@ impl Value {
             | Value::Module(_) => true,
             Value::BigInt(g) => g.marked(),
             Value::Str(g) => g.marked(),
+            Value::Bytes(g) => g.marked(),
             Value::Range(g) => g.marked(),
             Value::List(g) => g.marked(),
             Value::Tuple(g) => g.marked(),
@@ -907,6 +919,23 @@ impl Trace for Big {
     }
     fn weight(&self) -> usize {
         self.0.borrow().bits() as usize / 8
+    }
+}
+
+impl Trace for Blob {
+    const LEAF: bool = true;
+    fn pool(h: &Heap) -> &Pool<Self> {
+        &h.blobs
+    }
+    fn trace(&self, _: &mut Marker) {}
+    fn fill(&self, new: Self) {
+        self.0.replace(new.0.into_inner());
+    }
+    fn clear(&self) {
+        self.0.take();
+    }
+    fn weight(&self) -> usize {
+        self.0.borrow().capacity()
     }
 }
 

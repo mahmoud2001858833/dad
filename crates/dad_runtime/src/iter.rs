@@ -4,7 +4,7 @@ use crate::foreign::is_foreign;
 use crate::generator::{generator, GenObj, Resume, Step};
 use crate::heap::{Each, Gc, Heap, Marker, Pool, Trace};
 use crate::ops::{error, from_big};
-use crate::value::{Args, DictObj, ListObj, Range, SetObj, Str, Tuple, Value};
+use crate::value::{Args, Blob, DictObj, ListObj, Range, SetObj, Str, Tuple, Value};
 use crate::{Eval, Runtime};
 use dad_diagnostics::ErrorCode;
 use dad_span::{eastern, Span};
@@ -15,6 +15,7 @@ use std::rc::Rc;
 pub enum Iter {
     Range(Range, u64),
     Str(Gc<Str>, usize),
+    Bytes(Gc<Blob>, usize),
     Tuple(Gc<Tuple>, usize),
     List(Gc<ListObj>, usize, bool),
     Dict(Gc<DictObj>, usize, bool),
@@ -92,6 +93,7 @@ impl Trace for IterObj {
         match &*iter.borrow() {
             Iter::Range(..) => {}
             Iter::Str(g, _) => m.mark(*g),
+            Iter::Bytes(g, _) => m.mark(*g),
             Iter::Tuple(g, _) => m.mark(*g),
             Iter::List(g, ..) => m.mark(*g),
             Iter::Dict(g, ..) => m.mark(*g),
@@ -142,7 +144,8 @@ impl Iter {
             | Iter::Tuple(..)
             | Iter::List(..)
             | Iter::Dict(..)
-            | Iter::Set(..) => Parts::Plain,
+            | Iter::Set(..)
+            | Iter::Bytes(..) => Parts::Plain,
         }
     }
 }
@@ -214,6 +217,7 @@ impl Runtime {
         Ok(match over.base() {
             Value::Range(r) => Iter::Range(r.get(), 0),
             Value::Str(s) => Iter::Str(s, 0),
+            Value::Bytes(b) => Iter::Bytes(b, 0),
             Value::Tuple(t) => Iter::Tuple(t, 0),
             Value::List(l) => {
                 count(&l.locks);
@@ -274,6 +278,10 @@ impl Runtime {
                 *at += c.len_utf8();
                 Value::text(&*c.encode_utf8(&mut [0; 4]))
             }),
+            Iter::Bytes(b, i) => {
+                *i += 1;
+                b.get().get(*i - 1).map(|b| Value::Int((*b).into()))
+            }
             Iter::Tuple(t, i) => {
                 *i += 1;
                 t.get().get(*i - 1).copied()

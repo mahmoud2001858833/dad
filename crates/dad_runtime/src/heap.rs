@@ -269,6 +269,7 @@ macro_rules! heap {
 heap! {
     strings: crate::value::Str,
     bigs: crate::value::Big,
+    blobs: crate::value::Blob,
     ranges: Cell<crate::value::Range>,
     lists: crate::value::ListObj,
     tuples: crate::value::Tuple,

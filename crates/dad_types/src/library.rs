@@ -11,6 +11,7 @@ pub(crate) const TYPES: &[(&str, usize)] = &[
     ("نص", 0),
     ("منطقي", 0),
     ("مدى", 0),
+    ("بايتات", 0),
     ("قائمة", 1),
     ("مجموعة", 1),
     ("مكرر", 1),
@@ -37,6 +38,7 @@ pub(crate) fn builtin(name: &str, args: &[Ty]) -> Ty {
         "عشري" => Ty::Float,
         "منطقي" | "هو_من" | "لديه_خاصية" | "اي" | "كل" => Ty::Bool,
         "مدى" => Ty::Range,
+        "بايتات" => Ty::Bytes,
         "قائمة" if args.is_empty() => Ty::list(Ty::Unknown),
         "قائمة" | "مرتبة" | "رتب" => Ty::list(item()),
         "مجموعة" if args.is_empty() => Ty::Set(Box::new(Ty::Unknown)),
@@ -76,6 +78,8 @@ pub(crate) fn method(on: &Ty, name: &str) -> Ty {
         (Ty::Str, "اربط" | "استبدل" | "قص" | "كبير" | "صغير" | "بلا_تشكيل" | "طبع" | "املا") => {
             Ty::Str
         }
+        (Ty::Bytes, "نص" | "ست_عشري") => Ty::Str,
+        (Ty::Bytes, "يبدا_بـ" | "ينتهي_بـ") => Ty::Bool,
         (Ty::List(_) | Ty::Tuple(_), "موقع" | "عد") => Ty::Int,
         (Ty::List(t), "اسحب") => (**t).clone(),
         (Ty::List(_), "اضف" | "ادرج" | "مد" | "احذف" | "رتب" | "اعكس" | "امسح") => {

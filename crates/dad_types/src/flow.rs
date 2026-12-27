@@ -193,6 +193,7 @@ impl Checker<'_> {
             "نص" => Ty::Str,
             "منطقي" => Ty::Bool,
             "مدى" => Ty::Range,
+            "بايتات" => Ty::Bytes,
             "قائمة" => Ty::list(Ty::Any),
             "مجموعة" => Ty::Set(Box::new(Ty::Any)),
             "قاموس" => Ty::Dict(Box::new(Ty::Any), Box::new(Ty::Any)),

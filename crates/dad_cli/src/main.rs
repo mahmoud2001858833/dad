@@ -16,6 +16,7 @@ mod sandbox;
 mod session;
 mod test;
 mod tokens;
+mod watch;
 
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -252,6 +253,9 @@ struct RunInput {
     /// أين يذهب وقت البرنامج: أبطأ الدوال والأسطر، بعد انتهائه
     #[arg(long, help_heading = "الخيارات")]
     profile: bool,
+    /// أعد التشغيل كلما حُفظ تعديل، وحدّث الصفحة المفتوحة في المتصفح. للتطوير
+    #[arg(long, help_heading = "الخيارات", conflicts_with_all = ["code", "profile"])]
+    watch: bool,
     #[command(flatten)]
     limits: sandbox::Limits,
     /// قيم تصل إلى البرنامج في: من نظام استورد معاملات
@@ -530,6 +534,10 @@ fn run_command(input: RunInput, opts: Options) -> ExitCode {
         },
         f => f,
     };
+    if let (true, Some(main)) = (input.watch, &main) {
+        return watch::watch(main);
+    }
+    watch::follow_parent();
     let source = Input {
         file: main,
         code: input.code,

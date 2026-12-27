@@ -415,6 +415,8 @@ class _Link:
             self.pairs(out, v, how, depth)
         elif how and t is set:
             self.items(out, b"S", v, how, depth)
+        elif how == _DEEP and t in (bytes, bytearray):
+            out += b"y" + _U32.pack(len(v)) + v
         elif how == _DEEP and self.deeper(out, v, depth):
             pass
         elif how == _DEEP and depth == 0:
@@ -532,6 +534,8 @@ class _Link:
         at += 4
         if tag == b"s":
             return b[at : at + n].decode("utf-8"), at + n
+        if tag == b"y":
+            return bytes(b[at : at + n]), at + n
         if tag == b"b":
             return int.from_bytes(b[at : at + n], "little", signed=True), at + n
         if tag in (b"I", b"G"):

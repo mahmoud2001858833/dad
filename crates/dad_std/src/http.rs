@@ -1,9 +1,9 @@
 //! ما تحت وحدة http: عميل وخادم حقيقيان على الجهاز، وطلبات الصفحة في المتصفح.
 
-use crate::encoding::Encoding;
+use dad_runtime::encoding::Encoding;
 use std::time::Duration;
 
-/// أكبر رد نقرؤه، وأكبر طلب يقبله الخادم.
+/// أكبر رد نقرؤه.
 #[cfg(not(web))]
 const MOST: u64 = 64 << 20;
 
@@ -13,7 +13,7 @@ pub struct Request {
     pub method: String,
     pub url: String,
     pub headers: Headers,
-    pub body: Option<String>,
+    pub body: Option<Vec<u8>>,
     pub wait: Duration,
 }
 
@@ -21,7 +21,9 @@ pub struct Reply {
     pub status: u16,
     pub url: String,
     pub headers: Headers,
+    /// المحتوى نصاً، وكما وصل.
     pub text: String,
+    pub raw: Vec<u8>,
 }
 
 /// لماذا فشل الطلب. المتصفح لا يفرّق بين أكثرها.
@@ -69,22 +71,26 @@ pub struct Got {
     pub method: String,
     pub url: String,
     pub headers: Headers,
-    pub body: String,
+    /// المحتوى نصاً. فارغ إن كان نموذجاً فيه ملفات، فليس نصاً.
+    pub text: String,
+    pub body: Vec<u8>,
     pub from: String,
 }
 
 #[cfg(not(web))]
-pub use device::{send, target, Handed, Server};
+pub use crate::server::{Body, Handed, Limits, Server};
+#[cfg(not(web))]
+pub use crate::socket::accept;
+#[cfg(not(web))]
+pub use device::{send, target};
 #[cfg(web)]
-pub use page::{send, target, Handed, Server};
+pub use page::{accept, send, target, Body, Handed, Limits, Server};
 
 #[cfg(not(web))]
 mod device {
-    use super::{text, Got, Headers, Reply, Request, Trouble, MOST};
-    use std::io::{ErrorKind, Read};
+    use super::{text, Headers, Reply, Request, Trouble, MOST};
+    use std::io::ErrorKind;
     use std::sync::OnceLock;
-    use std::time::Duration;
-    use tiny_http::{Header, Response};
     use ureq::{http, Agent, Error};
 
     fn agent() -> &'static Agent {
@@ -170,70 +176,17 @@ mod device {
             status: got.status().as_u16(),
             url: r.url,
             text: text(&headers, &bytes),
+            raw: bytes,
             headers,
         })
-    }
-
-    pub struct Server(tiny_http::Server, u16);
-
-    /// طلب ينتظر الرد.
-    pub struct Handed(tiny_http::Request);
-
-    impl Server {
-        pub fn open(host: &str, port: u16) -> Result<Self, Option<ErrorKind>> {
-            let server = tiny_http::Server::http((host, port));
-            let server =
-                server.map_err(|e| e.downcast_ref::<std::io::Error>().map(std::io::Error::kind))?;
-            let port = server.server_addr().to_ip().map_or(port, |a| a.port());
-            Ok(Server(server, port))
-        }
-
-        pub fn port(&self) -> u16 {
-            self.1
-        }
-
-        pub fn next(&self, wait: Duration) -> Option<Got> {
-            let mut request = self.0.recv_timeout(wait).ok()??;
-            let mut bytes = vec![];
-            let read = request.as_reader().take(MOST + 1).read_to_end(&mut bytes);
-            if read.is_err() || bytes.len() as u64 > MOST {
-                let _ = request.respond(Response::empty(413));
-                return None;
-            }
-            let headers = request.headers().iter().map(|h| {
-                let name = h.field.as_str().as_str().to_ascii_lowercase();
-                (name, h.value.to_string())
-            });
-            Some(Got {
-                method: request.method().to_string(),
-                url: request.url().to_owned(),
-                headers: headers.collect(),
-                body: String::from_utf8_lossy(&bytes).into_owned(),
-                from: request
-                    .remote_addr()
-                    .map(|a| a.ip().to_string())
-                    .unwrap_or_default(),
-                handed: Handed(request),
-            })
-        }
-    }
-
-    impl Handed {
-        pub fn respond(self, status: u16, headers: Headers, body: String) {
-            let mut r = Response::from_data(body.into_bytes()).with_status_code(status);
-            for (k, v) in headers {
-                if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
-                    r.add_header(h);
-                }
-            }
-            let _ = self.0.respond(r);
-        }
     }
 }
 
 #[cfg(web)]
 mod page {
     use super::{text, Got, Headers, Reply, Request, Trouble};
+    use crate::live::{Feed, Socket};
+    use std::sync::Arc;
     use std::time::Duration;
 
     pub fn target(_: &str) -> Option<(String, u16)> {
@@ -255,6 +208,7 @@ mod page {
                 url,
                 text: text(&got.headers, &got.body),
                 headers: got.headers,
+                raw: got.body,
             }),
             Err(dad_host::Trouble::BadUrl) => Err(Trouble::BadUrl),
             Err(dad_host::Trouble::Late) => Err(Trouble::Late),
@@ -266,9 +220,29 @@ mod page {
     pub enum Server {}
     pub enum Handed {}
 
+    #[allow(dead_code)]
+    pub struct Limits {
+        pub body: u64,
+        pub connections: usize,
+        pub wait: Duration,
+        pub safe_headers: bool,
+    }
+
+    #[allow(dead_code)]
+    pub enum Body {
+        Bytes(Vec<u8>),
+        File(dad_host::fs::File, u64),
+        Stream(Arc<Feed>),
+        Socket(Arc<Socket>),
+    }
+
+    pub fn accept(_: &str) -> Option<String> {
+        None
+    }
+
     impl Server {
-        pub fn open(_: &str, _: u16) -> Result<Self, Option<std::io::ErrorKind>> {
-            Err(None)
+        pub fn open(_: &str, _: u16, _: Limits) -> std::io::Result<Self> {
+            Err(std::io::ErrorKind::Unsupported.into())
         }
         pub fn port(&self) -> u16 {
             match *self {}
@@ -276,10 +250,13 @@ mod page {
         pub fn next(&self, _: Duration) -> Option<Got> {
             match *self {}
         }
+        pub fn close(&self) {
+            match *self {}
+        }
     }
 
     impl Handed {
-        pub fn respond(self, _: u16, _: Headers, _: String) {
+        pub fn respond(self, _: u16, _: Headers, _: Body) {
             match self {}
         }
     }

@@ -11,6 +11,8 @@
 //! - `مستمر` لا ينتهي وحده، مثل خادم: يُفحص ولا يُشغَّل.
 //! - `بايثون` يحتاج بايثون على الجهاز، و`بايثون=numpy` يحتاج مكتبة فيها. بدونهما يُفحص ولا يُشغَّل.
 //!
+//! وكتلة ```html ملف=مجلد/صفحة.html قالب يبقى للبرامج التي بعده.
+//!
 //! وكتل ```python و```js تُشغَّل ببايثون وnode إن وُجدا، ويُقارن ناتجها كذلك.
 
 mod common;
@@ -19,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 struct Example {
-    /// dad أو python أو js.
+    /// dad أو python أو js أو html.
     lang: &'static str,
     line: usize,
     flags: String,
@@ -43,10 +45,12 @@ fn examples(text: &str) -> Vec<Example> {
             .map(|(_, l)| format!("{l}\n"))
             .collect();
         match info.split_once(' ').unwrap_or((info, "")) {
-            (lang @ ("dad" | "python" | "js"), flags) => {
+            ("html", "") => {}
+            (lang @ ("dad" | "python" | "js" | "html"), flags) => {
                 let lang = match lang {
                     "dad" => "dad",
                     "python" => "python",
+                    "html" => "html",
                     _ => "js",
                 };
                 let typed = flags
@@ -149,6 +153,11 @@ fn check(
     dir: &Path,
     files: &mut Vec<(String, String)>,
 ) -> Result<(), String> {
+    if e.lang == "html" {
+        let name = e.flags.trim().strip_prefix("ملف=").expect("اسم الملف");
+        files.push((name.to_owned(), e.src.clone()));
+        return Ok(());
+    }
     if e.lang != "dad" {
         return check_other(name, e);
     }
@@ -162,7 +171,9 @@ fn check(
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).expect("مجلد مؤقت");
     for (file, src) in files.iter() {
-        std::fs::write(dir.join(file), src).expect("ملف مؤقت");
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().expect("مجلد")).expect("مجلد مؤقت");
+        std::fs::write(path, src).expect("ملف مؤقت");
     }
     let kept = word("ملف=");
     let file = format!("{}.dad", kept.unwrap_or("برنامج"));
@@ -265,4 +276,38 @@ fn the_book_is_true() {
 #[test]
 fn the_guides_are_true() {
     folder("guides", 20);
+}
+
+/// ما يُعطى لنماذج الذكاء الاصطناعي.
+#[test]
+fn the_reference_for_models_is_true() {
+    folder("ai", 4);
+}
+
+/// مسائل الامتحان: مرتبة وبلا نصائح، وحل كل منها يأخذ الدرجة كاملة.
+#[test]
+fn the_problems_for_models_are_solvable() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("docs-problems");
+    let mut count = 0;
+    let mut wrong = vec![];
+    for page in pages("../ai/مسائل") {
+        let name = page.file_name().expect("اسم").to_string_lossy();
+        let mut files = vec![];
+        for e in examples(&std::fs::read_to_string(&page).expect("مسألة")) {
+            wrong.extend(check(&name, &e, &dir, &mut files).err());
+        }
+        // آخر كتلة هي الاختبارات، وملفاتها ما زالت في المجلد.
+        let mut c = Command::new(env!("CARGO_BIN_EXE_dad"));
+        c.args(["grade", "--json", "الحل.dad", "برنامج.dad"])
+            .current_dir(&dir);
+        let report = common::finish(&mut c, "").out;
+        if !report.contains("\"passed\"")
+            || report.matches("\"status\"").count() != report.matches("\"passed\"").count()
+        {
+            wrong.push(format!("{name}: {report}"));
+        }
+        count += 1;
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n────\n"));
+    assert_eq!(count, 40);
 }

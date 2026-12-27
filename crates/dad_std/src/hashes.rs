@@ -6,7 +6,7 @@ mod module {
     use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
     use base64::Engine;
     use dad_diagnostics::ErrorCode;
-    use dad_runtime::bridge::{Cx, PathArg};
+    use dad_runtime::bridge::{Cx, PathArg, Raw, TextOrRaw};
     use dad_runtime::Eval;
     use sha2::digest::{Digest, DynDigest};
     use std::io::Read;
@@ -15,32 +15,32 @@ mod module {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    fn of<D: Digest>(text: &str) -> String {
-        hex(&D::digest(text.as_bytes()))
+    fn of<D: Digest>(content: &[u8]) -> String {
+        hex(&D::digest(content))
     }
 
-    /// بصمة SHA-256 للنص بترميز UTF-8، بالست عشري. تغيير حرف واحد يغيرها كلها.
+    /// بصمة SHA-256 لنص بترميز UTF-8 أو لبايتات، بالست عشري. تغيير حرف واحد يغيرها كلها.
     /// ترجع: نص من ٦٤ خانة
     /// مثال: تجزئة.sha256("ضاد")[:٨] ← "a0bd0a4c"
     #[dad_function("sha256")]
-    fn sha256(_cx: &mut Cx, #[ar("النص")] text: String) -> Eval<String> {
-        Ok(of::<sha2::Sha256>(&text))
+    fn sha256(_cx: &mut Cx, #[ar("النص")] text: TextOrRaw) -> Eval<String> {
+        Ok(of::<sha2::Sha256>(&text.0))
     }
 
     /// بصمة SHA-1. قديمة ويمكن تزويرها، فلا تستخدمها للحماية.
     /// ترجع: نص من ٤٠ خانة
     /// مثال: تجزئة.sha1("abc") ← "a9993e364706816aba3e25717850c26c9cd0d89d"
     #[dad_function("sha1")]
-    fn sha1(_cx: &mut Cx, #[ar("النص")] text: String) -> Eval<String> {
-        Ok(of::<sha1::Sha1>(&text))
+    fn sha1(_cx: &mut Cx, #[ar("النص")] text: TextOrRaw) -> Eval<String> {
+        Ok(of::<sha1::Sha1>(&text.0))
     }
 
     /// بصمة MD5. قديمة ويمكن تزويرها، فلا تستخدمها للحماية.
     /// ترجع: نص من ٣٢ خانة
     /// مثال: تجزئة.md5("abc") ← "900150983cd24fb0d6963f7d28e17f72"
     #[dad_function("md5")]
-    fn md5(_cx: &mut Cx, #[ar("النص")] text: String) -> Eval<String> {
-        Ok(of::<md5::Md5>(&text))
+    fn md5(_cx: &mut Cx, #[ar("النص")] text: TextOrRaw) -> Eval<String> {
+        Ok(of::<md5::Md5>(&text.0))
     }
 
     /// بصمة ملف مهما كان محتواه أو حجمه.
@@ -85,42 +85,55 @@ mod module {
 
     /// يكتب النص بترميز base64، من حروف إنجليزية فقط. ليس تشفيراً: يفكه أي أحد.
     /// المعاملات:
-    ///   النص: بترميز UTF-8
+    ///   النص: نص بترميز UTF-8، أو بايتات
     ///   للروابط: صح ليصلح في الروابط: - و_ بدل + و/، بلا =
     /// ترجع: نص
     /// مثال: تجزئة.رمّز_base64("ضاد") ← "2LbYp9iv"
     #[dad_function("رمّز_base64")]
     fn encode(
         _cx: &mut Cx,
-        #[ar("النص")] text: String,
+        #[ar("النص")] text: TextOrRaw,
         #[ar("للروابط")]
         #[default(false)]
         url: bool,
     ) -> Eval<String> {
         Ok(if url {
-            URL_SAFE_NO_PAD.encode(text)
+            URL_SAFE_NO_PAD.encode(text.0)
         } else {
-            STANDARD.encode(text)
+            STANDARD.encode(text.0)
         })
     }
 
-    /// يرجع النص الأصلي من base64، بشكليه.
-    /// ترجع: نص
-    /// الأخطاء: خطأ_قيمة إن لم يكن base64، أو لم يكن الأصل نصاً
-    /// مثال: تجزئة.فك_base64("2LbYp9iv") ← "ضاد"
-    #[dad_function("فك_base64")]
-    fn decode(cx: &mut Cx, #[ar("النص")] text: String) -> Eval<String> {
+    fn unpack(cx: &Cx, text: &str) -> Eval<Vec<u8>> {
         let clean: String = text
             .chars()
             .filter(|c| !c.is_whitespace() && *c != '=')
             .collect();
         let clean = clean.replace('+', "-").replace('/', "_");
-        let Ok(bytes) = URL_SAFE_NO_PAD.decode(clean) else {
-            return Err(bad_format(cx, "هذا النص ليس base64 صحيحاً", "تعذر فكه").into());
-        };
+        URL_SAFE_NO_PAD
+            .decode(clean)
+            .map_err(|_| bad_format(cx, "هذا النص ليس base64 صحيحاً", "تعذر فكه").into())
+    }
+
+    /// يرجع النص الأصلي من base64، بشكليه.
+    /// ترجع: نص
+    /// الأخطاء: خطأ_قيمة إن لم يكن base64، أو لم يكن الأصل نصاً، وعندها استعمل فك_base64_بايتات
+    /// مثال: تجزئة.فك_base64("2LbYp9iv") ← "ضاد"
+    #[dad_function("فك_base64")]
+    fn decode(cx: &mut Cx, #[ar("النص")] text: String) -> Eval<String> {
+        let bytes = unpack(cx, &text)?;
         String::from_utf8(bytes).map_err(|_| {
             bad_format(cx, "الأصل ليس نصاً بترميز UTF-8", "فُك، لكن الناتج ليس نصاً").into()
         })
+    }
+
+    /// يرجع البايتات الأصلية من base64، بشكليه. للصور وكل ما ليس نصاً.
+    /// ترجع: بايتات
+    /// الأخطاء: خطأ_قيمة إن لم يكن base64
+    /// مثال: تجزئة.فك_base64_بايتات("/9g=") ← بايتات([٢٥٥، ٢١٦])
+    #[dad_function("فك_base64_بايتات")]
+    fn decode_bytes(cx: &mut Cx, #[ar("النص")] text: String) -> Eval<Raw> {
+        unpack(cx, &text).map(Raw)
     }
 }
 

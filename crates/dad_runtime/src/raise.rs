@@ -120,6 +120,8 @@ fn class_for(code: ErrorCode) -> &'static str {
         ErrorCode::BAD_CONVERSION
         | ErrorCode::BAD_ARGUMENT
         | ErrorCode::BAD_FORMAT
+        | ErrorCode::DATABASE
+        | ErrorCode::TEMPLATE
         | ErrorCode::FILE_ENCODING
         | ErrorCode::UNPACK_COUNT => "خطأ_قيمة",
         ErrorCode::BAD_INDEX => "خطأ_فهرس",

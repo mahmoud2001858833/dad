@@ -527,8 +527,17 @@ fn pauses_and_ends_a_running_program() {
     let id = e.send("evaluate", json!({ "expression": "أبداً()" }));
     std::thread::sleep(std::time::Duration::from_millis(300));
     let stop = e.send("pause", json!({ "threadId": 1 }));
-    assert_eq!(e.response(stop)["success"], true);
-    assert_eq!(e.response(id)["message"], "أُوقف الحساب");
+    // الردان من خيطين، فقد يسبق أي منهما.
+    let mut answers = std::collections::HashMap::new();
+    while answers.len() < 2 {
+        let m = e.read();
+        match m["request_seq"].as_i64() {
+            Some(n) if m["type"] == "response" => drop(answers.insert(n, m)),
+            _ => e.keep(m),
+        }
+    }
+    assert_eq!(answers[&stop]["success"], true);
+    assert_eq!(answers[&id]["message"], "أُوقف الحساب");
     assert_eq!(e.eval("١ + ١"), "٢");
     e.go("continue");
     assert_eq!(e.finish("stdout"), (0, "١\n".into()));

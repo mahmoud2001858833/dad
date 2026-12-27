@@ -214,6 +214,9 @@ impl Runtime {
             | (BinOp::Mul, n @ (Value::Int(_) | Value::BigInt(_)), Value::Str(s)) => {
                 return repeat(&s.as_str(), &n, span)
             }
+            (BinOp::Add, Value::Bytes(x), Value::Bytes(y)) => {
+                return Ok(Value::bytes([&x.get()[..], &y.get()[..]].concat()))
+            }
             (BinOp::Add, Value::List(x), Value::List(y)) => {
                 let mut all = x.data.borrow().clone();
                 all.extend(y.data.borrow().iter().cloned());
@@ -475,6 +478,7 @@ impl Runtime {
         }
         let pair = match (a.base(), b.base()) {
             (Value::Str(x), Value::Str(y)) => return Ok(test(x.as_str().cmp(&*y.as_str()))),
+            (Value::Bytes(x), Value::Bytes(y)) => return Ok(test(x.get().cmp(&*y.get()))),
             (Value::List(x), Value::List(y)) => {
                 Some((x.data.borrow().clone(), y.data.borrow().clone()))
             }
@@ -560,6 +564,19 @@ impl Runtime {
             )
             .label(item_at, "المطلوب هنا: نص")
             .help("حوّل القيمة إلى نص أولاً: نص(...)")
+            .into()),
+            (Value::Bytes(b), Value::Bytes(part)) => {
+                Ok(crate::bytes::find(&b.get(), &part.get()).is_some())
+            }
+            (Value::Bytes(b), Value::Int(n)) => {
+                Ok(u8::try_from(*n).is_ok_and(|n| b.get().contains(&n)))
+            }
+            (Value::Bytes(_), _) => Err(error(
+                ErrorCode::TYPE_MISMATCH,
+                format!("لا يمكن البحث عن {} داخل بايتات", item.described()),
+            )
+            .label(item_at, "المطلوب هنا: بايتات أو عدد")
+            .help("حوّل النص أولاً: بايتات(\"...\")")
             .into()),
             (Value::Range(r), Value::Int(n)) => Ok(r.get().contains(*n)),
             (Value::Range(r), Value::Float(v)) => Ok(v.fract() == 0.0
@@ -660,6 +677,7 @@ impl Runtime {
         };
         let suggestion = match v {
             Value::Str(_)
+            | Value::Bytes(_)
             | Value::Range(_)
             | Value::List(_)
             | Value::Tuple(_)

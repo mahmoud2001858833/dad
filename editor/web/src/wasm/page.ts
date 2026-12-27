@@ -41,7 +41,7 @@ export function page(send: (m: FromWorker) => void, memory: SharedArrayBuffer | 
     },
     seed: () => new Float64Array(crypto.getRandomValues(new Uint32Array(2)).buffer)[0],
     /** طلب متزامن: مسموح داخل Worker، ولا يجمّد الصفحة. */
-    fetch(method: string, url: string, headers: string[], body: string | undefined, ms: number): Answer {
+    fetch(method: string, url: string, headers: string[], body: Uint8Array<ArrayBuffer> | undefined, ms: number): Answer {
       const x = new XMLHttpRequest();
       try {
         x.open(method, url, false);

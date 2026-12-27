@@ -306,3 +306,44 @@ fn a_profile_names_the_busy_function() {
     assert!(r.err.contains("مشغولة"), "{}", r.err);
     assert!(r.err.contains("السطر ٣: لكل س"), "{}", r.err);
 }
+
+#[test]
+fn a_database_stays_in_memory_and_inside_the_limits() {
+    let dir = place("قاعدة");
+    let head = "من قاعدة_بيانات استورد افتح، في_الذاكرة\n";
+    let all = ["--sandbox", "--allow-write=مسموح"];
+    let r = run(&dir, &all, &format!("{head}افتح(\"مسموح/ق.db\")"));
+    assert!(
+        r.err.contains("[ض٠٥٠٩]") && r.err.contains("في_الذاكرة"),
+        "{}",
+        r.err
+    );
+    assert!(!dir.join("مسموح/ق.db").exists());
+    // لا طريق إلى ملف من داخل SQL.
+    for sql in [
+        "attach 'مسموح/ق.db' as س",
+        "vacuum into 'مسموح/ق.db'",
+        "select load_extension('مسموح/ق')",
+    ] {
+        let code = format!("{head}متغير ق = في_الذاكرة()\nق.نفّذ(\"{sql}\")");
+        let r = run(&dir, &all, &code);
+        assert!(r.err.contains("[ض٠٥١١]"), "{sql}: {}{}", r.out, r.err);
+        assert!(!dir.join("مسموح/ق.db").exists(), "{sql}");
+    }
+    let r = run(
+        &dir,
+        &all,
+        &format!("{head}اطبع(في_الذاكرة().قيمة(\"select 1 + 1\"))"),
+    );
+    assert_eq!(r.out, "٢\n", "{}", r.err);
+    let big = "select length(hex(randomblob(200000000)))";
+    let r = run(&dir, &all, &format!("{head}في_الذاكرة().قيمة(\"{big}\")"));
+    assert!(r.err.contains("ذاكرة أكثر"), "{}", r.err);
+    // أمر لا ينتهي يبلغ حد الخطوات، ولا ينفعه التقاط الخطأ.
+    let forever =
+        "with recursive س(ن) as (select 1 union all select ن+1 from س) select count(*) from س";
+    let code = format!("{head}في_الذاكرة().قيمة(\"{forever}\")");
+    let r = run(&dir, &["--sandbox", "--max-steps=100000"], &code);
+    assert!(r.err.contains("[ض٠٥١٠]"), "{}", r.err);
+    std::fs::remove_dir_all(&dir).expect("حذف");
+}

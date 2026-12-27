@@ -8,9 +8,20 @@ use dad_host::time::Instant;
 use dad_macros::dad_module;
 use dad_runtime::bridge::Cx;
 use dad_runtime::{Eval, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
+
+thread_local! {
+    /// يزيد كلما أخذت مهمة دورها.
+    static TURN: Cell<u64> = const { Cell::new(0) };
+}
+
+/// رقم الدور الحالي. إن تغير بين لحظتين فقد عملت مهمة أخرى بينهما، أو قد تكون عملت.
+#[cfg(not(web))]
+pub fn turn() -> u64 {
+    TURN.get()
+}
 
 /// مصدر الأحداث. كل حدث له رقم يأخذه من ينتظره.
 pub trait EventLoop {
@@ -241,6 +252,7 @@ mod module {
         };
         // لا نحمل هنا قيمة نحتاجها بعد الخطوة، فليعمل جامع المهملات أثناءها كالعادة.
         let _aside = cx.rt.heap.step_aside(&[]);
+        super::TURN.set(super::TURN.get() + 1);
         let (done, v) = match cx.rt.resume(g, how, at)? {
             Step::Yield(v) => (false, v),
             Step::Done(v) => (true, v),

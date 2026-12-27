@@ -1,0 +1,16 @@
+{% يمتد "أساس.html" %}
+{% كتلة العنوان %}{{ "تعديل وصفة" إذا "رقم" في الوصفة وإلا "وصفة جديدة" }} | {% الأصل %}{% انتهى %}
+{% كتلة المحتوى %}
+<form class="card wide" method="post" enctype="multipart/form-data">
+  <h1>{{ "تعديل وصفة" إذا "رقم" في الوصفة وإلا "وصفة جديدة" }}</h1>
+  {% إذا الخطأ هو ليس عدم %}
+  <p class="error" role="alert">{{ الخطأ }}</p>
+  {% انتهى %}
+  <label>العنوان <input name="العنوان" value="{{ الوصفة.احصل("العنوان") }}" required maxlength="100"></label>
+  <label>كم دقيقة تحتاج؟ <input name="الدقائق" value="{{ الوصفة.احصل("الدقائق") }}" required inputmode="numeric"></label>
+  <label>المقادير، كل واحد في سطر <textarea name="المقادير" rows="6" required>{{ الوصفة.احصل("المقادير") }}</textarea></label>
+  <label>الطريقة <textarea name="الطريقة" rows="10" required>{{ الوصفة.احصل("الطريقة") }}</textarea></label>
+  <label>صورة، ٥ ميجابايت على الأكثر <input type="file" name="الصورة" accept="image/*"></label>
+  <button>احفظ</button>
+</form>
+{% انتهى %}

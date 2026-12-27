@@ -1,0 +1,37 @@
+# DOMAIN=example.com docker compose up -d --build
+# والشرح في docs/guides/deploy.md
+# بلا هذا يأخذ Docker اسم المجلد، ولا يقبل فيه حروفاً عربية.
+name: recipes
+
+services:
+  site:
+    build:
+      context: .
+      additional_contexts:
+        # شيفرة ضاد. لموقع خارج هذا المستودع: https://github.com/mahmoud2001858833/dad.git
+        source: ../..
+    environment:
+      HTTPS: "1"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+  # يستقبل الزوار على https، ويجلب الشهادة ويجددها وحده. والموقع نفسه لا يصل إليه أحد من الخارج.
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?اكتب اسم موقعك، مثل DOMAIN=example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      - site
+    restart: unless-stopped
+
+volumes:
+  data:
+  certificates:

@@ -15,6 +15,7 @@ pub(crate) enum Ty {
     Int,
     Float,
     Str,
+    Bytes,
     Range,
     List(Box<Ty>),
     Set(Box<Ty>),
@@ -135,7 +136,7 @@ impl Ty {
             Ty::Null | Ty::Bool | Ty::Int | Ty::Float | Ty::Func(_) | Ty::Class(_) => return None,
             Ty::Task(_) | Ty::Module(_) => return None,
             Ty::Str => Ty::Str,
-            Ty::Range => Ty::Int,
+            Ty::Bytes | Ty::Range => Ty::Int,
             Ty::List(t) | Ty::Set(t) | Ty::Iter(t) | Ty::Dict(t, _) => (**t).clone(),
             Ty::Tuple(Some(all)) => {
                 let one = all.iter().cloned().reduce(Ty::join);

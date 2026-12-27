@@ -5,29 +5,48 @@
 
 mod archives;
 mod background;
+#[cfg(not(web))]
+mod database;
 mod dates;
-mod encoding;
 mod events;
 mod files;
+mod folder;
 mod hashes;
+mod html;
 mod http;
 mod json;
 mod link;
+mod live;
 mod maths;
+mod multipart;
 mod net;
 mod os;
 mod packet;
 mod parallel;
+#[cfg(not(web))]
+mod password;
 mod paths;
 mod patterns;
+mod push;
 pub mod python;
 mod random;
+#[cfg(not(web))]
+mod reload;
+mod secrets;
+#[cfg(not(web))]
+mod server;
+#[cfg(not(web))]
+mod socket;
+mod sql;
 mod system;
 mod tables;
+mod templates;
 mod time;
 mod web;
 
 pub use python::{project_python, PYTHON_ENV};
+#[cfg(not(web))]
+pub use reload::LIVE_ENV;
 
 use dad_runtime::Native;
 
@@ -42,7 +61,11 @@ pub static MODULES: &[&Native] = &[
     &dates::MODULE,
     &patterns::MODULE,
     &tables::MODULE,
+    &sql::MODULE,
+    &secrets::MODULE,
     &web::MODULE,
+    &push::MODULE,
+    &templates::MODULE,
     &net::MODULE,
     &hashes::MODULE,
     &archives::MODULE,

@@ -126,6 +126,8 @@ codes! {
     NO_PYTHON = 508, "0508.md";
     SANDBOX = 509, "0509.md";
     STEP_LIMIT = 510, "0510.md";
+    DATABASE = 511, "0511.md";
+    TEMPLATE = 512, "0512.md";
     // الوحدات
     MODULE_NOT_FOUND = 601, "0601.md";
     AMBIGUOUS_MODULE = 602, "0602.md";
@@ -165,6 +167,7 @@ codes! {
     NOT_AWAITED = 9013, "9013.md";
     BLOCKING_CALL = 9014, "9014.md";
     UNUSED_RESULT = 9015, "9015.md";
+    VALUE_IN_SQL = 9016, "9016.md";
 }
 
 /// يفهم «ض٠٣٠١» و«ض0301» و«0301» و«301».

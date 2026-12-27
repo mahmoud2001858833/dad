@@ -288,7 +288,13 @@ impl Checker<'_> {
                 let adds = match &on {
                     Ty::List(_) => Ty::list(t),
                     Ty::Dict(..) => Ty::Dict(Box::new(i), Box::new(t)),
-                    Ty::Str | Ty::Tuple(_) | Ty::Range | Ty::Int | Ty::Float | Ty::Bool => {
+                    Ty::Str
+                    | Ty::Bytes
+                    | Ty::Tuple(_)
+                    | Ty::Range
+                    | Ty::Int
+                    | Ty::Float
+                    | Ty::Bool => {
                         let m = format!("لا يمكن تغيير عنصر في {}", self.show(&on));
                         self.error(
                             ErrorCode::BAD_OPERANDS,

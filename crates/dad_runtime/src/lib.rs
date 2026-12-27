@@ -7,10 +7,12 @@ mod attention;
 mod attrs;
 pub mod bridge;
 mod builtins;
+mod bytes;
 mod call;
 mod class;
 mod collections;
 mod debug;
+pub mod encoding;
 mod fields;
 mod foreign;
 pub mod generator;
@@ -34,6 +36,7 @@ pub use attrs::{bind, Method};
 pub use bridge::Native;
 pub use builtins::described;
 pub use builtins::reading_input;
+pub use bytes::find as find_bytes;
 pub use collections::Bounds;
 pub use debug::{Debugger, Place as VarPlace};
 pub use foreign::{is_foreign, Foreign, FOREIGN};
@@ -314,6 +317,12 @@ impl Runtime {
     }
 
     /// أرقام الأسماء المدمجة، يحتاجها المحلل الدلالي.
+    /// القيمة المدمجة بهذا الاسم، مثل `طول`.
+    pub fn builtin(&self, name: Symbol) -> Option<Value> {
+        let at = self.builtin_ids.get(&name)?;
+        self.builtins.get(*at as usize).copied()
+    }
+
     pub fn builtin_ids(&self) -> HashMap<Symbol, u32> {
         self.builtin_ids.clone()
     }
@@ -523,6 +532,7 @@ impl Runtime {
             ("عشري", t.float),
             ("منطقي", t.bool),
             ("مدى", t.range),
+            ("بايتات", t.bytes),
         ];
         let names = |c: Gc<Class>| {
             let attrs = c.attrs.borrow();

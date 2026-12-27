@@ -361,6 +361,7 @@ impl<'a> Checker<'a> {
             "نص" => Ty::Str,
             "منطقي" => Ty::Bool,
             "مدى" => Ty::Range,
+            "بايتات" => Ty::Bytes,
             "قائمة" => Ty::List(one()),
             "مجموعة" => Ty::Set(one()),
             "مكرر" => Ty::Iter(one()),

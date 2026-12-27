@@ -36,7 +36,7 @@ params      = param { "," param } [ "," ] ;
 param       = IDENT [ ":" type ] [ "=" expr ]
             | "*" IDENT [ ":" type ]
             | "**" IDENT [ ":" type ] ;
-return      = "ارجع" [ exprs ] ;
+return      = "أرجع" [ exprs ] ;
 
 class_decl  = "صنف" IDENT [ "يرث" expr ] NEWLINE
               { ( method | operator | var_decl | "تجاوز" ) NEWLINE { NEWLINE } }

@@ -284,6 +284,7 @@ impl Checker<'_> {
             Ty::Float => "عشري".into(),
             Ty::Str => "نص".into(),
             Ty::Range => "مدى".into(),
+            Ty::Bytes => "بايتات".into(),
             Ty::List(t) => one("قائمة", t),
             Ty::Set(t) => one("مجموعة", t),
             Ty::Iter(t) => one("مكرر", t),

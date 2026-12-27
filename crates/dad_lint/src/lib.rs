@@ -343,6 +343,28 @@ impl Linter<'_> {
         }
     }
 
+    /// قيمة مدموجة في نص SQL: من كتبها يستطيع أن يغير الأمر كله.
+    fn value_in_sql(&mut self, callee: &Expr, args: &[Arg]) {
+        let ExprKind::Attr { name, .. } = &callee.kind else {
+            return;
+        };
+        if !RUNS_SQL.contains(&self.names.resolve(name.sym)) {
+            return;
+        }
+        let Some(sql) = args.first().map(|a| &a.value) else {
+            return;
+        };
+        let Some(value) = mixed_in(sql) else { return };
+        self.out.push(
+            warn(
+                ErrorCode::VALUE_IN_SQL,
+                "قيمة مدموجة في نص SQL، فمن يكتبها يستطيع أن يغير الأمر",
+            )
+            .label(value, "قد يكون فيها أمر آخر، لا قيمة")
+            .help("اكتب ? مكانها، وأعطِ القيمة في قائمة: نفّذ(\"delete from طلاب where رقم = ?\"، [الرقم])"),
+        );
+    }
+
     fn condition(&mut self, e: &Expr, word: &str) {
         let always = match &e.kind {
             ExprKind::Bool(b) => *b,
@@ -385,6 +407,49 @@ impl Linter<'_> {
             .help("أو أعد رفعه بعد تسجيله: ارفع"),
         );
     }
+}
+
+/// دوال تأخذ أمر SQL: لقاعدة_بيانات، ولمكتبات بايثون.
+const RUNS_SQL: &[&str] = &[
+    "نفذ",
+    "نفذ_لكل",
+    "استعلم",
+    "اول",
+    "قيمة",
+    "execute",
+    "executemany",
+];
+
+/// مكان أول قيمة في نص يبدأ بأمر SQL: داخل الأقواس، أو بعد «+».
+fn mixed_in(e: &Expr) -> Option<Span> {
+    fn is_sql(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Str(parts) => matches!(parts.first(), Some(StrPart::Text(t)) if starts(t)),
+            ExprKind::Binary { lhs, .. } => is_sql(lhs),
+            _ => false,
+        }
+    }
+    fn starts(text: &str) -> bool {
+        let word = text.split_whitespace().next().unwrap_or("");
+        ["select", "insert", "update", "delete", "replace", "with"]
+            .iter()
+            .any(|w| word.eq_ignore_ascii_case(w))
+    }
+    fn value(e: &Expr) -> Option<Span> {
+        match &e.kind {
+            ExprKind::Str(parts) => parts.iter().find_map(|p| match p {
+                StrPart::Expr(e) => Some(e.span),
+                StrPart::Text(_) => None,
+            }),
+            ExprKind::Binary {
+                op: BinOp::Add,
+                lhs,
+                rhs,
+            } => value(lhs).or_else(|| value(rhs)),
+            _ => Some(e.span),
+        }
+    }
+    is_sql(e).then(|| value(e)).flatten()
 }
 
 struct CallsSuper<'a> {
@@ -494,6 +559,7 @@ impl Visitor for Linter<'_> {
                     left = right;
                 }
             }
+            ExprKind::Call { callee, args } => self.value_in_sql(callee, args),
             ExprKind::Attr { obj, name } => {
                 let shown = self.text(*name).to_owned();
                 let private = shown.starts_with('_') && !shown.starts_with("__");

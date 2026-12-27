@@ -13,11 +13,11 @@
        6  LT
        7  JUMP_IF_FALSE        21 (إلى 31)
    3 | ارفع خطأ_قيمة("سالب") بسبب خطأ_نوع("نوع")
-      10  LOAD_BUILTIN         45 (خطأ_قيمة)
+      10  LOAD_BUILTIN         46 (خطأ_قيمة)
       13  LOAD_CONST           1 ("سالب")
       16  CALL                 0 (قيم 1)
       19  MAKE_ERROR
-      20  LOAD_BUILTIN         44 (خطأ_نوع)
+      20  LOAD_BUILTIN         45 (خطأ_نوع)
       23  LOAD_CONST           2 ("نوع")
       26  CALL                 1 (قيم 1)
       29  MAKE_CAUSE

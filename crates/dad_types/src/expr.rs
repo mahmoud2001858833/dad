@@ -139,7 +139,7 @@ impl Checker<'_> {
                     self.expect(e, &Ty::Union(vec![Ty::Int, Ty::Null]), "حد الشريحة");
                 }
                 match on {
-                    Ty::List(_) | Ty::Str => on,
+                    Ty::List(_) | Ty::Str | Ty::Bytes => on,
                     Ty::Tuple(_) => Ty::Tuple(None),
                     _ => Ty::Any,
                 }
@@ -239,6 +239,7 @@ impl Checker<'_> {
                     | Ty::Int
                     | Ty::Float
                     | Ty::Str
+                    | Ty::Bytes
                     | Ty::Range
                     | Ty::List(_)
                     | Ty::Set(_)
@@ -345,6 +346,7 @@ impl Checker<'_> {
                     (x, y) if x.is_open() || y.is_open() || is_object(x) || is_object(y) => true,
                     (x, y) if x.is_number() && y.is_number() => true,
                     (Ty::Str, Ty::Str)
+                    | (Ty::Bytes, Ty::Bytes)
                     | (Ty::List(_), Ty::List(_))
                     | (Ty::Tuple(_), Ty::Tuple(_)) => true,
                     // مجموعة فرعية من أخرى، ونترك الحكم للتنفيذ.
@@ -370,7 +372,7 @@ impl Checker<'_> {
             let (item, want) = match t {
                 Ty::List(t) => ((**t).clone(), Ty::Int),
                 Ty::Str => (Ty::Str, Ty::Int),
-                Ty::Range => (Ty::Int, Ty::Int),
+                Ty::Bytes | Ty::Range => (Ty::Int, Ty::Int),
                 Ty::Tuple(all) => {
                     let known = match (all, &index.kind) {
                         (Some(all), ExprKind::Int(IntLit::Small(n))) => {
@@ -438,6 +440,7 @@ impl Checker<'_> {
                 Ty::Module(id) => Some(self.member_of(*id, name.sym)),
                 Ty::Null => None,
                 Ty::Str
+                | Ty::Bytes
                 | Ty::List(_)
                 | Ty::Dict(..)
                 | Ty::Set(_)
@@ -510,6 +513,7 @@ pub(crate) fn method_owner(t: &Ty) -> (&'static str, bool) {
         Ty::Float => ("عشري", true),
         Ty::Bool => ("منطقي", true),
         Ty::Range => ("مدى", true),
+        Ty::Bytes => ("بايتات", true),
         _ => ("", false),
     }
 }
@@ -536,6 +540,7 @@ fn operate(op: BinOp, a: &Ty, b: &Ty) -> Option<Ty> {
             Ty::Float
         }
         (Add, Ty::Str, Ty::Str) | (Mul, Ty::Str, Ty::Int) | (Mul, Ty::Int, Ty::Str) => Ty::Str,
+        (Add, Ty::Bytes, Ty::Bytes) => Ty::Bytes,
         (Add, Ty::List(x), Ty::List(y)) => Ty::list((**x).clone().join((**y).clone())),
         (Mul, Ty::List(_), Ty::Int) => a.clone(),
         (Add, Ty::Tuple(_), Ty::Tuple(_)) | (Mul, Ty::Tuple(_), Ty::Int) => Ty::Tuple(None),

@@ -190,15 +190,22 @@ pub fn start(work: impl FnOnce(&Cancel) -> Finish + Send + 'static) -> i64 {
 
 /// حدث يقع حين تُستدعى الدالة التي مع رقمه، من أي خيط. لا ناتج له.
 pub fn promise() -> (i64, Box<dyn FnOnce() + Send>) {
+    let (id, tell, _) = promise_until_cancelled();
+    (id, tell)
+}
+
+/// كـ [`promise`]، ومعها علامة تُرفع حين لا يعود أحد ينتظر الحدث.
+pub fn promise_until_cancelled() -> (i64, Box<dyn FnOnce() + Send>, Cancel) {
     let id = new_id();
+    let gone = Cancel::default();
     let send = JOBS.with_borrow_mut(|j| {
-        j.running.insert(id, Cancel::default());
+        j.running.insert(id, gone.clone());
         j.send.clone()
     });
     let tell = move || {
         let _ = send.send((id, Box::new(|_: &mut Cx| Ok(Value::Null)) as Finish));
     };
-    (id, Box::new(tell))
+    (id, Box::new(tell), gone)
 }
 
 pub fn cancel(id: i64) {

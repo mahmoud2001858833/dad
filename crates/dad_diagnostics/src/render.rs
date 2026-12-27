@@ -181,7 +181,14 @@ impl Renderer for FullRenderer {
             for (line, label) in marks {
                 let text = file.line_text(line);
                 let line_start = file.line_start(line);
-                let from = (label.span.start as usize - line_start).min(text.len());
+                // مكان في وسط حرف خلل عندنا، ولا يستحق أن نفقد الرسالة كلها.
+                let whole = |i: usize| {
+                    (0..=i)
+                        .rev()
+                        .find(|i| text.is_char_boundary(*i))
+                        .unwrap_or(0)
+                };
+                let from = whole((label.span.start as usize - line_start).min(text.len()));
                 if previous != Some(line) || from < shown.start || from > shown.end {
                     match previous {
                         // سطر واحد بين موضعين: نعرضه بدل علامة الحذف.
@@ -206,6 +213,7 @@ impl Renderer for FullRenderer {
                 let to = (label.span.end as usize)
                     .saturating_sub(line_start)
                     .clamp(from, shown.end.max(from));
+                let to = whole(to).max(from);
                 let dots = if shown.start > 0 { 3 } else { 0 };
                 let indent = dots + visible(&text[shown.start..from]).1;
                 let len = visible(&text[from..to]).1.max(1);
@@ -437,6 +445,18 @@ mod tests {
             .help("هل تقصد «المجموع»؟")
             .fix("استبدل بـ «المجموع»", at("المجمع", 12), "المجموع");
         (sm, d)
+    }
+
+    #[test]
+    fn a_place_inside_a_letter_still_shows() {
+        let mut sm = SourceMap::new();
+        let f = sm.add("أ.dad", "قلم = ١");
+        for (from, to) in [(1, 3), (0, 1), (3, 200), (200, 300)] {
+            let d =
+                Diagnostic::error(ErrorCode::UNDEFINED, "خلل").label(Span::new(f, from, to), "هنا");
+            let got = FullRenderer { color: false }.render(&d, &sm);
+            assert!(got.contains("قلم = ١"), "{got}");
+        }
     }
 
     #[test]

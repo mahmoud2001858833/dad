@@ -35,7 +35,7 @@ extern "C" {
         method: &str,
         url: &str,
         headers: Vec<String>,
-        body: Option<String>,
+        body: Option<Vec<u8>>,
         ms: f64,
     ) -> Answer;
 

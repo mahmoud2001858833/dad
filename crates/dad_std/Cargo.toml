@@ -16,6 +16,7 @@ dad_ast.workspace = true
 dad_loader.workspace = true
 dad_diagnostics.workspace = true
 dad_lexer.workspace = true
+dad_parser.workspace = true
 dad_span.workspace = true
 indexmap.workspace = true
 num-bigint.workspace = true
@@ -30,10 +31,16 @@ base64 = "0.23.1"
 flate2 = "1.1.11"
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
 regex = "1.13.2"
+unicode-normalization.workspace = true
 
-# المتصفح يطلب الصفحات بنفسه، ولا يستطيع أن يكون خادماً.
+# المتصفح يطلب الصفحات بنفسه، ولا يستطيع أن يكون خادماً. httparse تأتي مع ureq أصلاً.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tiny_http = { version = "0.12.0", default-features = false }
+httparse = "1.10.1"
+httpdate = "1.0.4"
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks"] }
+argon2 = { version = "0.6.0", default-features = false }
+getrandom = "0.4.4"
+subtle = "2.6.1"
 ureq = { version = "3.6.0", default-features = false }
 
 # الساعة والمنطقة الزمنية من المتصفح.

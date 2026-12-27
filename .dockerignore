@@ -1,0 +1,9 @@
+# ما يلزم لبناء الأمر dad وحده. يستعمله examples/وصفات/Dockerfile.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!std
+!python
+!docs
+**/target

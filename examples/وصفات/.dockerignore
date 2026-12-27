@@ -1,0 +1,7 @@
+محفوظات
+.env
+.gitignore
+Dockerfile
+compose.yml
+Caddyfile
+اختبار_*.dad

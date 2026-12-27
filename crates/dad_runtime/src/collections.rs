@@ -86,6 +86,7 @@ impl Runtime {
             Value::Float(f) if f.is_nan() => simple(hashed(4, 0)),
             Value::Float(f) => simple(hashed(4, f.to_bits())),
             Value::Str(s) => simple(s.get().hash(|s| hashed(5, s))),
+            Value::Bytes(b) => simple(hashed(11, &*b.get())),
             Value::Tuple(t) => {
                 let (mut all, mut custom) = (vec![], false);
                 for v in &*t.get() {
@@ -278,6 +279,11 @@ impl Runtime {
                 let p = self.position(i, s.len(), "النص", at)?;
                 Ok(Value::text(s.slice(p, p + 1)))
             }
+            Value::Bytes(b) => {
+                let b = b.get();
+                let p = self.position(i, b.len(), "البايتات", at)?;
+                Ok(Value::Int(b[p].into()))
+            }
             Value::Range(r) => {
                 let r = r.get();
                 let len = usize::try_from(r.len()).unwrap_or(usize::MAX);
@@ -372,7 +378,9 @@ impl Runtime {
                 let k = self.key(&i, at)?;
                 self.put(&d, k, v, at, obj_at.to(at))
             }
-            Value::Str(_) | Value::Tuple(_) | Value::Range(_) => Err(self.fixed(o, obj_at)),
+            Value::Str(_) | Value::Bytes(_) | Value::Tuple(_) | Value::Range(_) => {
+                Err(self.fixed(o, obj_at))
+            }
             _ => Err(self.no_index(o, obj_at)),
         }
     }
@@ -380,16 +388,23 @@ impl Runtime {
     fn fixed(&self, o: &Value, at: Span) -> Box<Raise> {
         let (what, help) = match o.base() {
             Value::Str(_) => (
-                "النص ثابت",
+                "النص ثابت، فلا تتغير عناصره",
                 "أنشئ نصاً جديداً، مثل: النص.استبدل(\"أ\"، \"ب\")",
             ),
+            Value::Bytes(_) => (
+                "البايتات ثابتة، فلا تتغير عناصرها",
+                "أنشئ قيمة جديدة، مثل: الأولى[:٤] + بايتات([٠]) + الأولى[٥:]",
+            ),
             Value::Tuple(_) => (
-                "الصف ثابت",
+                "الصف ثابت، فلا تتغير عناصره",
                 "استخدم قائمة إن كانت العناصر ستتغير: قائمة(الصف)",
             ),
-            _ => ("المدى ثابت", "حوّله إلى قائمة: قائمة(المدى)"),
+            _ => (
+                "المدى ثابت، فلا تتغير عناصره",
+                "حوّله إلى قائمة: قائمة(المدى)",
+            ),
         };
-        error(ErrorCode::TYPE_MISMATCH, format!("{what}، فلا تتغير عناصره"))
+        error(ErrorCode::TYPE_MISMATCH, what)
             .label(at, "لا يمكن تغيير عنصر هنا")
             .help(help)
             .into()
@@ -418,7 +433,9 @@ impl Runtime {
                 let _old = d.data.borrow_mut().shift_remove(&k);
                 Ok(())
             }
-            Value::Str(_) | Value::Tuple(_) | Value::Range(_) => Err(self.fixed(o, obj_at)),
+            Value::Str(_) | Value::Bytes(_) | Value::Tuple(_) | Value::Range(_) => {
+                Err(self.fixed(o, obj_at))
+            }
             _ => Err(self.no_index(o, obj_at)),
         }
     }
@@ -501,6 +518,16 @@ impl Runtime {
                 }
                 Ok(Value::text(out))
             }
+            Value::Bytes(all) => {
+                let all = all.get();
+                let r = Self::picked(&b, all.len());
+                if r.step == 1 {
+                    let (from, to) = (r.start as usize, r.end.max(r.start) as usize);
+                    return Ok(Value::bytes(all[from..to].to_vec()));
+                }
+                let made = (0..r.len()).map(|i| all[r.nth(i) as usize]);
+                Ok(Value::bytes(made.collect()))
+            }
             Value::Range(x) => {
                 let x = x.get();
                 let len = usize::try_from(x.len()).unwrap_or(usize::MAX);
@@ -529,7 +556,9 @@ impl Runtime {
         }
         let Value::List(l) = o.base() else {
             return Err(match o.base() {
-                Value::Str(_) | Value::Tuple(_) | Value::Range(_) => self.fixed(o, at),
+                Value::Str(_) | Value::Bytes(_) | Value::Tuple(_) | Value::Range(_) => {
+                    self.fixed(o, at)
+                }
                 _ => self.no_index(o, at),
             });
         };

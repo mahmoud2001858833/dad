@@ -40,6 +40,7 @@ jobs:
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "$name/"
           cp -r README.md LICENSE-MIT LICENSE-APACHE examples "$name/"
+          "$(command -v python3 || command -v python)" .github/licenses.py ${{ matrix.target }} > "$name/THIRD-PARTY.txt"
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v4
         with:

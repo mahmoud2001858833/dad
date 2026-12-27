@@ -186,6 +186,7 @@ pub fn described() -> Vec<(Option<&'static str>, &'static NativeFn)> {
     let free = [BUILTINS, DECORATORS, CONSTRUCTORS].map(|all| (None, all));
     let methods = [
         ("نص", crate::strings::METHODS),
+        ("بايتات", crate::bytes::METHODS),
         ("قائمة", crate::collections::LIST),
         ("صف", crate::collections::TUPLE),
         ("قاموس", crate::collections::DICT),
@@ -208,6 +209,16 @@ static CONSTRUCTORS: &[NativeFn] = &[
     native("مرجع_ضعيف", 1, Some(1), "مرجع_ضعيف(الكائن)", weak),
     native("نص", 1, Some(1), "نص(٥)", to_text),
     native("عشري", 1, Some(1), "عشري(\"٢٫٥\")", to_decimal),
+    NativeFn {
+        named: &["الترميز"],
+        ..native(
+            "بايتات",
+            0,
+            Some(2),
+            "بايتات(\"نص\") أو بايتات([٧٢، ١٠٥])",
+            crate::bytes::make,
+        )
+    },
     native(
         "مدى",
         1,
@@ -868,9 +879,10 @@ fn length(i: &mut Runtime, a: &Args) -> Eval<Value> {
         Value::Tuple(t) => t.get().len(),
         Value::Dict(d) => d.data.borrow().len(),
         Value::Set(s) => s.data.borrow().len(),
+        Value::Bytes(b) => b.get().len(),
         Value::Range(r) => return Ok(from_big(BigInt::from(r.get().len()))),
         _ => {
-            let wants = "نص أو قائمة أو صف أو قاموس أو مجموعة أو مدى";
+            let wants = "نص أو قائمة أو صف أو قاموس أو مجموعة أو مدى أو بايتات";
             return Err(bad_argument(i, "طول", &v, span, wants));
         }
     } as i64))

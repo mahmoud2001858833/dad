@@ -87,7 +87,7 @@ const pre = (html, dir, label) =>
 const COPY = '<button type="button" class="copy" hidden data-pagefind-ignore>نسخ</button>';
 
 // ما لا يعمل في المتصفح، أو يحتاج ملفاً بجانبه.
-const LOCAL = /^\s*(?:استورد|من)\s+(?:ملفات|مسار|نظام|شبكة|http|توازي|ضغط|سجل|بايثون)/m;
+const LOCAL = /^\s*(?:استورد|من)\s+(?:ملفات|مسار|نظام|شبكة|http|توازي|ضغط|سجل|بايثون|قاعدة_بيانات|أمان|قوالب)/m;
 
 export async function dadBlock(code, flags = "", out = null, siblings = []) {
   const word = (k) => flags.match(new RegExp(`(?:^| )${k}=(\\S+)`))?.[1];

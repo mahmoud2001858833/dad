@@ -3,12 +3,16 @@ use dad_macros::dad_module;
 #[dad_module("_http")]
 mod module {
     use crate::background;
-    use crate::http::{send, Got, Handed, Reply, Request, Server, Trouble};
+    use crate::folder::{self, Found, Slice};
+    use crate::http::{send, Body, Got, Handed, Limits, Reply, Request, Server, Trouble};
+    use crate::live::{Feed, Socket};
     use dad_diagnostics::ErrorCode;
-    use dad_runtime::bridge::{Cx, Pairs};
+    use dad_runtime::bridge::{Cx, Fields, Pairs, PathArg, Raw, TextOrRaw};
     use dad_runtime::{Eval, Gc, Handle, Raise, Value};
+    use std::io::{Seek, SeekFrom};
+    use std::path::Path;
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     // ───── الطلب ─────
 
@@ -60,7 +64,7 @@ mod module {
         .into()
     }
 
-    /// (الحالة، الرابط، الترويسات، النص).
+    /// (الحالة، الرابط، الترويسات، النص، البايتات).
     fn shown(cx: &mut Cx, url: &str, r: Result<Reply, Trouble>) -> Eval<Value> {
         let r = r.map_err(|e| failed(cx, url, e))?;
         let headers = r
@@ -74,7 +78,16 @@ mod module {
             Value::text(r.url),
             headers,
             Value::text(r.text),
+            Value::bytes(r.raw),
         ]))
+    }
+
+    fn duration(cx: &Cx, seconds: f64) -> Eval<Duration> {
+        let wait = Duration::try_from_secs_f64(seconds).ok();
+        wait.filter(|w| !w.is_zero()).ok_or_else(|| {
+            let m = "المهلة عدد ثوانٍ أكبر من صفر";
+            cx.error(ErrorCode::BAD_ARGUMENT, m, "هنا").into()
+        })
     }
 
     fn request(
@@ -82,7 +95,7 @@ mod module {
         method: String,
         url: &str,
         headers: Pairs,
-        body: Option<String>,
+        body: Option<TextOrRaw>,
         wait: f64,
     ) -> Eval<Request> {
         let url = escaped(url);
@@ -91,23 +104,12 @@ mod module {
             let (host, port) = crate::http::target(&url).unwrap_or_default();
             crate::os::may_connect(cx, &host, port)?;
         }
-        let wait = Duration::try_from_secs_f64(wait)
-            .ok()
-            .filter(|w| !w.is_zero());
-        let Some(wait) = wait else {
-            return Err(cx
-                .error(
-                    ErrorCode::BAD_ARGUMENT,
-                    "المهلة عدد ثوانٍ أكبر من صفر",
-                    "هنا",
-                )
-                .into());
-        };
+        let wait = duration(cx, wait)?;
         Ok(Request {
             method,
             url,
             headers: headers.0,
-            body,
+            body: body.map(|b| b.0),
             wait,
         })
     }
@@ -119,7 +121,7 @@ mod module {
         #[ar("الطريقة")] method: String,
         #[ar("الرابط")] url: String,
         #[ar("الترويسات")] headers: Pairs,
-        #[ar("المحتوى")] body: Option<String>,
+        #[ar("المحتوى")] body: Option<TextOrRaw>,
         #[ar("المهلة")] wait: f64,
     ) -> Eval<Value> {
         let r = request(cx, method, &url, headers, body, wait)?;
@@ -134,7 +136,7 @@ mod module {
         #[ar("الطريقة")] method: String,
         #[ar("الرابط")] url: String,
         #[ar("الترويسات")] headers: Pairs,
-        #[ar("المحتوى")] body: Option<String>,
+        #[ar("المحتوى")] body: Option<TextOrRaw>,
         #[ar("المهلة")] wait: f64,
     ) -> Eval<i64> {
         let r = request(cx, method, &url, headers, body, wait)?;
@@ -220,20 +222,36 @@ mod module {
         cx: &mut Cx,
         #[ar("العنوان")] host: String,
         #[ar("المنفذ")] port: i64,
+        #[ar("أكبر_محتوى")] body: i64,
+        #[ar("أكثر_اتصالات")] connections: i64,
+        #[ar("المهلة")] wait: f64,
+        #[ar("ترويسات_أمان")] safe_headers: bool,
     ) -> Eval<Value> {
         let Ok(port) = u16::try_from(port) else {
             return Err(cx
                 .error(ErrorCode::BAD_ARGUMENT, "رقم المنفذ من ٠ إلى ٦٥٥٣٥", "هنا")
                 .into());
         };
+        let wait = duration(cx, wait)?;
+        let (Ok(body), Ok(connections @ 1..)) = (u64::try_from(body), usize::try_from(connections))
+        else {
+            let m = "أكبر محتوى عدد بايتات لا يقل عن صفر، وأكثر اتصالات لا يقل عن ١";
+            return Err(cx.error(ErrorCode::BAD_ARGUMENT, m, "هنا").into());
+        };
+        let limits = Limits {
+            body,
+            connections,
+            wait,
+            safe_headers,
+        };
         crate::os::needs_real(cx, "الاستماع على منفذ")?;
-        let server = Server::open(&host, port).map_err(|kind| {
-            let (m, help) = match kind {
-                Some(std::io::ErrorKind::AddrInUse) => (
+        let server = Server::open(&host, port, limits).map_err(|e| {
+            let (m, help) = match e.kind() {
+                std::io::ErrorKind::AddrInUse => (
                     "المنفذ مشغول ببرنامج آخر",
                     "أوقف البرنامج الآخر، أو اختر منفذاً غيره",
                 ),
-                Some(std::io::ErrorKind::PermissionDenied) => {
+                std::io::ErrorKind::PermissionDenied => {
                     ("المنفذ يحتاج صلاحية خاصة", "اختر منفذاً أكبر من ١٠٢٣")
                 }
                 _ => ("تعذر الاستماع على هذا العنوان", "جرّب العنوان 127.0.0.1"),
@@ -253,14 +271,18 @@ mod module {
         cx.handle(h, CLOSED, |s: &mut Arc<Server>| s.port().into())
     }
 
-    /// يتوقف عن الاستماع.
+    /// يتوقف عن الاستماع، وينتظر الردود التي بدأت.
     #[dad_function("_أوقف")]
-    fn stop(_cx: &mut Cx, #[ar("الخادم")] h: Gc<Handle>) -> Eval<()> {
+    fn stop(cx: &mut Cx, #[ar("الخادم")] h: Gc<Handle>) -> Eval<()> {
+        let server = h.with(|s: &mut Arc<Server>| s.clone());
         *h.data.borrow_mut() = None;
-        Ok(())
+        match server {
+            Some(s) => background::run(cx, move || s.close()),
+            None => Ok(()),
+        }
     }
 
-    /// (مقبض الطلب، الطريقة، المسار، نص المعاملات، الترويسات، المحتوى، عنوان السائل).
+    /// (مقبض الطلب، الطريقة، المسار، نص المعاملات، الترويسات، النص، البايتات، عنوان السائل).
     fn asked(cx: &mut Cx, got: Option<Got>) -> Eval<Value> {
         let Some(got) = got else {
             return Ok(Value::Null);
@@ -281,7 +303,8 @@ mod module {
             Value::text(path),
             Value::text(query),
             headers,
-            Value::text(got.body),
+            Value::text(got.text),
+            Value::bytes(got.body),
             Value::text(got.from),
         ]))
     }
@@ -314,38 +337,215 @@ mod module {
         }))
     }
 
-    /// يرد على طلب. المحتوى نص بترميز UTF-8.
+    /// الملف الذي يقابل هذا الجزء من الرابط داخل المجلد. "" إن لم يوجد، و"/" إن لزمت شرطة في آخر الرابط.
+    #[dad_function("_ملف_في_مجلد")]
+    fn in_folder(
+        _cx: &mut Cx,
+        #[ar("المجلد")] root: PathArg,
+        #[ar("الباقي")] rest: String,
+    ) -> Eval<String> {
+        Ok(match folder::find(&root.0, &rest) {
+            Found::File(p) => p.to_string_lossy().into_owned(),
+            Found::NeedsSlash => "/".into(),
+            Found::None => String::new(),
+        })
+    }
+
+    type FormPart = (String, Option<String>, String, Raw);
+
+    /// أجزاء نموذج فيه ملفات: (الاسم، اسم الملف أو عدم، النوع، البايتات). عدم إن كان تالفاً.
+    #[dad_function("_أجزاء_نموذج")]
+    fn form_parts(
+        _cx: &mut Cx,
+        #[ar("النوع")] kind: String,
+        #[ar("البايتات")] body: Raw,
+    ) -> Eval<Option<Vec<FormPart>>> {
+        let all = crate::multipart::parts(&kind, &body.0);
+        Ok(all.map(|all| {
+            let one = all.into_iter();
+            one.map(|p| (p.name, p.file, p.kind, Raw(p.body.to_vec())))
+                .collect()
+        }))
+    }
+
+    /// ما في ترويسة Cookie. إن تكرر الاسم فالأول هو الأقرب إلى الصفحة.
+    #[dad_function("_كوكيز")]
+    fn cookies(cx: &mut Cx, #[ar("الترويسة")] text: String) -> Eval<Value> {
+        let mut all: Vec<(String, String)> = vec![];
+        for pair in text.split(';') {
+            let Some((k, v)) = pair.split_once('=') else {
+                continue;
+            };
+            let k = decoded(k.trim(), false);
+            if !all.iter().any(|(name, _)| *name == k) {
+                let v = v.trim();
+                let bare = v.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+                all.push((k, decoded(bare.unwrap_or(v), false)));
+            }
+        }
+        let all = all.iter().map(|(k, v)| (k.as_str(), Value::text(&**v)));
+        cx.dict(all.collect())
+    }
+
+    /// رابط يصلح في ترويسة: ما ليس من محارف الروابط يصبح %XX، والباقي كما هو.
+    #[dad_function("_رابط_ترويسة")]
+    fn link(_cx: &mut Cx, #[ar("الرابط")] url: String) -> Eval<String> {
+        Ok(escaped(&url))
+    }
+
+    fn check(cx: &Cx, headers: &Fields) -> Eval<()> {
+        let Some(k) = crate::http::bad_header(&headers.0) else {
+            return Ok(());
+        };
+        let instead = match k.to_ascii_lowercase().as_str() {
+            "set-cookie" => "استعمل الجواب.ضع_كوكي(...)، فهي تقبل العربية",
+            "location" => "استعمل http.تحويل(...)، فهي تقبل العربية",
+            _ => "اسمها وقيمتها بمحارف إنجليزية في سطر واحد",
+        };
+        let m = format!("الترويسة «{k}» لا تصلح: {instead}");
+        Err(cx
+            .error(
+                ErrorCode::BAD_ARGUMENT,
+                m,
+                "اسمها وقيمتها بمحارف إنجليزية في سطر واحد",
+            )
+            .help("للعربية في كوكي: الجواب.ضع_كوكي(...)، وفي رابط: http.رمّز_رابط(...)")
+            .into())
+    }
+
+    fn status(n: i64) -> u16 {
+        let n = u16::try_from(n).ok();
+        n.filter(|s| (200..600).contains(s)).unwrap_or(500)
+    }
+
+    const TWICE: &str = "رُد على هذا الطلب من قبل";
+
+    /// يرد بملف من القرص. ترجع خطأ إن لم يوجد، ولم يُرد على الطلب بعد.
+    #[dad_function("_رد_بملف")]
+    #[allow(clippy::too_many_arguments)]
+    fn respond_file(
+        cx: &mut Cx,
+        #[ar("الطلب")] h: Gc<Handle>,
+        #[ar("الحالة")] code: i64,
+        #[ar("الترويسات")] headers: Fields,
+        #[ar("المسار")] path: PathArg,
+        #[ar("المحفوظ")] known: String,
+        #[ar("الجزء")] range: String,
+        #[ar("شرط_الجزء")] range_if: String,
+    ) -> Eval<bool> {
+        check(cx, &headers)?;
+        let opened = || {
+            let file = dad_host::fs::open(&path.0)?;
+            let info = file.metadata()?;
+            Ok::<_, std::io::Error>((file, info))
+        };
+        let Some((mut file, info)) = opened().ok().filter(|(_, m)| !m.is_dir()) else {
+            return Ok(false);
+        };
+        let len = info.len();
+        let when = info.modified().ok();
+        let when = when.and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        let tag = format!("\"{len:x}-{:x}\"", when.unwrap_or_default().as_nanos());
+        let mut headers = headers.0;
+        let usual = [
+            ("Content-Type", folder::kind(Path::new(&path.0))),
+            ("Cache-Control", "no-cache"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Accept-Ranges", "bytes"),
+            ("ETag", tag.as_str()),
+        ];
+        for (k, v) in usual {
+            if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case(k)) {
+                headers.push((k.into(), v.into()));
+            }
+        }
+        let mut code = status(code);
+        let mut size = len;
+        if code == 200 {
+            // نسخة الزائر من الملف قبل أن يتغير: لا نكمل عليها، بل نرسله كله.
+            let same = range_if.is_empty() || range_if == tag;
+            match folder::slice(&range, len) {
+                _ if folder::fresh(&known, &tag) => code = 304,
+                Slice::Part(from, n) if same && file.seek(SeekFrom::Start(from)).is_ok() => {
+                    (code, size) = (206, n);
+                    let shown = format!("bytes {from}-{}/{len}", from + n - 1);
+                    headers.push(("Content-Range".into(), shown));
+                }
+                Slice::Outside if same => {
+                    (code, size) = (416, 0);
+                    headers.push(("Content-Range".into(), format!("bytes */{len}")));
+                }
+                _ => {}
+            }
+        }
+        if let Some(request) = cx.handle(h, TWICE, |a: &mut Asked| a.0.take())? {
+            request.respond(code, headers, Body::File(file, size));
+        }
+        Ok(true)
+    }
+
+    /// يرد على طلب. المحتوى نص بترميز UTF-8، أو بايتات.
     #[dad_function("_رد")]
     fn respond(
         cx: &mut Cx,
         #[ar("الطلب")] h: Gc<Handle>,
-        #[ar("الحالة")] status: i64,
-        #[ar("الترويسات")] headers: Pairs,
-        #[ar("المحتوى")] body: String,
+        #[ar("الحالة")] code: i64,
+        #[ar("الترويسات")] headers: Fields,
+        #[ar("المحتوى")] body: TextOrRaw,
     ) -> Eval<()> {
-        if let Some(k) = crate::http::bad_header(&headers.0) {
-            let m = format!("الترويسة «{k}» لا تصلح");
-            return Err(cx
-                .error(
-                    ErrorCode::BAD_ARGUMENT,
-                    m,
-                    "اسمها وقيمتها بمحارف إنجليزية في سطر واحد",
-                )
-                .into());
-        }
-        let Some(request) = cx.handle(h, "رُد على هذا الطلب من قبل", |a: &mut Asked| a.0.take())?
-        else {
+        check(cx, &headers)?;
+        let Some(request) = cx.handle(h, TWICE, |a: &mut Asked| a.0.take())? else {
             return Ok(());
         };
-        let status = u16::try_from(status)
-            .ok()
-            .filter(|s| (200..600).contains(s))
-            .unwrap_or(500);
-        // من أغلق المتصفح قبل الرد لا يُسقط الخادم. والإرسال في خيط آخر، فلا يعطل البطيء غيره.
-        background::start(move |_| {
-            request.respond(status, headers.0, body);
-            Box::new(|_| Ok(Value::Null))
-        });
+        // الإرسال في خيط الاتصال: من أغلق المتصفح أو أبطأ لا يعطل غيره.
+        request.respond(status(code), headers.0, Body::Bytes(body.0));
+        Ok(())
+    }
+
+    /// رد يبقى مفتوحاً، ويصل فيه كل ما يُنشر في القناة.
+    #[dad_function("_رد_ببث")]
+    fn respond_stream(
+        cx: &mut Cx,
+        #[ar("الطلب")] h: Gc<Handle>,
+        #[ar("الحالة")] code: i64,
+        #[ar("الترويسات")] headers: Fields,
+        #[ar("الاشتراك")] feed: Gc<Handle>,
+    ) -> Eval<()> {
+        check(cx, &headers)?;
+        let feed = cx.handle(feed, TWICE, |f: &mut Arc<Feed>| f.clone())?;
+        if let Some(request) = cx.handle(h, TWICE, |a: &mut Asked| a.0.take())? {
+            request.respond(status(code), headers.0, Body::Stream(feed));
+        }
+        Ok(())
+    }
+
+    /// يحوّل الاتصال إلى مقبس. عدم إن لم يكن المفتاح صالحاً، ولم يُرد على الطلب بعد.
+    #[dad_function("_اقبل_مقبس")]
+    fn upgrade(
+        cx: &mut Cx,
+        #[ar("الطلب")] h: Gc<Handle>,
+        #[ar("المفتاح")] key: String,
+    ) -> Eval<Value> {
+        let Some(answer) = crate::http::accept(&key) else {
+            return Ok(Value::Null);
+        };
+        let socket = Arc::new(Socket::default());
+        if let Some(request) = cx.handle(h, TWICE, |a: &mut Asked| a.0.take())? {
+            let headers = vec![
+                ("Upgrade".to_owned(), "websocket".to_owned()),
+                ("Sec-WebSocket-Accept".to_owned(), answer),
+            ];
+            request.respond(101, headers, Body::Socket(socket.clone()));
+        }
+        Ok(Handle::holding("مقبس", socket))
+    }
+
+    /// يعرض الخطأ كاملاً بمكانه، كما يظهر خطأ لم يلتقطه أحد، ويكمل البرنامج.
+    #[dad_function("_بلغ_خطأ")]
+    fn report(cx: &mut Cx, #[ar("الخطأ")] e: Value, #[ar("أين")] note: String) -> Eval<()> {
+        if let Value::Instance(i) = e {
+            cx.rt.report(&i, note);
+        }
         Ok(())
     }
 }

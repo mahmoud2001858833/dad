@@ -2,11 +2,11 @@ use dad_macros::dad_module;
 
 #[dad_module("_ملفات")]
 mod module {
-    use crate::encoding::{Encoding, NAMES};
     use crate::os;
     use dad_diagnostics::ErrorCode;
     use dad_host::fs::{self, File};
-    use dad_runtime::bridge::{Cx, PathArg};
+    use dad_runtime::bridge::{Cx, PathArg, Raw};
+    use dad_runtime::encoding::{Encoding, NAMES};
     use dad_runtime::{Eval, Gc, Handle, Value};
     use std::io::{BufRead, BufReader, BufWriter, Read, Write};
     use std::path::{Path, PathBuf};
@@ -185,6 +185,57 @@ mod module {
     ) -> Eval<()> {
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         write(cx, &path.0, &text, &name, false)
+    }
+
+    /// يقرأ الملف كله كما هو، بلا ترميز. للصور والملفات المضغوطة وكل ما ليس نصاً.
+    /// ترجع: بايتات
+    /// الأخطاء: خطأ_ملف_غير_موجود، وخطأ_صلاحيات
+    /// مثال: ملفات.اقرأ_بايتات("صورة.png")
+    #[dad_function("اقرأ_بايتات")]
+    fn read_bytes(cx: &mut Cx, #[ar("المسار")] path: PathArg) -> Eval<Raw> {
+        let read = fs::read(&path.0);
+        read.map(Raw)
+            .map_err(|x| os::failed(cx, "قراءة", &path.0, &x))
+    }
+
+    fn write_raw(cx: &Cx, path: &Path, bytes: &[u8], append: bool) -> Eval<()> {
+        let f = if append {
+            fs::append(path)
+        } else {
+            fs::create(path)
+        };
+        f.and_then(|mut f| f.write_all(bytes))
+            .map_err(|x| os::failed(cx, "كتابة", path, &x))
+    }
+
+    /// يكتب البايتات في الملف كما هي. إن كان الملف موجوداً يُستبدل محتواه.
+    /// المعاملات:
+    ///   المسار: نص أو مسار
+    ///   البايتات: ما نكتبه
+    /// الأخطاء: كأخطاء اكتب_نص
+    /// مثال: ملفات.اكتب_بايتات("ناتج.bin"، بايتات([١، ٢، ٣]))
+    #[dad_function("اكتب_بايتات")]
+    fn write_bytes(
+        cx: &mut Cx,
+        #[ar("المسار")] path: PathArg,
+        #[ar("البايتات")] bytes: Raw,
+    ) -> Eval<()> {
+        write_raw(cx, &path.0, &bytes.0, false)
+    }
+
+    /// يضيف البايتات إلى آخر الملف، وينشئه إن لم يوجد.
+    /// المعاملات:
+    ///   المسار: نص أو مسار
+    ///   البايتات: ما نضيفه
+    /// الأخطاء: كأخطاء اكتب_نص
+    /// مثال: ملفات.أضف_بايتات("ناتج.bin"، بايتات([٤]))
+    #[dad_function("أضف_بايتات")]
+    fn append_bytes(
+        cx: &mut Cx,
+        #[ar("المسار")] path: PathArg,
+        #[ar("البايتات")] bytes: Raw,
+    ) -> Eval<()> {
+        write_raw(cx, &path.0, &bytes.0, true)
     }
 
     /// هل يوجد ملف أو مجلد في هذا المسار؟

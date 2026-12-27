@@ -8,7 +8,7 @@
       13  POP
       14  JUMP                 62 (إلى 79)
    3 | التقط خطأ_قسمة_على_صفر باسم خ
-      17  LOAD_BUILTIN         42 (خطأ_قسمة_على_صفر)
+      17  LOAD_BUILTIN         43 (خطأ_قسمة_على_صفر)
       20  MATCH_ERROR          0
       23  JUMP_IF_FALSE        21 (إلى 47)
       26  ENTER_HANDLER
@@ -22,8 +22,8 @@
       43  EXIT_HANDLER
       44  JUMP                 32 (إلى 79)
    5 | التقط (خطأ_نوع، خطأ_قيمة)
-      47  LOAD_BUILTIN         44 (خطأ_نوع)
-      50  LOAD_BUILTIN         45 (خطأ_قيمة)
+      47  LOAD_BUILTIN         45 (خطأ_نوع)
+      50  LOAD_BUILTIN         46 (خطأ_قيمة)
       53  BUILD_TUPLE          2
       56  MATCH_ERROR          2
       59  JUMP_IF_FALSE        16 (إلى 78)

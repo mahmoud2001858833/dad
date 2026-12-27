@@ -95,6 +95,21 @@ pub fn needs_real(cx: &Cx, what: &str) -> Eval<()> {
     }
 }
 
+/// قاعدة البيانات في ملف. SQLite تفتح ملفاتها بنفسها، فلا يصل إليها إذن المجلد.
+pub fn may_keep_database(cx: &Cx) -> Eval<()> {
+    if !dad_host::jail::locked() {
+        return Ok(());
+    }
+    let d = cx
+        .error(
+            ErrorCode::SANDBOX,
+            "فتح قاعدة بيانات في ملف ممنوع في الوضع المعزول",
+            "لا يُسمح به هنا",
+        )
+        .help("لقاعدة مؤقتة: قاعدة_بيانات.في_الذاكرة()");
+    Err(Box::<Raise>::from(d).class("خطأ_صلاحيات"))
+}
+
 /// ما لا يعطيه المتصفح.
 pub fn has_device(cx: &Cx, what: &str) -> Eval<()> {
     match dad_host::IN_BROWSER {
