@@ -16,6 +16,7 @@ import { bridge } from "./bridge";
 import { type Example, examples } from "./examples";
 import { type Lesson, lessons, solved } from "./lessons";
 import { Output } from "./output";
+import { DEFAULT_HOST, looksLikeDad, ModelOffline, repair, write } from "./ai";
 import { decode, encode } from "./share";
 import { wasm } from "./wasm";
 
@@ -95,6 +96,8 @@ async function start() {
   // ───── التشغيل ─────
   const output = new Output($("output"), (line, column) => goToLine(view, line, column));
   let running: Running | undefined;
+  /** آخر ما قاله ضاد عن خطأ: هو أنفع ما يُعطى للنموذج ليصلح. */
+  let lastError = "";
   const ask = $<HTMLFormElement>("ask");
   const answer = $<HTMLInputElement>("answer");
 
@@ -112,6 +115,7 @@ async function start() {
 
   function run() {
     output.clear();
+    lastError = "";
     const began = performance.now();
     let silent = true;
     busy();
@@ -123,6 +127,7 @@ async function start() {
       },
       error: (t) => {
         silent = false;
+        lastError += t;
         output.error(t);
       },
       ask: () => {
@@ -193,10 +198,69 @@ async function start() {
   const pick = (dialog: string) => {
     $<HTMLDialogElement>(dialog).showModal();
   };
-  for (const name of ["examples", "lessons", "settings"]) $(`open-${name}`).addEventListener("click", () => pick(name));
+  for (const name of ["examples", "lessons", "settings", "ai"]) $(`open-${name}`).addEventListener("click", () => pick(name));
   for (const b of document.querySelectorAll<HTMLElement>("[data-close]")) {
     b.addEventListener("click", () => b.closest("dialog")!.close());
   }
+
+
+  // ───── اسأل ضاد ─────
+  const host = () => $<HTMLInputElement>("ai-host").value.trim() || DEFAULT_HOST;
+  $<HTMLInputElement>("ai-host").value = saved.get("ai-host") ?? DEFAULT_HOST;
+  $<HTMLInputElement>("ai-host").addEventListener("change", (e) => saved.set("ai-host", (e.target as HTMLInputElement).value.trim()));
+
+  const state = (text: string) => ($("ai-state").textContent = text);
+  let asking = false;
+
+  /** طلب واحد في كل مرة، ونفتح ما يكتبه بلا تشغيل: المراجعة على القارئ. */
+  async function fetchCode(what: () => Promise<string>, empty: string) {
+    if (asking) return;
+    asking = true;
+    state("يكتب…");
+    try {
+      const text = await what();
+      if (!text.trim()) {
+        state(empty);
+        return;
+      }
+      // برنامج القارئ أثمن من جواب النموذج: لا نمسحه بلغة أخرى.
+      if (!looksLikeDad(text)) {
+        state("ما كتبه ليس ضاد، فتركنا برنامجك كما هو. اطلب برنامجاً، لا صفحة ولا موقعاً.");
+        return;
+      }
+      open(text);
+      $<HTMLDialogElement>("ai").close();
+      say("هذا ما كتبه النموذج. راجعه، ثم شغّله. وللرجوع إلى برنامجك: تراجع");
+      state("");
+    } catch (e) {
+      state(
+        e instanceof ModelOffline
+          ? `لا نموذج يردّ على ${e.host}. افتح «لا يستجيب؟» تحت.`
+          : `تعذّر: ${e instanceof Error ? e.message : e}`,
+      );
+      $<HTMLDetailsElement>("ai-setup").open = true;
+    } finally {
+      asking = false;
+    }
+  }
+
+  $<HTMLFormElement>("ai-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const request = $<HTMLTextAreaElement>("ai-request").value.trim();
+    if (!request) {
+      state("اكتب ما تريده أولاً");
+      return;
+    }
+    void fetchCode(() => write(host(), request), "لم يكتب شيئاً. أعد صياغة الطلب");
+  });
+
+  $("ai-repair").addEventListener("click", () => {
+    if (!lastError.trim()) {
+      state("شغّل برنامجك أولاً، فنعطي النموذج رسالة الخطأ نفسها");
+      return;
+    }
+    void fetchCode(() => repair(host(), code(), lastError), "لم يقترح إصلاحاً");
+  });
 
   /** التراجع (Ctrl+Z) يعيد ما كان، فلا نسأل قبل الفتح. */
   function open(text: string) {

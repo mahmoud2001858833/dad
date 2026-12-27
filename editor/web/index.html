@@ -15,6 +15,7 @@
       <nav aria-label="أدوات">
         <button id="open-examples" type="button">أمثلة</button>
         <button id="open-lessons" type="button">دروس</button>
+        <button id="open-ai" type="button">اسأل</button>
         <button id="tidy" type="button">نسّق</button>
         <button id="share" type="button">شارك</button>
         <button id="open-settings" type="button">إعدادات</button>
@@ -66,6 +67,28 @@
     <dialog id="lessons" aria-labelledby="lessons-title">
       <div class="row"><h2 id="lessons-title">دروس</h2><button data-close type="button">أغلق</button></div>
       <ol id="lessons-list"></ol>
+    </dialog>
+
+    <dialog id="ai" aria-labelledby="ai-title">
+      <div class="row"><h2 id="ai-title">اسأل ضاد</h2><button data-close type="button">أغلق</button></div>
+      <p class="hint">يكتب <strong>برامج ضاد</strong> وحدها: احسب، اطبع، رتّب، اقرأ ملفاً. لا صفحات ولا مواقع.</p>
+      <p class="hint">نموذج يعمل على جهازك، فلا يخرج طلبك منه. ما يكتبه يحتاج مراجعتك وتشغيلك.</p>
+      <form id="ai-form">
+        <label for="ai-request">ماذا تريد أن يكتب لك؟</label>
+        <textarea id="ai-request" dir="auto" rows="3" placeholder="اطبع الأعداد الأولية حتى مئة"></textarea>
+        <div class="row">
+          <button id="ai-write" class="main" type="submit">اكتب البرنامج</button>
+          <button id="ai-repair" type="button">أصلح برنامجي</button>
+        </div>
+      </form>
+      <p id="ai-state" role="status"></p>
+      <details id="ai-setup">
+        <summary>لا يستجيب؟</summary>
+        <p>ارفع النموذج على جهازك، ثم أعد المحاولة:</p>
+        <pre><code>mlx_lm server --model &lt;النموذج&gt; --port 8477</code></pre>
+        <label>عنوانه <input id="ai-host" dir="ltr" autocomplete="off" /></label>
+        <p>التفاصيل في دليل «كيف أستعمل الذكاء الاصطناعي مع ضاد؟».</p>
+      </details>
     </dialog>
 
     <dialog id="settings" aria-labelledby="settings-title">
