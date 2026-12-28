@@ -785,6 +785,7 @@ fn unknown_requests_and_bad_input_do_not_stop_it() {
 /// كل الأمثلة وملفات المكتبة: بلا إنذار، وكل ميزة ترد عند كل اسم.
 #[test]
 fn works_on_real_programs() {
+    let _alone = alone();
     fn all(dir: &Path, out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(dir).expect("مجلد").flatten() {
             let p = e.path();
@@ -990,6 +991,7 @@ fn survives_random_edits() {
 /// نقيس من إرسال الحرف إلى أن تصل أخطاء كل الملفات ويرد الخادم على طلب بعدها.
 #[test]
 fn answers_fast_in_a_big_project() {
+    let _alone = alone();
     let body = |i: usize| {
         let mut s = String::new();
         for n in 0..20 {
@@ -1040,6 +1042,12 @@ fn answers_fast_in_a_big_project() {
         );
     }
     e.close();
+}
+
+/// قياس السرعة والاختبار الذي يشغل كل الأنوية لا يعملان معاً، وإلا قسنا الازدحام.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn dad_span_digits(n: usize) -> String {
