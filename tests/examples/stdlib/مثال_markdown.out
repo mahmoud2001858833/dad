@@ -1,0 +1,18 @@
+رحلة إلى البترا
+- [رحلة إلى البترا](#رحلة-إلى-البترا)
+  - [ما نحتاجه](#ما-نحتاجه)
+✓ حذاء مريح
+○ ماء
+<h1 id="رحلة-إلى-البترا" dir="auto">رحلة إلى البترا</h1>
+<p dir="auto">زرنا <strong>الخزنة</strong> مشياً عبر <em>السيق</em>. و<a href="https://example.com/map" title="خريطة">الخريطة هنا</a>.</p>
+<h2 id="ما-نحتاجه" dir="auto">ما نحتاجه</h2>
+<ul dir="auto">
+<li class="task-list-item" dir="auto"><input type="checkbox" checked disabled> 
+حذاء مريح
+</li>
+<li class="task-list-item" dir="auto"><input type="checkbox" disabled> 
+ماء
+</li>
+</ul>
+<table dir="auto"><thead><tr><th style="text-align:left">المحطة</th><th style="text-align:right">الدقائق</th></tr></thead><tbody><tr><td style="text-align:left">السيق</td><td style="text-align:right">٢٠</td></tr><tr><td style="text-align:left">الدير</td><td style="text-align:right">٩٠</td></tr></tbody></table>
+<p dir="auto">&lt;script&gt;سرقة()&lt;/script&gt; اضغط</p>

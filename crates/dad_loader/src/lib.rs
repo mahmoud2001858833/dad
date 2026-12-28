@@ -101,6 +101,21 @@ pub const STD: &[(&str, &str)] = &[
     ("محاكاة", include_str!("../../../std/محاكاة.dad")),
     ("مخططات", include_str!("../../../std/مخططات.dad")),
     ("مركبة", include_str!("../../../std/مركبة.dad")),
+    ("تحسين", include_str!("../../../std/تحسين.dad")),
+    ("إشارات", include_str!("../../../std/إشارات.dad")),
+    ("سلاسل_زمنية", include_str!("../../../std/سلاسل_زمنية.dad")),
+    ("تعلم_معزز", include_str!("../../../std/تعلم_معزز.dad")),
+    ("منطق", include_str!("../../../std/منطق.dad")),
+    ("كيمياء", include_str!("../../../std/كيمياء.dad")),
+    ("فلك", include_str!("../../../std/فلك.dad")),
+    ("جغرافيا", include_str!("../../../std/جغرافيا.dad")),
+    ("xml", include_str!("../../../std/xml.dad")),
+    ("صور", include_str!("../../../std/صور.dad")),
+    ("ini", include_str!("../../../std/ini.dad")),
+    ("صوت", include_str!("../../../std/صوت.dad")),
+    ("فضاء", include_str!("../../../std/فضاء.dad")),
+    ("مواعيد", include_str!("../../../std/مواعيد.dad")),
+    ("markdown", include_str!("../../../std/markdown.dad")),
 ];
 
 /// وحدة مكتوبة بـ Rust: اسمها، وأسماء ما فيها.

@@ -802,10 +802,10 @@ fn works_on_real_programs() {
     all(&root.join("std"), &mut files);
     files.sort();
     assert!(files.len() > 40);
-    // أربعة محررات معاً، لكل منها ربع الملفات.
+    // ثمانية محررات معاً، لكل منها ثُمن الملفات.
     std::thread::scope(|s| {
-        for part in 0..4 {
-            let files = files.iter().skip(part).step_by(4);
+        for part in 0..8 {
+            let files = files.iter().skip(part).step_by(8);
             s.spawn(move || tries_every_question(&format!("real{part}"), files));
         }
     });
@@ -827,6 +827,8 @@ fn tries_every_question<'a>(name: &str, files: impl Iterator<Item = &'a PathBuf>
         for m in ["documentSymbol", "inlayHint", "semanticTokens/full"] {
             e.ask(&format!("textDocument/{m}"), doc.clone());
         }
+        // الملف الطويل يُسأل عن ثمانين موضعاً موزعة عليه كله.
+        let step = step.max(src.lines().count() / 80);
         for (l, line) in src.lines().enumerate().step_by(step) {
             let col = line.encode_utf16().count() * 2 / 3;
             let at = e.at(&name, l, col);

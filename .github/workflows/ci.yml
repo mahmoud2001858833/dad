@@ -87,10 +87,23 @@ jobs:
   gc-stress:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [golden, docs, rest]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
-      - run: cargo +1.100 test --all --features gc-stress --locked
+      # الأبطأ في مهمة وحده. وكل ملف اختبار جديد يدخل في «rest» من نفسه.
+      - env: { PART: "${{ matrix.part }}" }
+        run: |
+          if [ "$PART" != rest ]; then
+            cargo +1.100 test -p dad_cli --features gc-stress --locked --test "$PART"
+            exit
+          fi
+          tests=$(cd crates/dad_cli/tests && ls *.rs | sed 's/\.rs$//' | grep -vxE 'golden|docs' | sed 's/^/--test /')
+          cargo +1.100 test --all --exclude dad_cli --features gc-stress --locked
+          cargo +1.100 test -p dad_cli --bins --features gc-stress --locked $tests
 
   # الجسر إلى بايثون. هنا غيابها فشل لا تخطٍ، بأقدم إصدار ندعمه وبإصدار حديث معه المكتبات.
   python:

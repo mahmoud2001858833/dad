@@ -5,10 +5,11 @@ mod module {
     use crate::os::{self, bad_format};
     use dad_diagnostics::ErrorCode;
     use dad_host::fs::{self, File};
-    use dad_runtime::bridge::{Cx, PathArg};
+    use dad_runtime::bridge::{Cx, PathArg, Raw};
     use dad_runtime::{Eval, Raise, Value};
-    use flate2::read::MultiGzDecoder;
-    use flate2::write::GzEncoder;
+    use dad_span::to_eastern;
+    use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
+    use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
     use flate2::Compression;
     use std::io::{self, BufReader, BufWriter, Read, Write};
     use std::path::{Path, PathBuf};
@@ -297,6 +298,93 @@ mod module {
             Some(_) => bad(cx, &e),
             None => bad_format(cx, format!("«{}» تالف", from.0.display()), "تعذر فكه").into(),
         })
+    }
+
+    fn unknown(cx: &Cx, format: &str) -> Box<Raise> {
+        let m = format!("صيغة الضغط «{format}» غير معروفة");
+        cx.invalid(2, m, "zlib أو gzip أو deflate").into()
+    }
+
+    /// يضغط بايتات في الذاكرة.
+    /// المعاملات:
+    ///   البيانات: ما نضغطه
+    ///   الصيغة: "zlib" (داخل صور PNG وملفات PDF)، أو "gzip"، أو "deflate" بلا ترويسة
+    /// ترجع: بايتات
+    /// الأخطاء: خطأ_قيمة إن كانت الصيغة غير معروفة
+    /// مثال: طول(ضغط.اضغط_بايتات(بايتات("مرحبا " * ١٠٠٠))) < ١٠٠ ← صح
+    #[dad_function("اضغط_بايتات")]
+    fn pack(
+        cx: &mut Cx,
+        #[ar("البيانات")] data: Raw,
+        #[ar("الصيغة")]
+        #[default("zlib")]
+        format: String,
+    ) -> Eval<Raw> {
+        let (level, mut from) = (Compression::default(), &data.0[..]);
+        // الكتابة في الذاكرة لا تفشل.
+        let done = match format.as_str() {
+            "zlib" => {
+                let mut z = ZlibEncoder::new(vec![], level);
+                copy(cx, &mut from, &mut z)?.and_then(|()| z.finish())
+            }
+            "gzip" => {
+                let mut z = GzEncoder::new(vec![], level);
+                copy(cx, &mut from, &mut z)?.and_then(|()| z.finish())
+            }
+            "deflate" => {
+                let mut z = DeflateEncoder::new(vec![], level);
+                copy(cx, &mut from, &mut z)?.and_then(|()| z.finish())
+            }
+            _ => return Err(unknown(cx, &format)),
+        };
+        let done = done.map_err(|e| bad_format(cx, e.to_string(), "تعذر الضغط"))?;
+        Ok(Raw(done))
+    }
+
+    /// يفك بايتات مضغوطة في الذاكرة.
+    /// المعاملات:
+    ///   البيانات: ما ضغطته اضغط_بايتات، أو ما جاء من ملف أو من الشبكة
+    ///   الصيغة: "zlib" أو "gzip" أو "deflate"
+    ///   الحد: أكبر حجم بعد الفك، بالبايت. فالقليل المضغوط قد يكون هائلاً
+    /// ترجع: بايتات
+    /// الأخطاء: خطأ_قيمة إن كانت تالفة أو ناقصة، أو تجاوزت الحد
+    /// مثال: ضغط.فك_بايتات(ضغط.اضغط_بايتات(بايتات("ضاد"))).نص() ← "ضاد"
+    #[dad_function("فك_بايتات")]
+    fn unpack(
+        cx: &mut Cx,
+        #[ar("البيانات")] data: Raw,
+        #[ar("الصيغة")]
+        #[default("zlib")]
+        format: String,
+        #[ar("الحد")]
+        #[default(268_435_456)]
+        most: i64,
+    ) -> Eval<Raw> {
+        let Ok(most) = u64::try_from(most) else {
+            return Err(cx.invalid(3, "الحد لا يكون سالباً", "عدد البايتات").into());
+        };
+        let from = &data.0[..];
+        let from: Box<dyn Read> = match format.as_str() {
+            "zlib" => Box::new(ZlibDecoder::new(from)),
+            "gzip" => Box::new(MultiGzDecoder::new(from)),
+            "deflate" => Box::new(DeflateDecoder::new(from)),
+            _ => return Err(unknown(cx, &format)),
+        };
+        let mut out = vec![];
+        copy(cx, &mut from.take(most.saturating_add(1)), &mut out)?.map_err(|_| {
+            let m = format!("البيانات ليست {format} سليمة");
+            bad_format(cx, m, "تعذر فكها").help("إن كانت الصيغة غيرها فمررها: الصيغة = \"gzip\"")
+        })?;
+        if out.len() as u64 > most {
+            let m = format!(
+                "حجمها بعد الفك أكبر من {} بايت",
+                to_eastern(&most.to_string())
+            );
+            return Err(bad_format(cx, m, "توقف الفك عند الحد")
+                .help("إن كنت تثق بمصدرها فزد الحد: الحد = ...")
+                .into());
+        }
+        Ok(Raw(out))
     }
 }
 
