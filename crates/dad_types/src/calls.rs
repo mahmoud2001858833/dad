@@ -86,6 +86,7 @@ impl Checker<'_> {
                             params: vec![],
                             ret: Ty::Any,
                             infer: None,
+                            standard: false,
                         };
                         self.arguments(&sig, args, at);
                     }
@@ -134,7 +135,11 @@ impl Checker<'_> {
         let normal: Vec<usize> = (0..sig.params.len())
             .filter(|i| sig.params[*i].kind == ParamKind::Normal)
             .collect();
-        let star = sig.params.iter().find(|p| p.kind == ParamKind::Star);
+        let star_at = sig.params.iter().position(|p| p.kind == ParamKind::Star);
+        let star = star_at.map(|i| &sig.params[i]);
+        // ما بعد «*الباقي» لا يُعطى إلا باسمه.
+        let by_place = normal.iter().filter(|i| star_at.is_none_or(|s| **i < s));
+        let by_place = by_place.count();
         let rest = sig.params.iter().find(|p| p.kind == ParamKind::DoubleStar);
         let mut next = 0;
         for a in args {
@@ -142,7 +147,7 @@ impl Checker<'_> {
                 ArgKind::Positional if unsure => None,
                 ArgKind::Positional => {
                     next += 1;
-                    match normal.get(next - 1) {
+                    match normal[..by_place].get(next - 1) {
                         Some(i) => {
                             given[*i] = true;
                             Some(&sig.params[*i])

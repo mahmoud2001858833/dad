@@ -1,9 +1,11 @@
 ---
 import "@astrojs/starlight/style/markdown.css";
-const errors = Astro.locals.starlightRoute.id.startsWith("errors/");
+const { id } = Astro.locals.starlightRoute;
+// صفحات الأخطاء والمكتبة تكرر الكلمات الشائعة كثيراً، فلا تسبق فصول الكتاب.
+const weight = id.startsWith("errors/") ? "0.3" : id.startsWith("std/") ? "0.4" : undefined;
 ---
 
-<div class="sl-markdown-content" data-pagefind-weight={errors ? "0.3" : undefined}><slot /></div>
+<div class="sl-markdown-content" data-pagefind-weight={weight}><slot /></div>
 
 <script>
   for (const button of document.querySelectorAll<HTMLButtonElement>("button.copy")) {

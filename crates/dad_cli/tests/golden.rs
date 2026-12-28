@@ -437,13 +437,29 @@ fn library_examples_are_true() {
     let mut s = Suite::default();
     let modules = dad_doc::library();
     let results = in_parallel(&modules, |m| {
-        let mut src = format!("استورد {}\n", m.name);
-        let mut want = vec![];
         let members = m
             .items
             .iter()
             .flat_map(|i| std::iter::once(i).chain(&i.members));
-        for (n, (code, result)) in members.flat_map(|i| &i.doc.examples).enumerate() {
+        let examples: Vec<_> = members.flat_map(|i| &i.doc.examples).collect();
+        // المثال قد يستعين بوحدة أخرى، مثل: رياضيات.قرب(فيزياء.زاوية_حرجة(٢، ١)، ٦)
+        let mentions = |name: &str| {
+            let call = format!("{name}.");
+            examples.iter().any(|(code, _)| {
+                code.match_indices(&call).any(|(at, _)| {
+                    let before = code[..at].chars().next_back();
+                    !before.is_some_and(|c| c.is_alphanumeric() || "_.\"".contains(c))
+                })
+            })
+        };
+        let mut src = String::new();
+        for other in modules.iter().map(|o| &o.name) {
+            if *other == m.name || mentions(other) {
+                src += &format!("استورد {other}\n");
+            }
+        }
+        let mut want = vec![];
+        for (n, (code, result)) in examples.into_iter().enumerate() {
             match result {
                 Some(r) => {
                     src += &format!("اطبع(تمثيل({code}))\n");

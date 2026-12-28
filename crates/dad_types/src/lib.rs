@@ -37,6 +37,8 @@ pub struct Module {
     pub program: Option<Rc<Program>>,
     /// فيها خطأ نحوي، فما نراه منها ناقص.
     pub broken: bool,
+    /// من المكتبة المضمّنة في ضاد.
+    pub standard: bool,
     /// كل ما يصل إليه من كتب: الوحدة.اسم. غائبة إن كنا لا نعرفه كله، فلا نحكم على ما نقص.
     pub exports: Option<Vec<Symbol>>,
 }
@@ -489,13 +491,23 @@ impl<'a> Checker<'a> {
             params,
             ret,
             infer: self.infers(f, method).then_some(f.head),
+            standard: self.in_standard(),
         }))
+    }
+
+    /// هل ما نقرؤه الآن وحدة من المكتبة؟
+    fn in_standard(&self) -> bool {
+        let module = self.cx.modules.get(self.module.0 as usize);
+        module.is_some_and(|m| m.standard)
     }
 
     /// ناتج استدعاء دالة: ما كُتب في رأسها، أو ما استنتجناه من جسمها.
     fn returns(&self, sig: &Sig) -> Ty {
         let Some(at) = sig.infer else {
-            return sig.ret.clone();
+            return match sig.standard {
+                true => sig.ret.expected(),
+                false => sig.ret.clone(),
+            };
         };
         let found = match self.imported.get(&at) {
             Some(t) => t.clone(),

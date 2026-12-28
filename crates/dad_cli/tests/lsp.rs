@@ -802,12 +802,22 @@ fn works_on_real_programs() {
     all(&root.join("std"), &mut files);
     files.sort();
     assert!(files.len() > 40);
-    let mut e = Editor::open("real", &[]);
+    // أربعة محررات معاً، لكل منها ربع الملفات.
+    std::thread::scope(|s| {
+        for part in 0..4 {
+            let files = files.iter().skip(part).step_by(4);
+            s.spawn(move || tries_every_question(&format!("real{part}"), files));
+        }
+    });
+}
+
+fn tries_every_question<'a>(name: &str, files: impl Iterator<Item = &'a PathBuf>) {
+    let mut e = Editor::open(name, &[]);
     let step = if cfg!(feature = "gc-stress") { 97 } else { 13 };
     for f in files {
         // join بمسار كامل يعطي المسار نفسه.
         let name = f.to_str().expect("مسار").to_owned();
-        let src = std::fs::read_to_string(&f).expect("ملف");
+        let src = std::fs::read_to_string(f).expect("ملف");
         e.write(&name, &src);
         let found = e.problems(&name);
         // تحذير «اسم ملفك كاسم وحدة» يصح على ملفات المكتبة حين تُفتح كأنها للمستخدم.

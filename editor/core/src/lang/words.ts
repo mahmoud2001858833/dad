@@ -30,6 +30,8 @@ export const BUILTINS = set(
 const SELF = set("ذات الأصل");
 const ASYNC = normalize("غير_متزامن");
 const OPERATOR_DEF = normalize("عامل");
+/** «عامل + (ذات، آخر)» تعريف. و«عامل *= (س + ١)» متغير اسمه «عامل». */
+const DEFINES_OPERATOR = /^ *[+\-*/%=<>![\]]+ *\( *(ذات *[،,)]|$)/;
 
 const start = /[\p{L}_]/u;
 const more = /[\p{L}\p{M}\p{N}_\u200B-\u200F\u061C\u2060\uFEFF]/u;
@@ -42,6 +44,17 @@ function before(input: InputStream): string {
     const c = input.peek(i);
     if (c < 0 || c === 10) return text;
     text = char(c) + text;
+  }
+  return text;
+}
+
+/** ما بقي من السطر بعد الكلمة. */
+function rest(input: InputStream): string {
+  let text = "";
+  for (let i = 0; i < 200; i++) {
+    const c = input.peek(i);
+    if (c < 0 || c === 10) break;
+    text += char(c);
   }
   return text;
 }
@@ -72,7 +85,7 @@ export const words = new ExternalTokenizer(
       if (OPENERS.has(word)) return input.acceptToken(t.Open);
       // «دالة(س) => س» في أول السطر قيمة، لا تعريف.
       if (DEFINERS.has(word) && next !== "(") return input.acceptToken(t.DefOpen);
-      if (word === OPERATOR_DEF && /[+\-*/%=<>![]/.test(next)) return input.acceptToken(t.Open);
+      if (word === OPERATOR_DEF && DEFINES_OPERATOR.test(rest(input))) return input.acceptToken(t.Open);
       if (MIDDLES.has(word)) return input.acceptToken(t.Middle);
     }
     if (word === END && lead === "") return input.acceptToken(t.End);

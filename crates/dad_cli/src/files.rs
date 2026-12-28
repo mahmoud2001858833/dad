@@ -183,6 +183,7 @@ fn with_types<T>(s: &Session, work: impl FnOnce(&dad_types::Context<'_>) -> T) -
         name: m.name.clone(),
         program: (!m.native).then(|| m.program.clone()),
         broken: m.broken,
+        standard: m.standard,
         exports: m.known_exports(),
     });
     let modules: Vec<_> = modules.collect();

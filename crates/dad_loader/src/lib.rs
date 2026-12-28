@@ -77,6 +77,22 @@ pub const STD: &[(&str, &str)] = &[
         "تحليل_معاملات",
         include_str!("../../../std/تحليل_معاملات.dad"),
     ),
+    ("svg", include_str!("../../../std/svg.dad")),
+    ("toml", include_str!("../../../std/toml.dad")),
+    ("أعداد", include_str!("../../../std/أعداد.dad")),
+    ("ألعاب", include_str!("../../../std/ألعاب.dad")),
+    ("بنى", include_str!("../../../std/بنى.dad")),
+    ("تحليل_عددي", include_str!("../../../std/تحليل_عددي.dad")),
+    ("ترميز", include_str!("../../../std/ترميز.dad")),
+    ("تشابه", include_str!("../../../std/تشابه.dad")),
+    ("تعمية", include_str!("../../../std/تعمية.dad")),
+    ("توزيعات", include_str!("../../../std/توزيعات.dad")),
+    ("فرضيات", include_str!("../../../std/فرضيات.dad")),
+    ("فيزياء", include_str!("../../../std/فيزياء.dad")),
+    ("كثيرات_حدود", include_str!("../../../std/كثيرات_حدود.dad")),
+    ("محاكاة", include_str!("../../../std/محاكاة.dad")),
+    ("مخططات", include_str!("../../../std/مخططات.dad")),
+    ("مركبة", include_str!("../../../std/مركبة.dad")),
 ];
 
 /// وحدة مكتوبة بـ Rust: اسمها، وأسماء ما فيها.
@@ -95,7 +111,7 @@ pub struct Module {
     pub exports: Vec<Symbol>,
     pub native: bool,
     /// من المكتبة المضمّنة في ضاد.
-    standard: bool,
+    pub standard: bool,
     /// مصدرها. None لوحدات Rust.
     pub file: Option<FileId>,
     /// ما استوردته، وهل كان داخل دالة فلا يُنفَّذ عند التحميل.

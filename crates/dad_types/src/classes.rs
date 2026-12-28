@@ -153,6 +153,7 @@ impl Checker<'_> {
         };
         Member::Value(match decorator {
             "خاصية" => match whole(self) {
+                Ty::Func(f) if f.standard => f.ret.expected(),
                 Ty::Func(f) => f.ret.clone(),
                 _ => Ty::Any,
             },

@@ -280,6 +280,7 @@ fn sources() {
                 name: m.name.clone(),
                 program: (!m.native).then(|| m.program.clone()),
                 broken: m.broken,
+                standard: m.standard,
                 exports: m.known_exports(),
             });
             let modules: Vec<_> = modules.collect();
