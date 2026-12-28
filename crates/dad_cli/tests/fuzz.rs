@@ -279,6 +279,7 @@ fn sources() {
             let modules = loader.modules.iter().map(|m| dad_types::Module {
                 name: m.name.clone(),
                 program: (!m.native).then(|| m.program.clone()),
+                exports: m.known_exports(),
             });
             let modules: Vec<_> = modules.collect();
             let methods = rt.builtin_methods().into_iter();

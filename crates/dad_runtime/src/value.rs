@@ -691,6 +691,11 @@ impl Value {
         Value::Str(Gc::new(Fixed(RefCell::new(DadStr::new(s)))))
     }
 
+    /// جمع نصين، بلا نسخ الأول في كل مرة إن كان طويلاً.
+    pub fn joined(a: &DadStr, b: &str) -> Value {
+        Value::Str(Gc::new(Fixed(RefCell::new(a.joined(b)))))
+    }
+
     pub fn list(items: Vec<Value>) -> Value {
         Value::List(Shared::new(items))
     }

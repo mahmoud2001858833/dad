@@ -34,6 +34,8 @@ const PASSES: usize = 8;
 pub struct Module {
     pub name: String,
     pub program: Option<Rc<Program>>,
+    /// كل ما يصل إليه من كتب: الوحدة.اسم. غائبة إن كنا لا نعرفه كله، فلا نحكم على ما نقص.
+    pub exports: Option<Vec<Symbol>>,
 }
 
 /// ما يحتاجه المدقق من بقية ضاد.
@@ -51,6 +53,13 @@ pub struct Context<'a> {
 pub fn check(id: ModuleId, cx: &Context<'_>) -> Vec<Diagnostic> {
     let mut out = run(id, cx, false).out;
     out.sort_by_key(|d| d.labels.first().map_or(0, |l| l.span.start));
+    out
+}
+
+/// ما لا يحتاج معرفة الأنواع: اسم بعد «الوحدة.» ليس فيها. لأمر `dad check`.
+pub fn check_names(id: ModuleId, cx: &Context<'_>) -> Vec<Diagnostic> {
+    let mut out = check(id, cx);
+    out.retain(|d| d.code == ErrorCode::NAME_NOT_EXPORTED);
     out
 }
 

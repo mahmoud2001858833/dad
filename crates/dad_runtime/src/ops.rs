@@ -208,7 +208,7 @@ impl Runtime {
         }
         match (op, a.base(), b.base()) {
             (BinOp::Add, Value::Str(x), Value::Str(y)) => {
-                return Ok(Value::text([&*x.as_str(), &*y.as_str()].concat()))
+                return Ok(Value::joined(&x.get(), &y.as_str()))
             }
             (BinOp::Mul, Value::Str(s), n @ (Value::Int(_) | Value::BigInt(_)))
             | (BinOp::Mul, n @ (Value::Int(_) | Value::BigInt(_)), Value::Str(s)) => {

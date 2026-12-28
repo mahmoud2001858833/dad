@@ -91,6 +91,36 @@ fn check_reports_every_file_and_runs_nothing() {
 }
 
 #[test]
+fn check_finds_names_missing_from_a_module() {
+    let files = [
+        ("صندوق.dad", "متغير س = ١\n"),
+        ("حزمة/__وحدة__.dad", "متغير أ = ١\n"),
+        ("حزمة/فرعية.dad", "متغير ب = ٢\n"),
+        ("خطأ.dad", "استورد صندوق\nاطبع(صندوق.ص)\n"),
+        (
+            "سليم.dad",
+            "استورد صندوق\nاستورد حزمة.فرعية\nاطبع(صندوق.س + حزمة.أ + حزمة.فرعية.ب)\n",
+        ),
+    ];
+    let dir = project("module-names", &files);
+    let r = dad(&dir, &["check", "خطأ.dad"], "");
+    assert_eq!(r.code, Some(1), "{}", r.err);
+    assert!(
+        r.err.contains("[ض٠٦٠٤]: الوحدة «صندوق» ليس فيها «ص»"),
+        "{}",
+        r.err
+    );
+    // ملف استورده ملف قبله في الترتيب لا يُحمَّل مرة ثانية. ويُذكر خطؤه مرة واحدة.
+    std::fs::rename(dir.join("خطأ.dad"), dir.join("يستورده_غيره.dad")).expect("ملف");
+    std::fs::write(dir.join("أول.dad"), "استورد يستورده_غيره\n").expect("ملف");
+    let r = dad(&dir, &["check", "."], "");
+    assert_eq!(r.err.matches("[ض٠٦٠٤]").count(), 1, "{}", r.err);
+    let r = dad(&dir, &["check", "سليم.dad"], "");
+    assert_eq!((r.code, r.err.as_str()), (Some(0), ""));
+    assert_eq!(dad(&dir, &["run", "سليم.dad"], "").out, "٤\n");
+}
+
+#[test]
 fn fmt_check_writes_nothing_then_fmt_writes() {
     let messy = "متغير س=٥\nاطبع( س )\n";
     let dir = project("fmt", &[("أ.dad", messy), ("ب.dad", "اطبع(١\n")]);

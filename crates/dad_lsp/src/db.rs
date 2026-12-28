@@ -354,6 +354,7 @@ impl Db {
         let modules = self.loader.modules.iter().map(|m| dad_types::Module {
             name: m.name.clone(),
             program: (!m.native).then(|| m.program.clone()),
+            exports: m.known_exports(),
         });
         let modules: Vec<_> = modules.collect();
         work(&dad_types::Context {

@@ -4,7 +4,7 @@ use crate::classes::Member;
 use crate::ty::Ty;
 use crate::{library, Checker, Key};
 use dad_ast::*;
-use dad_diagnostics::{Diagnostic, ErrorCode};
+use dad_diagnostics::{closest, Diagnostic, ErrorCode};
 use dad_span::Span;
 
 impl Checker<'_> {
@@ -437,7 +437,15 @@ impl Checker<'_> {
                     None if self.is_open_class(*id) => Some(Ty::Any),
                     None => self.field(*id, name.sym).map(|_| Ty::Any),
                 },
-                Ty::Module(id) => Some(self.member_of(*id, name.sym)),
+                Ty::Module(id) => {
+                    let module = &self.cx.modules[id.0 as usize];
+                    let all = module.exports.as_ref();
+                    if all.is_some_and(|all| !all.contains(&name.sym)) {
+                        self.not_exported(*id, name);
+                        return Ty::Any;
+                    }
+                    Some(self.member_of(*id, name.sym))
+                }
                 Ty::Null => None,
                 Ty::Str
                 | Ty::Bytes
@@ -464,6 +472,33 @@ impl Checker<'_> {
             out = out.join(found);
         }
         out
+    }
+
+    /// الوحدة لا تُضاف إليها أسماء من خارجها، فما ليس في قائمتها لن يوجد عند التشغيل.
+    fn not_exported(&mut self, id: ModuleId, name: Ident) {
+        let module = &self.cx.modules[id.0 as usize];
+        let all = module.exports.as_deref().unwrap_or_default();
+        let shown = self.text(name);
+        let m = format!("الوحدة «{}» ليس فيها «{shown}»", module.name);
+        let d = Diagnostic::error(ErrorCode::NAME_NOT_EXPORTED, m)
+            .label(name.span, "اسم غير موجود فيها");
+        let options = all.iter().map(|s| self.plain(*s));
+        self.emit(match closest(self.plain(name.sym), options) {
+            Some(best) => {
+                let best = self.cx.names.find(best);
+                let best = best.map_or(shown, |s| self.cx.names.shown(s));
+                d.help(format!("هل تقصد «{best}»؟")).fix(
+                    format!("استبدل بـ «{best}»"),
+                    name.span,
+                    best,
+                )
+            }
+            None if all.is_empty() => d,
+            None => {
+                let first = all.iter().take(8).map(|s| self.cx.names.shown(*s));
+                d.help(format!("فيها: {}", first.collect::<Vec<_>>().join("، ")))
+            }
+        });
     }
 
     fn no_member(&mut self, on: &Ty, part: &Ty, name: Ident, obj: Span) {

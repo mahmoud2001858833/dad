@@ -114,6 +114,13 @@ pub struct Module {
 }
 
 impl Module {
+    /// كل ما يصل إليه `الوحدة.اسم`. غائب إن كان ناقصاً عندنا: ملف مكسور، أو حزمة تضاف إليها
+    /// وحداتها الفرعية حين تُستورد.
+    pub fn known_exports(&self) -> Option<Vec<Symbol>> {
+        let sure = !self.broken && !self.loading && self.package.is_none();
+        sure.then(|| self.exports.clone())
+    }
+
     fn package(&self, wanted: &str) -> Option<Answer> {
         Some(self.env.as_ref()?.find(self.owner, wanted))
     }

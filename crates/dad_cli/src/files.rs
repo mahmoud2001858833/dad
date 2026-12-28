@@ -2,6 +2,7 @@
 
 use crate::session::Session;
 use crate::{print_out, Digits, Format, Options, Paths, COMMAND_LINE};
+use dad_ast::ModuleId;
 use dad_diagnostics::{count_errors, count_warnings, Diagnostic};
 use dad_lexer::{normalize_ident, DigitSystem};
 use dad_lint::File;
@@ -87,6 +88,14 @@ pub fn check_command(input: Paths, opts: Options) -> ExitCode {
         }
         diags.extend(s.load(file, path.as_deref()).diags);
     }
+    // الأسماء بعد «الوحدة.» تُعرف بعد تحميل الكل. وفيها ما استورده غيره فلم نمر عليه هنا.
+    let modules = s.loader.modules.iter().enumerate();
+    let whole = modules.filter(|(_, m)| !m.native && !m.broken);
+    let ids: Vec<_> = whole.map(|(i, _)| ModuleId(i as u32)).collect();
+    diags.extend(with_types(&s, |cx| {
+        let all = ids.iter().flat_map(|id| dad_types::check_names(*id, cx));
+        all.collect::<Vec<_>>()
+    }));
     let code = s.finish(&diags);
     if opts.format == Format::Json {
         if diags.is_empty() {
@@ -155,6 +164,27 @@ pub fn lint_command(input: Paths, opts: Options) -> ExitCode {
     }
 }
 
+fn with_types<T>(s: &Session, work: impl FnOnce(&dad_types::Context<'_>) -> T) -> T {
+    let modules = s.loader.modules.iter().map(|m| dad_types::Module {
+        name: m.name.clone(),
+        program: (!m.native).then(|| m.program.clone()),
+        exports: m.known_exports(),
+    });
+    let modules: Vec<_> = modules.collect();
+    let methods = s.interp.builtin_methods();
+    let methods: Vec<_> = methods
+        .into_iter()
+        .map(|(ty, names)| dad_types::Methods { ty, names })
+        .collect();
+    work(&dad_types::Context {
+        sm: &s.interp.sm,
+        names: &s.interp.names,
+        modules: &modules,
+        methods: &methods,
+        errors: dad_runtime::HIERARCHY,
+    })
+}
+
 pub fn types_command(input: Paths, opts: Options) -> ExitCode {
     let mut s = Session::new(opts, vec![]);
     let files = match sources(&mut s, input) {
@@ -176,27 +206,10 @@ pub fn types_command(input: Paths, opts: Options) -> ExitCode {
         eprintln!("فحص الأنواع يحتاج شيفرة صحيحة. أصلح هذه الأخطاء أولاً:\n");
         return s.finish(&errors);
     }
-    let modules = s.loader.modules.iter().map(|m| dad_types::Module {
-        name: m.name.clone(),
-        program: (!m.native).then(|| m.program.clone()),
+    let found = with_types(&s, |cx| {
+        let all = ids.iter().flat_map(|id| dad_types::check(*id, cx));
+        all.collect::<Vec<_>>()
     });
-    let modules: Vec<_> = modules.collect();
-    let methods = s.interp.builtin_methods();
-    let methods: Vec<_> = methods
-        .into_iter()
-        .map(|(ty, names)| dad_types::Methods { ty, names })
-        .collect();
-    let cx = dad_types::Context {
-        sm: &s.interp.sm,
-        names: &s.interp.names,
-        modules: &modules,
-        methods: &methods,
-        errors: dad_runtime::HIERARCHY,
-    };
-    let found: Vec<_> = ids
-        .iter()
-        .flat_map(|id| dad_types::check(*id, &cx))
-        .collect();
     let code = s.finish(&found);
     if opts.format == Format::Json {
         if found.is_empty() {

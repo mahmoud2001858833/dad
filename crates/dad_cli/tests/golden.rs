@@ -404,7 +404,9 @@ fn types() {
         dad(&dir, &["typecheck", file], "")
     });
     for ((name, path), r) in programs(&dir).iter().zip(results) {
-        if r.ok || !r.err.contains("[ض٠٧") {
+        // ض٠٦٠٤: اسم ليس في الوحدة. يجده هذا الفحص و`dad check` معاً.
+        let found = ["[ض٠٧", "[ض٠٦٠٤]"].iter().any(|c| r.err.contains(c));
+        if r.ok || !found {
             s.fail(name, "  لم يجد فيه خطأ نوع");
         }
         s.compare(name, &path.with_extension("err"), &r.err);
