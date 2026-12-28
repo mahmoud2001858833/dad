@@ -351,6 +351,24 @@ fn library_hints_are_true() {
     assert!(r.code == Some(0) && r.err.is_empty(), "{}", r.err);
 }
 
+/// الأقرب أولاً، بلا فرق في الهمزات و«ال»، وكل الكلمات مطلوبة.
+#[test]
+fn find_searches_the_library() {
+    let dir = project("find", &[]);
+    let find = |words: &[&str]| dad(&dir, &[&["find"], words].concat(), "");
+    let root = find(&["الجذر"]);
+    assert!(root.out.starts_with("رياضيات.جذر("), "{}", root.out);
+    assert!(root.out.contains("مثال: رياضيات.جذر(٩) ← ٣٫٠"));
+    assert!(root.out.contains("نصوص.جذر_الكلمة"));
+    let circle = find(&["مساحة", "دائرة"]);
+    assert!(circle.out.starts_with("هندسة.مساحة_دائرة("));
+    assert!(!circle.out.contains("مساحة_مثلث"), "{}", circle.out);
+    let (some, all) = (find(&["عدد"]), find(&["عدد", "--all"]));
+    assert!(some.out.contains("--all") && all.out.len() > some.out.len());
+    let none = find(&["ززز"]);
+    assert!(none.code == Some(1) && none.err.contains("«ززز»"));
+}
+
 /// برنامج معلّق يفشل اختباره باسمه، ولا يوقف الفحص.
 #[test]
 #[should_panic(expected = "لم ينتهِ خلال")]

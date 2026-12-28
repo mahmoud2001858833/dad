@@ -8,6 +8,7 @@ mod bridge;
 mod debug;
 mod doc;
 mod files;
+mod find;
 mod grade;
 mod packages;
 mod profile;
@@ -182,6 +183,16 @@ enum Command {
         /// رمز الخطأ، مثل ض٠٣٠١ أو 0301
         #[arg(value_name = "رمز", help_heading = "المدخلات")]
         code: String,
+    },
+    /// البحث في دوال المكتبة القياسية، مثل: dad find جذر
+    #[command(help_template = SUB_HELP, override_usage = "dad find [خيارات] <كلمة>...")]
+    Find {
+        /// ما تبحث عنه، من اسم الدالة أو شرحها
+        #[arg(value_name = "كلمة", required = true, help_heading = "المدخلات")]
+        words: Vec<String>,
+        /// اعرض كل النتائج، لا أقربها فقط
+        #[arg(long, help_heading = "الخيارات")]
+        all: bool,
     },
     /// صفحات HTML من شرح الدوال المكتوب بعد ##
     #[command(help_template = SUB_HELP, override_usage = "dad doc [خيارات] [وحدة أو ملف أو مجلد]")]
@@ -380,6 +391,7 @@ fn real_main() -> ExitCode {
         Command::Tree => packages::tree_command(opts),
         Command::Search { word } => packages::search_command(&word, opts),
         Command::Publish { dry_run } => packages::publish_command(dry_run, opts),
+        Command::Find { words, all } => find::find_command(&words, all),
         Command::Doc { what, out } => doc::doc_command(what, &out, opts),
         Command::Lsp { .. } => match dad_lsp::stdio() {
             Ok(()) => ExitCode::SUCCESS,
