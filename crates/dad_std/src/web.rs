@@ -4,7 +4,9 @@ use dad_macros::dad_module;
 mod module {
     use crate::background;
     use crate::folder::{self, Found, Slice};
-    use crate::http::{send, Body, Got, Handed, Limits, Reply, Request, Server, Trouble};
+    use crate::http::{
+        open, send, Body, Got, Handed, Limits, Pieces, Reply, Request, Server, Trouble,
+    };
     use crate::live::{Feed, Socket};
     use dad_diagnostics::ErrorCode;
     use dad_runtime::bridge::{Cx, Fields, Pairs, PathArg, Raw, TextOrRaw};
@@ -47,6 +49,7 @@ mod module {
                 "رفض الجهاز الآخر الاتصال",
                 "تأكد أن الخادم يعمل، ومن رقم المنفذ",
             ),
+            Trouble::Cut => ("انقطع الرد قبل أن يكتمل", "اطلبه مرة أخرى"),
             Trouble::Other(_) if dad_host::IN_BROWSER => (
                 "تعذر الاتصال بالخادم",
                 "المتصفح لا يسمح إلا بخوادم تأذن للصفحات الأخرى (CORS). جرّب من جهازك",
@@ -144,6 +147,65 @@ mod module {
             let got = send(r);
             Box::new(move |cx| shown(cx, &url, got))
         }))
+    }
+
+    const ENDED: &str = "البث مغلق";
+
+    /// بث مفتوح، ورابطه لرسائل الخطأ. يُترك ما فيه حين يُغلق.
+    struct Reading(Option<Pieces>, String);
+
+    /// يرسل الطلب ويرجع حين يبدأ الرد: (الحالة، الرابط، الترويسات، البث).
+    #[dad_function("_افتح_بثا")]
+    fn open_stream(
+        cx: &mut Cx,
+        #[ar("الطريقة")] method: String,
+        #[ar("الرابط")] url: String,
+        #[ar("الترويسات")] headers: Pairs,
+        #[ar("المحتوى")] body: Option<TextOrRaw>,
+        #[ar("المهلة")] wait: f64,
+    ) -> Eval<Value> {
+        let r = request(cx, method, &url, headers, body, wait)?;
+        let got = background::run(cx, move || open(r))?.map_err(|e| failed(cx, &url, e))?;
+        let headers = got.headers.iter();
+        let headers = headers
+            .map(|(k, v)| (k.as_str(), Value::text(v.as_str())))
+            .collect();
+        let headers = cx.dict(headers)?;
+        Ok(Value::tuple(vec![
+            Value::Int(got.status.into()),
+            Value::text(got.url),
+            headers,
+            Handle::holding("بث", Reading(Some(got.pieces), url)),
+        ]))
+    }
+
+    /// القطعة التالية من الرد كما وصلت، أو عدم في آخره.
+    #[dad_function("_خذ_قطعة")]
+    fn next_piece(
+        cx: &mut Cx,
+        #[ar("البث")] h: Gc<Handle>,
+        #[ar("المهلة")] wait: f64,
+    ) -> Eval<Option<Raw>> {
+        let wait = duration(cx, wait)?;
+        let (pieces, url) = cx.handle(h, ENDED, |r: &mut Reading| (r.0.take(), r.1.clone()))?;
+        let Some(pieces) = pieces else {
+            return Ok(None);
+        };
+        let (got, pieces) = background::run(cx, move || (pieces.next(wait), pieces))?;
+        // قطعة تأخرت قد تصل بعد هذا، فلا نترك البث.
+        if matches!(got, Ok(Some(_)) | Err(Trouble::Late)) {
+            cx.handle(h, ENDED, |r: &mut Reading| r.0 = Some(pieces))?;
+        }
+        match got {
+            Ok(piece) => Ok(piece.map(Raw)),
+            Err(e) => Err(failed(cx, &url, e)),
+        }
+    }
+
+    /// يترك بقية الرد. إغلاقه مرتين لا يضر.
+    #[dad_function("_أغلق_البث")]
+    fn close_stream(cx: &mut Cx, #[ar("البث")] h: Gc<Handle>) -> Eval<()> {
+        cx.handle(h, ENDED, |r: &mut Reading| r.0 = None)
     }
 
     /// ما ليس من محارف الروابط يصبح %XX، والباقي يبقى.

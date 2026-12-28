@@ -348,6 +348,7 @@ fn nothing_reaches_the_device() {
         "password.rs",
         "reload.rs",
         "socket.rs",
+        "tensors.rs", // خيوطه للضرب الكبير، ومع web يضرب في خيط واحد
     ];
     for c in [
         "runtime", "std", "vm", "loader", "lsp", "compiler", "lexer", "parser", "resolver",

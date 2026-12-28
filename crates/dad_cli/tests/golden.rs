@@ -329,7 +329,11 @@ fn stdlib_dir(dir: &Path, expected: &Path, fails: bool, s: &mut Suite) {
         let text = slashes(&text).replace(&slashes(&temp.display().to_string()), "<المؤقت>");
         text.replace(&format!("{}/", slashes(&dir.display().to_string())), "")
     };
-    let all = programs(dir);
+    let mut all = programs(dir);
+    // الجامع بعد كل تخصيص يجعل تدريب شبكة ساعات، وعملياتها نفسها مفحوصة في ملفات أخرى.
+    if cfg!(feature = "gc-stress") {
+        all.retain(|(_, path)| !long_training(&std::fs::read_to_string(path).unwrap()));
+    }
     let results = in_parallel(&all, |(name, path)| {
         let input =
             std::fs::read_to_string(expected.join(format!("{name}.in"))).unwrap_or_default();
@@ -370,6 +374,12 @@ fn stdlib_dir(dir: &Path, expected: &Path, fails: bool, s: &mut Suite) {
 }
 
 /// برنامج يستعمل ما يتجاوز نواة اللغة (SPEC)، فلا يعمل في المفسّر الشجري.
+fn long_training(src: &str) -> bool {
+    src.lines()
+        .take(2)
+        .any(|l| l.starts_with("# بلا فحص الجامع"))
+}
+
 fn vm_only(src: &str) -> bool {
     src.lines().next() == Some("# للآلة الافتراضية فقط")
 }

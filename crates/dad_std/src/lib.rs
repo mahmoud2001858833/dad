@@ -15,6 +15,7 @@ mod hashes;
 mod html;
 mod http;
 mod json;
+mod letters;
 mod link;
 mod live;
 mod maths;
@@ -41,6 +42,7 @@ mod sql;
 mod system;
 mod tables;
 mod templates;
+mod tensors;
 mod time;
 mod web;
 
@@ -58,6 +60,7 @@ pub static MODULES: &[&Native] = &[
     &random::MODULE,
     &time::MODULE,
     &json::MODULE,
+    &letters::MODULE,
     &dates::MODULE,
     &patterns::MODULE,
     &tables::MODULE,
@@ -66,6 +69,7 @@ pub static MODULES: &[&Native] = &[
     &web::MODULE,
     &push::MODULE,
     &templates::MODULE,
+    &tensors::MODULE,
     &net::MODULE,
     &hashes::MODULE,
     &archives::MODULE,

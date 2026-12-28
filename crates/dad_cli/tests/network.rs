@@ -85,6 +85,43 @@ fn requests_and_replies() {
     }
 }
 
+/// خادم يكتب رابطه ثم «توقف» حين يُطلب منه، وعميل ناتجه محفوظ في ملف.
+fn talk(server: &str, client_file: &str, want: &str) {
+    let mut s = Server::start(server, &[]);
+    assert_eq!(client(client_file, &s.url), want.replace('\r', ""));
+    let mut rest = String::new();
+    s.out.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "توقف\n");
+}
+
+#[test]
+fn a_reply_piece_by_piece() {
+    talk(
+        "tests/network/بث.dad",
+        "tests/network/عميل_بث.dad",
+        include_str!("../../../tests/network/عميل_بث.out"),
+    );
+}
+
+/// خادم وهمي يفحص الطلبات كما يفحصها خادم Anthropic. لا طلب حقيقي هنا.
+#[test]
+fn talking_to_claude() {
+    talk(
+        "tests/network/خادم_ذكاء.dad",
+        "tests/network/عميل_ذكاء.dad",
+        include_str!("../../../tests/network/عميل_ذكاء.out"),
+    );
+}
+
+#[test]
+fn talking_to_a_local_model() {
+    talk(
+        "tests/network/خادم_محلي.dad",
+        "tests/network/عميل_محلي.dad",
+        include_str!("../../../tests/network/عميل_محلي.out"),
+    );
+}
+
 /// مئة طلب معاً في زمن قريب من طلب واحد، والخادم يرد عليها معاً. واحداً واحداً تأخذ ٢٠ ثانية.
 #[test]
 fn a_hundred_requests_together() {
