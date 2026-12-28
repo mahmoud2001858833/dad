@@ -91,7 +91,7 @@ enum Command {
     /// تشغيل برنامج
     #[command(help_template = SUB_HELP, override_usage = "dad run [خيارات] [ملف]")]
     Run(RunInput),
-    /// فحص ملف أو مجلد وعرض أخطائه دون تشغيله
+    /// فحص ملف أو مجلد وعرض أخطائه، ومنها أخطاء الأنواع، دون تشغيله
     #[command(help_template = SUB_HELP, override_usage = "dad check [خيارات] [ملف أو مجلد]")]
     Check(Paths),
     /// إعادة كتابة الشيفرة بالشكل القياسي
@@ -116,7 +116,7 @@ enum Command {
     /// نصائح لتحسين شيفرة صحيحة
     #[command(help_template = SUB_HELP, override_usage = "dad lint [خيارات] [ملف أو مجلد]")]
     Lint(Paths),
-    /// فحص الأنواع: القيم التي لا تناسب النوع المكتوب لها أو العملية عليها
+    /// فحص الأنواع وحدها: القيم التي لا تناسب النوع المكتوب لها أو العملية عليها
     #[command(help_template = SUB_HELP, override_usage = "dad typecheck [خيارات] [ملف أو مجلد]")]
     Typecheck(Paths),
     /// تشغيل دوال «اختبار_*» في ملفات «اختبار_*.dad»

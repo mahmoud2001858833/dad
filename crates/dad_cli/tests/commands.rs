@@ -121,6 +121,30 @@ fn check_finds_names_missing_from_a_module() {
 }
 
 #[test]
+fn check_finds_type_errors() {
+    let files = [
+        ("أدوات.dad", "دالة اسم()\n    أرجع \"سلمى\"\nانتهى\n"),
+        ("خطأ.dad", "استورد أدوات\nاطبع(أدوات.اسم() + ١)\n"),
+        // خطأ واحد، لا خطأ نوع يتبعه.
+        ("ناقص.dad", "اطبع(مجهول)\nاطبع(\"أ\" + ١)\n"),
+        ("مكسور.dad", "دالة ف(\n"),
+        ("يستورد_مكسوراً.dad", "استورد مكسور\nاطبع(\"أ\" + ١)\n"),
+    ];
+    let dir = project("check-types", &files);
+    let r = dad(&dir, &["check", "خطأ.dad"], "");
+    assert_eq!(r.code, Some(1), "{}", r.err);
+    let want = "[ض٠٧٠٣]: العملية + لا تعمل بين نص وصحيح";
+    assert!(r.err.contains(want), "{}", r.err);
+    for file in ["ناقص.dad", "يستورد_مكسوراً.dad"] {
+        let r = dad(&dir, &["check", file], "");
+        assert!(r.code == Some(1) && !r.err.contains("ض٠٧"), "{}", r.err);
+    }
+    // التشغيل لا يفحص الأنواع: يعمل ما قبل السطر الخطأ.
+    let r = dad(&dir, &["run", "-c", "اطبع(١)\nاطبع(\"أ\" + ١)"], "");
+    assert_eq!((r.code, r.out.as_str()), (Some(1), "١\n"));
+}
+
+#[test]
 fn fmt_check_writes_nothing_then_fmt_writes() {
     let messy = "متغير س=٥\nاطبع( س )\n";
     let dir = project("fmt", &[("أ.dad", messy), ("ب.dad", "اطبع(١\n")]);

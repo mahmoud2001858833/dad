@@ -27,7 +27,7 @@ dad_loader: يجد ملفات الوحدات، ويمررها كلها على ا
 | `dad_interp` | تنفيذ الشجرة، وهو مرجع الصحة للآلة | runtime |
 | `dad_fmt` | التنسيق، من الرموز لا من الشجرة حتى لا يضيع تعليق | lexer, parser |
 | `dad_lint` | القواعد ق٠٠١ إلى ق٠١٦ | ast, resolver, diagnostics |
-| `dad_types` | `dad typecheck` | ast, diagnostics |
+| `dad_types` | فحص الأنواع في `dad check` و`dad typecheck` والمحرر | ast, diagnostics |
 | `dad_lsp` | `dad lsp`: خادم اللغة للمحررات | loader, types, lint, fmt, doc, std |
 | `dad_doc` | قراءة شرح `##` وفحصه، وصفحات `dad doc` | parser |
 | `dad_cli` | الأمر `dad` | الكل |
@@ -93,7 +93,7 @@ dad_loader: يجد ملفات الوحدات، ويمررها كلها على ا
 - `--features gc-stress` يجمع المهملات عند أول نقطة آمنة بعد كل تخصيص، وفي الآلة بين كل تعليمتين، ويفحص كل مقبض عند استعماله. قيمة منسية من الجذور تظهر فوراً: «مقبض معلّق».
 - `crates/dad_cli/tests/leaks.rs` ينشئ مئات آلاف الدورات ويتأكد أن الذاكرة ثابتة.
 - `crates/dad_cli/tests/network.rs` و`tests/network` للشبكة، على خادم محلي فقط. اختبارات الملفات في مجلد مؤقت.
-- `tests/types/errors` أخطاء يجب أن يجدها `dad typecheck`، و`tests/types/clean` ما يجب ألا يعترض عليه.
+- `tests/types/errors` أخطاء يجب أن يجدها فحص الأنواع، و`tests/types/clean` ما يجب ألا يعترض عليه.
 - كل مثال في `docs/errors/` يُشغَّل: الخاطئ يعطي رمزه، والصحيح يعمل.
 - `crates/dad_cli/tests/commands.rs` للأوامر والطرفية التفاعلية، و`crates/dad_fmt/tests/properties.rs` لثبات التنسيق على كل ملفات المستودع.
 - وحدات داخل كل حزمة، واختبارات عشوائية (`proptest`) تتأكد أن المحللين لا ينهاران على أي نص.

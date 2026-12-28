@@ -279,6 +279,7 @@ fn sources() {
             let modules = loader.modules.iter().map(|m| dad_types::Module {
                 name: m.name.clone(),
                 program: (!m.native).then(|| m.program.clone()),
+                broken: m.broken,
                 exports: m.known_exports(),
             });
             let modules: Vec<_> = modules.collect();
@@ -292,6 +293,7 @@ fn sources() {
                 modules: &modules,
                 methods: &methods,
                 errors: dad_runtime::HIERARCHY,
+                returns: &Default::default(),
             };
             shown(&dad_types::check(loaded.id, &cx), &rt.sm);
             let at = Span::new(file, 0, 0);

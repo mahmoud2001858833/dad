@@ -94,6 +94,8 @@ pub struct Module {
     /// ما يراه من يستورد الوحدة.
     pub exports: Vec<Symbol>,
     pub native: bool,
+    /// من المكتبة المضمّنة في ضاد.
+    standard: bool,
     /// مصدرها. None لوحدات Rust.
     pub file: Option<FileId>,
     /// ما استوردته، وهل كان داخل دالة فلا يُنفَّذ عند التحميل.
@@ -114,6 +116,11 @@ pub struct Module {
 }
 
 impl Module {
+    /// من شيفرة صاحب المشروع: لا مكتبة، ولا حزمة نزّلها، ولا ملف مكسور لا نعرف ما فيه.
+    pub fn is_own(&self) -> bool {
+        !self.native && !self.broken && self.owner.is_none() && !self.standard
+    }
+
     /// كل ما يصل إليه `الوحدة.اسم`. غائب إن كان ناقصاً عندنا: ملف مكسور، أو حزمة تضاف إليها
     /// وحداتها الفرعية حين تُستورد.
     pub fn known_exports(&self) -> Option<Vec<Symbol>> {
@@ -251,6 +258,7 @@ impl Loader {
             scope: ModuleScope::default(),
             exports: vec![],
             native: false,
+            standard: path.is_some_and(|p| p.starts_with(STD_DIR)),
             file: Some(file),
             deps: vec![],
             missing: false,
@@ -823,6 +831,7 @@ impl Loader {
             scope: ModuleScope::default(),
             exports,
             native: true,
+            standard: true,
             file: None,
             deps: vec![],
             missing: false,

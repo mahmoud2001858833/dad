@@ -96,6 +96,29 @@ fn a_signature_rechecks_types_but_not_names() {
     assert_eq!(p.edit("أساس", BASE), (vec![0; 4], counts(1, 3)));
 }
 
+/// ناتج دالة بلا تلميح يُستنتج من جسمها، فتعديل الجسم قد يغير ما يراه من يستوردها، ولو عبر ملف.
+#[test]
+fn a_new_result_type_rechecks_its_users() {
+    let mut p = Project::new("result");
+    let base = "دالة رقم()\n    أرجع ١\nانتهى\n";
+    p.edit("أساس", base);
+    p.edit(
+        "وسط",
+        "استورد أساس\nدالة نقل()\n    أرجع أساس.رقم()\nانتهى\n",
+    );
+    let (found, _) = p.edit("أعلى", "استورد وسط\nاطبع(وسط.نقل() + ١)\n");
+    assert_eq!(found, [0; 4]);
+    // الجسم تغير والناتج صحيح كما كان.
+    let same = base.replace('١', "٢ + ٣");
+    assert_eq!(p.edit("أساس", &same), (vec![0; 4], counts(1, 1)));
+    let text = base.replace('١', "\"نص\"");
+    assert_eq!(p.edit("أساس", &text), (vec![0, 0, 1, 0], counts(1, 3)));
+    assert_eq!(p.edit("أساس", base), (vec![0; 4], counts(1, 3)));
+    // ناقص: قد يكون سطر «أرجع» هو ما لم يُكتب بعد.
+    let (found, _) = p.edit("أساس", "دالة رقم()\n    أرجع (\n");
+    assert_eq!(found[1..], [0, 0, 0]);
+}
+
 #[test]
 fn a_field_two_files_away_is_seen() {
     let mut p = Project::new("field");

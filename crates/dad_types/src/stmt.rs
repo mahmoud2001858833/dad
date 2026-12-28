@@ -2,7 +2,7 @@
 
 use crate::flow::leaves;
 use crate::ty::Ty;
-use crate::{Checker, Frame};
+use crate::{Checker, Frame, Key};
 use dad_ast::*;
 use dad_diagnostics::{Diagnostic, ErrorCode};
 
@@ -351,6 +351,33 @@ impl Checker<'_> {
 
     // ───── الدوال ─────
 
+    /// هل نستنتج ناتجها؟ دوال الأصناف قد يعيد تعريفها صنف فرعي في ملف آخر، فلا نحكم على ناتجها.
+    pub(crate) fn infers(&self, f: &FuncDecl, method: bool) -> bool {
+        f.ret.is_none() && !f.generator && !method
+    }
+
+    /// يجمع ما ترجعه الدالة التي نحن فيها. نوعان مختلفان يعنيان «أي»، ولو كانا عدداً وعدماً:
+    /// الدالة ترجع أحدهما لسبب يعرفه من يستدعيها ولا نعرفه.
+    fn note_return(&mut self, t: Ty) {
+        let Some(at) = self.frames.last().and_then(|f| f.infer) else {
+            return;
+        };
+        if self.frozen {
+            return;
+        }
+        let t = match t {
+            Ty::Null => Ty::Null,
+            t => t.settled(),
+        };
+        let key = Key::Return(at);
+        let joined = match self.found.remove(&key) {
+            None | Some(Ty::Unknown) => t,
+            Some(old) if old.is_number() && t.is_number() && old != t => Ty::Any,
+            Some(old) => old.join(t),
+        };
+        self.found.insert(key, joined);
+    }
+
     fn give(&mut self, value: Option<&Expr>, s: &Stmt) {
         let frame = self.frames.last();
         let want = frame.and_then(|f| f.ret.clone());
@@ -359,8 +386,10 @@ impl Checker<'_> {
                 self.expect(e, &want, "ناتج الدالة");
             }
             (Some(e), None) => {
-                self.expr(e);
+                let t = self.expr(e);
+                self.note_return(t);
             }
+            (None, None) => self.note_return(Ty::Null),
             (None, Some((want, _))) if !self.fits(&Ty::Null, &want) => {
                 let w = self.show(&want);
                 let m = format!("«أرجع» وحدها ترجع عدم، والدالة ترجع «{w}»");
@@ -388,6 +417,7 @@ impl Checker<'_> {
             name: f.name.map_or("مجهولة", |n| self.text(n)).to_owned(),
             ret: ret.clone(),
             class: this.as_ref().map(|(id, _)| *id),
+            infer: self.infers(f, this.is_some()).then_some(f.head),
         };
         self.frames.push(frame);
         self.scopes.push(Default::default());
@@ -407,8 +437,14 @@ impl Checker<'_> {
         self.block(&f.body);
         self.narrowed = before;
         self.scopes.pop();
-        let frame = self.frames.pop();
         let stub = f.body.stmts.iter().all(|s| s.kind == StmtKind::Pass);
+        match (stub, leaves(&f.body)) {
+            // دالة لم تُكتب بعد.
+            (true, _) => self.note_return(Ty::Any),
+            (false, false) => self.note_return(Ty::Null),
+            (false, true) => {}
+        }
+        let frame = self.frames.pop();
         if let (Some(frame), Some((want, at))) = (frame, ret) {
             if !stub && !leaves(&f.body) && !self.fits(&Ty::Null, &want) {
                 let w = self.show(&want);

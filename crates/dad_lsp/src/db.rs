@@ -2,7 +2,7 @@
 //!
 //! كل ملف يُحلَّل وحده وتُحفظ نتيجته. حين يتغير نصه نعيد تحليله هو فقط، ثم:
 //! - إن تغيرت الأسماء التي يصدّرها أعدنا ربط من يستورده مباشرة.
-//! - إن تغير ما يُرى منه من الخارج (رؤوس الدوال، وما في الأصناف) أعدنا فحص أنواع كل من يصل إليه.
+//! - إن تغير ما يُرى منه من الخارج (رؤوس الدوال ونواتجها، وما في الأصناف) أعدنا فحص أنواع كل من يصل إليه.
 //! - وإلا بقي كل شيء آخر كما هو. لماذا لم نستخدم salsa: docs/DECISIONS/0017.
 
 use crate::index::{self, Index};
@@ -51,6 +51,8 @@ pub struct Db {
     pub builtins: HashMap<String, String>,
     pub counts: Counts,
     methods: Vec<dad_types::Methods>,
+    /// نواتج الدوال التي استنتجناها، بين فحص وفحص.
+    returns: dad_types::Returns,
     library: HashMap<String, Option<Rc<dad_doc::Module>>>,
     /// بترتيب وحدات المحمّل.
     states: Vec<State>,
@@ -92,6 +94,7 @@ impl Db {
             builtins,
             counts: Counts::default(),
             methods,
+            returns: Default::default(),
             library: HashMap::new(),
             states: vec![],
         }
@@ -164,6 +167,7 @@ impl Db {
             self.states[i.0 as usize].dirty = true;
         }
         self.loader.forget(path, id);
+        self.returns.forget(id);
         self.states[id.0 as usize] = State::default();
         self.files_changed();
     }
@@ -188,6 +192,7 @@ impl Db {
 
     fn accept(&mut self, l: Loaded) {
         self.counts.analyzed += 1;
+        self.returns.forget(l.id);
         let i = l.id.0 as usize;
         if self.states.len() <= i {
             self.states.resize_with(i + 1, State::default);
@@ -205,13 +210,35 @@ impl Db {
     /// يحلل ما تغير، وما يعتمد عليه إن لزم.
     pub fn refresh(&mut self) {
         // يكفي عادة دوران أو ثلاثة. الحد يمنع أن نعلق إن فاتتنا حالة.
+        let mut changed = vec![];
         for _ in 0..self.states.len() * 4 + 16 {
             let Some(i) = self.states.iter().position(|s| s.dirty) else {
-                return;
+                break;
             };
-            self.again(ModuleId(i as u32));
+            let id = ModuleId(i as u32);
+            // لم يسأل أحد عن نواتجها؟ فلا أحد بنى عليها حكماً.
+            changed.extend(self.returns.forget(id).map(|before| (id, before)));
+            self.again(id);
         }
         self.states.iter_mut().for_each(|s| s.dirty = false);
+        self.returns_moved(changed);
+    }
+
+    /// تعديل جسم دالة قد يغير نوع ناتجها، فيُعاد فحص من يستعملها. ننتظر حتى يُحلَّل كل ما تغير.
+    fn returns_moved(&mut self, changed: Vec<(ModuleId, dad_types::Before)>) {
+        let alone = changed.len() == 1;
+        for (id, before) in changed {
+            let users = self.importers(id, true);
+            // وحدات تغيرت معاً، أو يستورد بعضها بعضاً: المقارنة تحتاج نواتج لم تُحسب بعد.
+            let simple = alone && !users.contains(&id);
+            if simple && self.with_types(|cx| before.still_true(id, cx)) {
+                continue;
+            }
+            for d in users {
+                self.returns.forget(d);
+                self.states[d.0 as usize].types = None;
+            }
+        }
     }
 
     fn again(&mut self, id: ModuleId) {
@@ -250,6 +277,9 @@ impl Db {
             let points = |d: &Diagnostic| d.labels.iter().any(|l| Some(l.span.file) == file);
             if seen || s.types.iter().flatten().any(points) {
                 s.types = None;
+            }
+            if seen {
+                self.returns.forget(d);
             }
         }
     }
@@ -354,6 +384,7 @@ impl Db {
         let modules = self.loader.modules.iter().map(|m| dad_types::Module {
             name: m.name.clone(),
             program: (!m.native).then(|| m.program.clone()),
+            broken: m.broken,
             exports: m.known_exports(),
         });
         let modules: Vec<_> = modules.collect();
@@ -363,6 +394,7 @@ impl Db {
             modules: &modules,
             methods: &self.methods,
             errors: dad_runtime::HIERARCHY,
+            returns: &self.returns,
         })
     }
 
@@ -402,6 +434,7 @@ impl Db {
             .iter()
             .map(|id| std::mem::take(&mut self.states[id.0 as usize]))
             .collect();
+        let returns = std::mem::take(&mut self.returns);
         self.reload(&ids);
         let out = work(self);
         for (_, file, src) in old {
@@ -411,6 +444,7 @@ impl Db {
         for (id, s) in ids.iter().zip(kept) {
             self.states[id.0 as usize] = s;
         }
+        self.returns = returns;
         out
     }
 

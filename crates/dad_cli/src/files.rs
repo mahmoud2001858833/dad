@@ -6,8 +6,9 @@ use dad_ast::ModuleId;
 use dad_diagnostics::{count_errors, count_warnings, Diagnostic};
 use dad_lexer::{normalize_ident, DigitSystem};
 use dad_lint::File;
+use dad_loader::Module;
 use dad_span::{eastern, FileId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -88,12 +89,25 @@ pub fn check_command(input: Paths, opts: Options) -> ExitCode {
         }
         diags.extend(s.load(file, path.as_deref()).diags);
     }
-    // الأسماء بعد «الوحدة.» تُعرف بعد تحميل الكل. وفيها ما استورده غيره فلم نمر عليه هنا.
-    let modules = s.loader.modules.iter().enumerate();
-    let whole = modules.filter(|(_, m)| !m.native && !m.broken);
-    let ids: Vec<_> = whole.map(|(i, _)| ModuleId(i as u32)).collect();
+    // الأنواع بعد تحميل الكل، وفيها ما استورده غيره فلم نمر عليه هنا. وملف فيه خطأ، أو يستورد
+    // ملفاً مكسوراً، لا نحكم عليه: قد يكون خطأ النوع من ذلك الخطأ.
+    let errors = diags.iter().filter(|d| d.is_error());
+    let wrong: HashSet<FileId> = errors
+        .flat_map(|d| &d.labels)
+        .map(|l| l.span.file)
+        .collect();
+    let all = &s.loader.modules;
+    let whole = |m: &Module| {
+        let deps = &mut m.deps.iter();
+        m.is_own()
+            && !m.missing
+            && !m.file.is_some_and(|f| wrong.contains(&f))
+            && !deps.any(|(d, _)| all[d.0 as usize].broken)
+    };
+    let modules = all.iter().enumerate().filter(|(_, m)| whole(m));
+    let ids: Vec<_> = modules.map(|(i, _)| ModuleId(i as u32)).collect();
     diags.extend(with_types(&s, |cx| {
-        let all = ids.iter().flat_map(|id| dad_types::check_names(*id, cx));
+        let all = ids.iter().flat_map(|id| dad_types::check(*id, cx));
         all.collect::<Vec<_>>()
     }));
     let code = s.finish(&diags);
@@ -168,6 +182,7 @@ fn with_types<T>(s: &Session, work: impl FnOnce(&dad_types::Context<'_>) -> T) -
     let modules = s.loader.modules.iter().map(|m| dad_types::Module {
         name: m.name.clone(),
         program: (!m.native).then(|| m.program.clone()),
+        broken: m.broken,
         exports: m.known_exports(),
     });
     let modules: Vec<_> = modules.collect();
@@ -182,6 +197,7 @@ fn with_types<T>(s: &Session, work: impl FnOnce(&dad_types::Context<'_>) -> T) -
         modules: &modules,
         methods: &methods,
         errors: dad_runtime::HIERARCHY,
+        returns: &Default::default(),
     })
 }
 

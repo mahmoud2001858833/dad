@@ -1,4 +1,4 @@
-//! مدقق الأنواع الاختياري `dad typecheck`. لا يؤثر على التنفيذ أبداً.
+//! مدقق الأنواع: في `dad check` و`dad typecheck` والمحرر. لا يؤثر على التنفيذ أبداً.
 //!
 //! المبدأ: لا إنذار كاذب. ما لم يُكتب له نوع ولم نستنتجه بيقين نوعه «أي»، ولا نحكم عليه. ومتغير
 //! بلا تلميح يأخذ نوع قيمته ما دامت كل القيم التي أُسندت إليه في الملف من النوع نفسه.
@@ -18,8 +18,9 @@ use classes::Class;
 use dad_ast::*;
 use dad_diagnostics::{Diagnostic, ErrorCode};
 use dad_lexer::normalize_ident;
-use dad_span::{Interner, SourceMap, Span, Symbol};
+use dad_span::{FileId, Interner, SourceMap, Span, Symbol};
 use library::TYPES;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use ty::{Param as SigParam, Sig, Ty};
@@ -34,6 +35,8 @@ const PASSES: usize = 8;
 pub struct Module {
     pub name: String,
     pub program: Option<Rc<Program>>,
+    /// فيها خطأ نحوي، فما نراه منها ناقص.
+    pub broken: bool,
     /// كل ما يصل إليه من كتب: الوحدة.اسم. غائبة إن كنا لا نعرفه كله، فلا نحكم على ما نقص.
     pub exports: Option<Vec<Symbol>>,
 }
@@ -47,6 +50,35 @@ pub struct Context<'a> {
     pub methods: &'a [Methods],
     /// أصناف الأخطاء المدمجة: الاسم، والأصل.
     pub errors: &'a [(&'a str, &'a str)],
+    pub returns: &'a Returns,
+}
+
+type Known = Rc<HashMap<Span, Ty>>;
+
+/// نواتج دوال كل وحدة استوردها غيرها، تُحسب مرة واحدة. يبدأ فارغاً، ومن يحفظه بين فحصين
+/// ينسى منه الوحدة التي تغيرت، ومن يستوردها إن تغير ما ترجعه دوالها.
+#[derive(Default)]
+pub struct Returns(RefCell<HashMap<ModuleId, Known>>);
+
+/// نواتج وحدة قبل أن يتغير نصها.
+pub struct Before(Known);
+
+impl Returns {
+    pub fn forget(&self, id: ModuleId) -> Option<Before> {
+        self.0.borrow_mut().remove(&id).map(Before)
+    }
+}
+
+impl Before {
+    /// هل ترجع دوال الوحدة الآن ما كانت ترجعه؟ الأماكن قد تتحرك، والأنواع بترتيبها هي ما يهم.
+    pub fn still_true(&self, id: ModuleId, cx: &Context<'_>) -> bool {
+        let types = |known: &Known| {
+            let mut all: Vec<_> = known.iter().map(|(at, t)| (at.start, t.clone())).collect();
+            all.sort_by_key(|(at, _)| *at);
+            all.into_iter().map(|(_, t)| t).collect::<Vec<_>>()
+        };
+        types(&self.0) == types(&returns(id, cx))
+    }
 }
 
 /// يفحص وحدة واحدة. الوحدات التي تستوردها يُؤخذ منها ما صُرّح به فقط.
@@ -56,16 +88,31 @@ pub fn check(id: ModuleId, cx: &Context<'_>) -> Vec<Diagnostic> {
     out
 }
 
-/// ما لا يحتاج معرفة الأنواع: اسم بعد «الوحدة.» ليس فيها. لأمر `dad check`.
-pub fn check_names(id: ModuleId, cx: &Context<'_>) -> Vec<Diagnostic> {
-    let mut out = check(id, cx);
-    out.retain(|d| d.code == ErrorCode::NAME_NOT_EXPORTED);
-    out
-}
-
 /// يفحص الوحدة، ثم يجيب عن أسئلة عن أنواعها: لخادم اللغة.
 pub fn inspect<T>(id: ModuleId, cx: &Context<'_>, ask: impl FnOnce(&mut Info<'_>) -> T) -> T {
     ask(&mut Info::new(run(id, cx, true)))
+}
+
+/// ما استنتجناه لنواتج دوال وحدة يستوردها ملف نفحصه.
+fn returns(id: ModuleId, cx: &Context<'_>) -> Known {
+    if let Some(known) = cx.returns.0.borrow().get(&id) {
+        return known.clone();
+    }
+    // قبل الدخول فيها: وحدتان تستورد كل منهما الأخرى.
+    cx.returns.0.borrow_mut().insert(id, Rc::default());
+    let mut c = Checker::new(cx, id);
+    let m = &cx.modules[id.0 as usize];
+    // المكسورة قد يكون سطر «أرجع» هو الناقص منها.
+    if let (Some(program), false) = (&m.program, m.broken) {
+        c.settle(program);
+    }
+    let known = c.before.iter().filter_map(|(k, t)| match k {
+        Key::Return(at) => Some((*at, t.portable(cx.errors.len()))),
+        _ => None,
+    });
+    let known = Rc::new(known.collect::<HashMap<_, _>>());
+    cx.returns.0.borrow_mut().insert(id, known.clone());
+    known
 }
 
 fn run<'a>(id: ModuleId, cx: &'a Context<'a>, record: bool) -> Checker<'a> {
@@ -74,20 +121,7 @@ fn run<'a>(id: ModuleId, cx: &'a Context<'a>, record: bool) -> Checker<'a> {
     let Some(program) = program else {
         return c;
     };
-    for pass in 0.. {
-        c.start_pass();
-        c.program(&program);
-        let stable = c.found == c.before;
-        if !stable && pass >= PASSES {
-            let known = std::mem::take(&mut c.before);
-            c.found.retain(|k, t| known.get(k) == Some(t));
-            c.frozen = true;
-        }
-        c.before = std::mem::take(&mut c.found);
-        if stable || c.frozen {
-            break;
-        }
-    }
+    c.settle(&program);
     c.start_pass();
     c.report = true;
     c.seen = record.then(Seen::default);
@@ -95,11 +129,35 @@ fn run<'a>(id: ModuleId, cx: &'a Context<'a>, record: bool) -> Checker<'a> {
     c
 }
 
+impl Checker<'_> {
+    /// يمر على البرنامج صامتاً حتى تستقر الأنواع في `before`.
+    fn settle(&mut self, program: &Program) {
+        self.home = program.stmts.first().map(|s| s.span.file);
+        let c = self;
+        for pass in 0.. {
+            c.start_pass();
+            c.program(program);
+            let stable = c.found == c.before;
+            if !stable && pass >= PASSES {
+                let known = std::mem::take(&mut c.before);
+                c.found.retain(|k, t| known.get(k) == Some(t));
+                c.frozen = true;
+            }
+            c.before = std::mem::take(&mut c.found);
+            if stable || c.frozen {
+                break;
+            }
+        }
+    }
+}
+
 /// ما استنتجنا نوعه: متغير بمكان تعريفه، أو حقل في صنف.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Key {
     Var(Span),
     Field(usize, Symbol),
+    /// ناتج دالة بمكان رأسها.
+    Return(Span),
 }
 
 #[derive(Clone)]
@@ -131,11 +189,15 @@ struct Frame {
     ret: Option<(Ty, Span)>,
     /// الصنف الذي كُتبت فيه الدالة.
     class: Option<usize>,
+    /// رأسها، إن كنا نستنتج ناتجها.
+    infer: Option<Span>,
 }
 
 struct Checker<'a> {
     cx: &'a Context<'a>,
     module: ModuleId,
+    /// الملف الذي نفحصه.
+    home: Option<FileId>,
     scopes: Vec<HashMap<Symbol, Var>>,
     frames: Vec<Frame>,
     classes: Vec<Class>,
@@ -144,6 +206,8 @@ struct Checker<'a> {
     error_ids: HashMap<String, usize>,
     /// أسماء صُرّح بها في الوحدات المستوردة.
     exports: HashMap<ModuleId, HashMap<Symbol, Ty>>,
+    /// ما ترجعه دوال تلك الوحدات.
+    imported: HashMap<Span, Ty>,
     /// أنواع المرور السابق، وما نجمعه في هذا المرور.
     before: HashMap<Key, Ty>,
     found: HashMap<Key, Ty>,
@@ -162,12 +226,14 @@ impl<'a> Checker<'a> {
         let mut c = Checker {
             cx,
             module,
+            home: None,
             scopes: vec![],
             frames: vec![],
             classes: vec![],
             class_ids: HashMap::new(),
             error_ids: HashMap::new(),
             exports: HashMap::new(),
+            imported: HashMap::new(),
             before: HashMap::new(),
             found: HashMap::new(),
             frozen: false,
@@ -418,7 +484,28 @@ impl<'a> Checker<'a> {
         });
         let params = params.collect();
         let name = f.name.map_or("مجهولة", |n| self.text(n)).to_owned();
-        Ty::Func(Rc::new(Sig { name, params, ret }))
+        Ty::Func(Rc::new(Sig {
+            name,
+            params,
+            ret,
+            infer: self.infers(f, method).then_some(f.head),
+        }))
+    }
+
+    /// ناتج استدعاء دالة: ما كُتب في رأسها، أو ما استنتجناه من جسمها.
+    fn returns(&self, sig: &Sig) -> Ty {
+        let Some(at) = sig.infer else {
+            return sig.ret.clone();
+        };
+        let found = match self.imported.get(&at) {
+            Some(t) => t.clone(),
+            None if Some(at.file) == self.home => self.inferred(Key::Return(at)),
+            None => Ty::Any,
+        };
+        match &sig.ret {
+            Ty::Task(_) => Ty::Task(Box::new(found)),
+            _ => found,
+        }
     }
 
     // ───── الوحدات ─────
@@ -458,6 +545,9 @@ impl<'a> Checker<'a> {
         if !self.exports.contains_key(&id) {
             // قبل الدخول فيها: وحدتان تستورد كل منهما الأخرى.
             self.exports.insert(id, HashMap::new());
+            let found = returns(id, self.cx);
+            self.imported
+                .extend(found.iter().map(|(k, t)| (*k, t.clone())));
             let program = self.cx.modules.get(id.0 as usize);
             if let Some(p) = program.and_then(|m| m.program.clone()) {
                 let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);

@@ -67,7 +67,7 @@ impl Checker<'_> {
         match f {
             Ty::Func(sig) => {
                 self.arguments(sig, args, at);
-                sig.ret.clone()
+                self.returns(sig)
             }
             Ty::Class(id) => {
                 let init = self.cx.names.find("بناء");
@@ -85,6 +85,7 @@ impl Checker<'_> {
                             name: self.classes[*id].name.clone(),
                             params: vec![],
                             ret: Ty::Any,
+                            infer: None,
                         };
                         self.arguments(&sig, args, at);
                     }

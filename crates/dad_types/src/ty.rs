@@ -39,6 +39,8 @@ pub(crate) struct Sig {
     pub name: String,
     pub params: Vec<Param>,
     pub ret: Ty,
+    /// رأس دالة لم يُكتب نوع ناتجها، فنستنتجه من جسمها: [`crate::Key::Return`].
+    pub infer: Option<dad_span::Span>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +54,25 @@ pub(crate) struct Param {
 }
 
 impl Ty {
+    /// ما يبقى له معنى في وحدة أخرى. أرقام الأصناف تخص من فحصها، عدا الأخطاء المدمجة وهي الأولى.
+    pub fn portable(&self, builtin: usize) -> Ty {
+        let one = |t: &Ty| Box::new(t.portable(builtin));
+        match self {
+            Ty::Object(id) | Ty::Class(id) if *id >= builtin => Ty::Any,
+            Ty::Unknown | Ty::Func(_) | Ty::Module(_) => Ty::Any,
+            Ty::List(t) => Ty::List(one(t)),
+            Ty::Set(t) => Ty::Set(one(t)),
+            Ty::Iter(t) => Ty::Iter(one(t)),
+            Ty::Task(t) => Ty::Task(one(t)),
+            Ty::Dict(k, v) => Ty::Dict(one(k), one(v)),
+            Ty::Tuple(Some(all)) => {
+                Ty::Tuple(Some(all.iter().map(|t| t.portable(builtin)).collect()))
+            }
+            Ty::Union(all) => Ty::union(all.iter().map(|t| t.portable(builtin))),
+            t => t.clone(),
+        }
+    }
+
     pub fn list(t: Ty) -> Ty {
         Ty::List(Box::new(t))
     }

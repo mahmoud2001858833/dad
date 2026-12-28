@@ -394,7 +394,8 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> 
 }
 
 /// كل «مثال:» في شرح المكتبة: ما له ناتج بعد ← يعطيه حقاً، وغيره على الأقل بلا أخطاء.
-/// `dad typecheck`: كل ملف في tests/types/errors فيه خطأ نوع. وما يعمل بلا خطأ لا إنذار فيه.
+/// `dad typecheck` و`dad check`: كل ملف في tests/types/errors فيه خطأ نوع. وما يعمل بلا خطأ
+/// لا إنذار فيه.
 #[test]
 fn types() {
     let mut s = Suite::default();
@@ -419,10 +420,13 @@ fn types() {
         }
     }
     for path in ["tests/types/clean", "examples", "std", "benches"] {
-        s.count += 1;
-        let r = dad(&root(), &["typecheck", path], "");
-        if !r.ok || !r.err.is_empty() {
-            s.fail(path, &format!("  إنذار كاذب:\n{}", r.err));
+        for command in ["typecheck", "check"] {
+            s.count += 1;
+            let r = dad(&root(), &[command, path], "");
+            // وحدات std/ تستورد أخواتها، فيحذّر `check` من تشابه الأسماء.
+            if !r.ok || r.err.contains("خطأ[") {
+                s.fail(path, &format!("  إنذار كاذب:\n{}", r.err));
+            }
         }
     }
     s.done(24);
