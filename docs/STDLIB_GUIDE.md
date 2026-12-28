@@ -16,6 +16,7 @@
 1. ملف في `std/`، وسطر في `STD` في `crates/dad_loader/src/lib.rs`. بغير هذا السطر لا يراها المستخدم أصلاً.
 2. اسمها في `LIBRARY` في `crates/dad_diagnostics/src/suggest.rs`، وأسماء دوالها التي قد يكتبها المستخدم بلا استيراد في `IN_LIBRARY` من الملف نفسه، فيقترحها الخطأ عليه.
 3. اختبار ذهبي: `tests/stdlib/run/وحدة_<الاسم>.dad` وبجانبه `.out` فيه ناتجه. ولّد الناتج بتشغيل الملف، ثم اقرأه بعينك قبل أن تعتمده.
+4. `dad fmt --check examples std` و`dad lint examples std`. يشغّلهما CI، ولا يغني عنهما `cargo fmt` و`cargo test`.
 
 ووحدة Rust سطر في `MODULES` في `crates/dad_std/src/lib.rs`.
 
