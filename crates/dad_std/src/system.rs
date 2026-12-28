@@ -139,6 +139,17 @@ mod module {
         Ok(std::thread::available_parallelism().map_or(1, Into::into))
     }
 
+    /// أين برنامج dad الذي يشغّل هذا البرنامج، لتشغّل به برنامج ضاد آخر، معزولاً مثلاً.
+    /// ترجع: مسار كامل
+    /// مثال: نظام.شغّل_أمر([نظام.مسار_ضاد()، "run"، "-c"، "اطبع(٥)"])["الناتج"] ← "٥\n"
+    #[dad_function("مسار_ضاد")]
+    fn dad_path(cx: &mut Cx) -> Eval<String> {
+        os::needs_real(cx, "معرفة مسار dad")?;
+        let path = dad_host::env::program()
+            .map_err(|e| os::failed(cx, "معرفة مسار", std::path::Path::new("dad"), &e))?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
     /// يغيّر المجلد الذي تبدأ منه المسارات.
     /// الأخطاء: خطأ_ملف_غير_موجود إن لم يوجد المجلد
     /// مثال: نظام.غيّر_المجلد(".") ← عدم

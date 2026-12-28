@@ -1,0 +1,269 @@
+/* كراسة خط: ورق مسطر، وهامش أحمر، ونقطة الخطاط المعيّنة علامة لكل تمرين. */
+
+@font-face { font-family: "Reem Kufi"; src: url("/خطوط/reem-kufi-arabic-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Noto Naskh Arabic"; src: url("/خطوط/noto-naskh-arabic-arabic-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Noto Naskh Arabic"; src: url("/خطوط/noto-naskh-arabic-arabic-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Noto Kufi Arabic"; src: url("/خطوط/noto-kufi-arabic-arabic-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Vazir Code Hack"; src: url("/خطوط/Vazir-Code-Hack.woff2") format("woff2"); font-display: swap; }
+
+:root {
+  --ورق: #f4f7fa;
+  --صفحة: #ffffff;
+  --حبر: #16233b;
+  --خافت: #52617a;
+  --سطر: #c9d8e6;
+  --سطر-خفيف: #e3ecf4;
+  --أحمر: #b92b40;
+  --أخضر: #0f6b5c;
+  --على-أخضر: #ffffff;
+  --تظليل: #ffe27a;
+  --على-تظليل: #16233b;
+
+  --نسخ: "Noto Naskh Arabic", "Geeza Pro", "Traditional Arabic", serif;
+  --كوفي: "Noto Kufi Arabic", "Geeza Pro", "Segoe UI", sans-serif;
+  --عنوان: "Reem Kufi", "Noto Kufi Arabic", "Geeza Pro", sans-serif;
+  --شيفرة: "Vazir Code Hack", ui-monospace, Menlo, Consolas, monospace;
+  --سطر-ارتفاع: 2.1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ورق: #0f1725;
+    --صفحة: #162134;
+    --حبر: #e4ebf5;
+    --خافت: #a3b1c7;
+    --سطر: #33455f;
+    --سطر-خفيف: #22304a;
+    --أحمر: #ff8d9b;
+    --أخضر: #62c9b2;
+    --على-أخضر: #0b1f1b;
+    --تظليل: #f3d264;
+  }
+}
+
+/* ألوان المحرر من الكراسة نفسها. يُحمَّل نمطه قبل هذا الملف، فهذه تغلبه. */
+:root:root:root {
+  --dad-bg: var(--صفحة); --dad-panel: var(--ورق); --dad-raised: var(--صفحة); --dad-line: var(--سطر);
+  --dad-text: var(--حبر); --dad-dim: var(--خافت); --dad-accent: var(--أخضر); --dad-accent-text: var(--على-أخضر);
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ورق); color: var(--حبر); font: 400 1.0625rem/1.9 var(--نسخ); }
+h1, h2 { font-family: var(--عنوان); font-weight: 600; line-height: 1.35; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.9rem, 1.4rem + 2vw, 2.9rem); }
+h2 { font-size: 1.4rem; }
+p { margin: .6rem 0; text-wrap: pretty; }
+a { color: var(--أخضر); text-underline-offset: .3em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+code, pre { font-family: var(--شيفرة); }
+code { font-size: .92em; background: var(--سطر-خفيف); padding: .1em .35em; border-radius: 3px; }
+pre { margin: .8rem 0; padding: .7rem 1rem; background: var(--ورق); border-inline-start: 3px solid var(--سطر); overflow-x: auto; font-size: .95rem; line-height: 1.85; white-space: pre; }
+small { color: var(--خافت); font-size: .9rem; }
+:focus-visible { outline: 3px solid var(--تظليل); outline-offset: 2px; box-shadow: 0 0 0 2px var(--حبر); }
+.خفي { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.تخطَّ { position: absolute; inset-inline-start: 1rem; top: -4rem; background: var(--حبر); color: var(--ورق); padding: .4rem 1rem; z-index: 9; }
+.تخطَّ:focus { top: .5rem; }
+
+/* ───── الأزرار والحقول ───── */
+
+button, input, textarea { font: inherit; color: inherit; }
+.زر {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .3rem 1.25rem;
+  font: 600 1rem/1.4 var(--كوفي); text-decoration: none; cursor: pointer;
+  color: var(--حبر); background: var(--صفحة); border: 1.5px solid var(--حبر); border-radius: 4px;
+}
+.زر:hover { background: var(--حبر); color: var(--ورق); }
+.زر.أول { background: var(--أخضر); border-color: var(--أخضر); color: var(--على-أخضر); }
+.زر.أول:hover { background: var(--حبر); border-color: var(--حبر); color: var(--ورق); }
+.زر.هادئ { border-color: var(--سطر); min-height: 2.4rem; padding-inline: 1rem; }
+.زر.أحمر { border-color: var(--أحمر); color: var(--أحمر); }
+.زر.أحمر:hover { background: var(--أحمر); color: var(--صفحة); }
+.زر:disabled { opacity: .55; cursor: progress; }
+.رابط { background: none; border: 0; padding: .3rem 0; color: var(--أخضر); text-decoration: underline; text-underline-offset: .3em; cursor: pointer; }
+input:not([type=radio]), textarea {
+  width: 100%; padding: .5rem .8rem; background: var(--صفحة); border: 1.5px solid var(--خافت); border-radius: 4px;
+}
+
+/* ───── الرأس والذيل ───── */
+
+.رأس { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; align-items: center; justify-content: space-between; max-width: 84rem; margin: auto; padding: .9rem 1.5rem; }
+.رأس nav { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.4rem; font: 600 .95rem var(--كوفي); }
+.رأس nav a:not(.زر) { color: var(--حبر); text-decoration: none; padding: .5rem 0; }
+.رأس nav a:not(.زر):hover { text-decoration: underline; }
+.رأس .رابط { color: var(--خافت); font: inherit; }
+.شعار { display: inline-flex; align-items: center; gap: .8rem; font: 600 1.3rem var(--عنوان); color: var(--حبر); text-decoration: none; }
+.ضاد { position: relative; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; color: var(--على-أخضر); line-height: 1; padding-bottom: .3rem; isolation: isolate; }
+.ضاد::before { content: ""; position: absolute; inset: .28rem; background: var(--أخضر); rotate: 45deg; z-index: -1; }
+main { max-width: 84rem; margin: auto; padding: 1rem 1.5rem 4rem; }
+.ذيل { max-width: 84rem; margin: auto; padding: 1.5rem; border-top: 1px solid var(--سطر); color: var(--خافت); font-size: .95rem; }
+
+/* ───── نقطة الخطاط ───── */
+
+.نقطة { display: inline-block; width: .85rem; height: .85rem; rotate: 45deg; border: 1.5px solid var(--خافت); background: var(--صفحة); }
+.محلول .نقطة { background: var(--أخضر); border-color: var(--أخضر); }
+.هنا .نقطة { background: var(--تظليل); border-color: var(--حبر); }
+.هنا.محلول .نقطة { background: var(--أخضر); border-color: var(--تظليل); outline: 2px solid var(--تظليل); }
+.حاول .نقطة { background: linear-gradient(135deg, var(--أحمر) 50%, transparent 50%); border-color: var(--أحمر); }
+.نقطة.فارغة { border-color: var(--سطر); }
+
+.نقاط { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); }
+.نقاط a { display: flex; flex-direction: column; align-items: center; gap: .55rem; height: 100%; padding: .9rem .4rem .5rem; text-align: center; line-height: 1.5; color: var(--حبر); text-decoration: none; }
+.نقاط a:hover { background: var(--سطر-خفيف); }
+.نقاط a:hover .نقطة { border-color: var(--حبر); }
+.نقاط .هنا { font-weight: 700; }
+.نقاط.صغيرة { display: flex; gap: .2rem; margin: .4rem -.5rem .8rem; }
+.نقاط.صغيرة a { padding: .7rem; }
+
+/* ───── الورقة ───── */
+
+.ورقة { background: var(--صفحة); border: 1px solid var(--سطر); padding: 1.6rem 2rem 2rem; }
+.ورقة.ضيقة { max-width: 38rem; margin: 1.5rem auto; }
+.ورقة h2 { margin-top: 2.2rem; }
+.مكان { margin: 0; font: 600 .95rem var(--كوفي); }
+.شرح > pre { font-size: 1rem; }
+
+/* ───── الرئيسية ───── */
+
+.افتتاح { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem 3rem; align-items: start; padding: 1.5rem 0 3.5rem; }
+.قول > p { font-size: 1.15rem; color: var(--خافت); max-width: 34rem; }
+.قول .شرح { margin-top: 1.5rem; padding-top: .8rem; border-top: 1px solid var(--سطر); }
+
+.كراسة { position: relative; background: var(--صفحة); border: 1px solid var(--سطر); }
+.كراسة::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 4.5rem; width: 2px; background: var(--أحمر); opacity: .55; }
+.وحدة { display: grid; grid-template-columns: 4.5rem minmax(0, 4fr) minmax(0, 7fr); column-gap: 1.6rem; padding: 1.4rem 1.6rem 1.4rem 1rem; border-bottom: 1px solid var(--سطر); }
+.وحدة:last-child { border: 0; }
+.وحدة .هامش { grid-row: 1 / 3; text-align: center; margin-inline-start: -1.6rem; font: 600 1.7rem/1.4 var(--عنوان); color: var(--أحمر); }
+.وحدة h2 { grid-column: 2; }
+.وحدة > p { grid-column: 2; margin: .2rem 0 0; color: var(--خافت); }
+.وحدة .نقاط { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+
+.للمعلم { max-width: 40rem; padding: 3.5rem 0 1rem; }
+
+/* ───── الدرس ───── */
+
+.صفحة-درس { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-areas: "شرح ورشة" "عون ورشة" "تنقل تنقل"; grid-template-rows: auto 1fr auto; gap: 1.5rem 2rem; align-items: start; }
+.صفحة-درس > .ورقة { grid-area: شرح; }
+.ورشة { grid-area: ورشة; min-width: 0; }
+.صفحة-درس > .ورشة { position: sticky; top: 1rem; }
+.افتتاح > .ورشة { grid-area: auto; }
+.عون { grid-area: عون; padding-inline: 2rem; }
+.تنقل { grid-area: تنقل; display: flex; justify-content: space-between; gap: 1rem; padding-top: 1rem; border-top: 1px solid var(--سطر); }
+
+.محرر { background: var(--صفحة); border: 1.5px solid var(--حبر); border-radius: 4px 4px 0 0; }
+.محرر > textarea { display: block; border: 0; border-radius: 0; resize: vertical; font: 1.05rem/1.9 var(--شيفرة); white-space: pre; overflow-x: auto; }
+.محرر .cm-editor { min-height: 13rem; max-height: 55vh; font-size: 1.05rem; }
+.محرر .cm-gutters { min-height: 13rem; }
+/* السطر الطويل يلتف، فيُقرأ كله على الهاتف. */
+.محرر .cm-content { flex-shrink: 1; white-space: break-spaces; overflow-wrap: anywhere; }
+.محرر .cm-scroller { font-family: var(--شيفرة); line-height: 1.9; }
+.أزرار { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; padding: .7rem; background: var(--سطر-خفيف); border: 1.5px solid var(--حبر); border-block: 0; }
+.أزرار .رابط { margin-inline-start: auto; color: var(--خافت); }
+.إدخال { display: block; padding: .7rem; border: 1.5px solid var(--حبر); border-bottom: 0; background: var(--صفحة); }
+.ناتج { border: 1.5px solid var(--حبر); border-radius: 0 0 4px 4px; background: var(--صفحة); }
+#الناتج { min-height: 6rem; max-height: 40vh; overflow: auto; padding: .7rem 1rem; font: 1rem/1.9 var(--شيفرة); white-space: pre-wrap; overflow-wrap: anywhere; }
+#الناتج .note { color: var(--خافت); font-family: var(--نسخ); }
+#الناتج .typed { color: var(--أخضر); font-weight: 700; }
+#الناتج .error { white-space: normal; font-family: var(--نسخ); border-inline-start: 3px solid var(--أحمر); padding-inline-start: .9rem; }
+#الناتج .error .title { font-weight: 700; color: var(--أحمر); }
+#الناتج .error .place { background: none; border: 0; padding: 0; color: var(--أخضر); text-decoration: underline; cursor: pointer; }
+#الناتج .error .code { font-family: var(--شيفرة); white-space: pre-wrap; }
+.جواب { display: flex; gap: .6rem; padding: .6rem; border-top: 1px solid var(--سطر); background: color-mix(in srgb, var(--تظليل) 35%, var(--صفحة)); }
+
+/* ───── النتيجة: قلم المعلم ───── */
+
+.نتيجة { margin-top: 1.2rem; padding: 1rem 1.4rem 1.3rem; background: var(--صفحة); border: 1px solid var(--سطر); border-inline-start: 5px solid var(--أحمر); }
+.نتيجة:focus { outline: none; box-shadow: none; }
+.نتيجة.صحيح { border-inline-start-color: var(--أخضر); }
+.نتيجة h2 { color: var(--أحمر); }
+.نتيجة.صحيح h2 { color: var(--أخضر); font-size: 1.9rem; }
+.نتيجة > .زر { margin-top: .8rem; }
+.رسالة { font-weight: 700; }
+.مساعدة::before { content: "جرّب: "; font-weight: 700; color: var(--أخضر); }
+.فحوص { list-style: none; padding: 0; margin: .8rem 0; }
+.فحوص li { position: relative; padding: .3rem 2rem .3rem 0; }
+.فحوص li p { margin: 0; }
+.فحوص li::before { content: ""; position: absolute; inset-inline-start: .25rem; top: 1rem; width: .7rem; height: .7rem; rotate: 45deg; border: 1.5px solid var(--أحمر); }
+.فحوص li.نجح::before { background: var(--أخضر); border-color: var(--أخضر); }
+.سبب { color: var(--أحمر); }
+.مقارنة { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: .4rem 0; }
+.مقارنة dt { font: 600 .9rem var(--كوفي); color: var(--خافت); }
+.مقارنة dd { margin: 0; }
+.مقارنة pre { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; }
+summary { cursor: pointer; color: var(--أخضر); padding: .3rem 0; }
+
+/* ───── العون ───── */
+
+.تلميحات { list-style: arabic-indic; margin: .6rem 0; padding-inline-start: 1.4rem; }
+.تلميحات li::marker { color: var(--أحمر); font-weight: 700; }
+#اسأل { margin-top: 1.4rem; }
+#اسأل .سطر { display: flex; gap: .6rem; margin-top: .3rem; }
+#المرشد { margin-top: 1rem; }
+.قول-المرشد { background: color-mix(in srgb, var(--تظليل) 28%, var(--صفحة)); padding: .8rem 1.1rem; }
+.قول-المرشد p { margin: 0; white-space: pre-line; }
+.قول-المرشد small { display: block; margin-top: .5rem; }
+.ينتظر::after { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-start: .5rem; background: var(--حبر); rotate: 45deg; animation: نبض 1s ease-in-out infinite alternate; }
+@keyframes نبض { to { opacity: .15; } }
+.من-الكتاب { margin-top: .8rem; }
+
+/* ───── النماذج والقوائم ───── */
+
+.نموذج { display: grid; gap: 1rem; margin: 1.2rem 0; justify-items: start; }
+.نموذج label { display: grid; gap: .2rem; width: 100%; font-weight: 700; }
+.نموذج small { font-weight: 400; }
+.نموذج p { margin: 0; }
+fieldset { display: flex; gap: 1.5rem; border: 0; padding: 0; margin: 0; }
+fieldset legend { float: inline-start; font-weight: 700; padding: 0; }
+fieldset label { display: flex !important; align-items: center; width: auto !important; gap: .5rem !important; font-weight: 400 !important; min-height: 2.2rem; }
+input[type=radio] { width: 1.15rem; height: 1.15rem; accent-color: var(--أخضر); }
+.شكوى, .تم { padding: .6rem 1rem; border-inline-start: 4px solid var(--أحمر); background: var(--ورق); }
+.تم { border-color: var(--أخضر); }
+.قائمة { list-style: none; padding: 0; margin: 1rem 0; }
+.قائمة li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem 1rem; padding: .5rem 0; border-bottom: 1px solid var(--سطر); }
+.رمز { font-family: var(--شيفرة); letter-spacing: 0; }
+.خطر { margin-top: 2.5rem; border-top: 1px solid var(--سطر); padding-top: .8rem; }
+.خطر summary { color: var(--أحمر); }
+
+/* ───── صف المعلم ───── */
+
+.رمز-الصف { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; margin: 1rem 0; }
+.رمز-الصف strong { font-size: 2.2rem; letter-spacing: .12em; line-height: 1.5; background: var(--تظليل); color: var(--على-تظليل); padding: 0 1rem; }
+.رمز-الصف p { flex-basis: 100%; margin: 0; color: var(--خافت); }
+/* relative: فيبقى داخله ما فيه من نص لقارئ الشاشة، ولا يوسّع الصفحة. */
+.جدول { position: relative; overflow-x: auto; margin: 1.5rem 0 1rem; border: 1px solid var(--سطر); }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+th, td { padding: .3rem .4rem; border-bottom: 1px solid var(--سطر); text-align: center; line-height: 1.5; }
+thead th { font: 600 .85rem/1.5 var(--كوفي); vertical-align: bottom; }
+tbody th, tfoot th { text-align: start; white-space: nowrap; padding-inline: 1rem; }
+tbody th { position: sticky; inset-inline-start: 0; background: var(--صفحة); }
+td a { display: inline-grid; place-items: center; width: 2rem; height: 2rem; }
+.بداية-وحدة { border-inline-start: 1px solid var(--سطر); }
+.عدد { font-weight: 700; }
+tfoot td, tfoot th { border: 0; color: var(--خافت); }
+.إدارة form { margin: 0; white-space: nowrap; }
+.مفتاح .نقطة { margin-inline: .3rem; }
+.مفتاح .حاول { margin-inline-start: 1rem; }
+
+/* ───── الشاشات الصغيرة ───── */
+
+@media (max-width: 60rem) {
+  .افتتاح { grid-template-columns: minmax(0, 1fr); padding-bottom: 2.5rem; }
+  .صفحة-درس { grid-template-columns: minmax(0, 1fr); grid-template-areas: "شرح" "ورشة" "عون" "تنقل"; grid-template-rows: none; }
+  .صفحة-درس > .ورشة { position: static; }
+  .وحدة { grid-template-columns: 4.5rem minmax(0, 1fr); }
+  .وحدة .هامش { grid-row: 1 / 4; }
+  .وحدة .نقاط { grid-column: 2; grid-row: auto; margin-top: .6rem; }
+}
+@media (max-width: 40rem) {
+  main { padding-inline: 1rem; }
+  .رأس { padding-inline: 1rem; }
+  .ورقة { padding: 1.1rem 1.1rem 1.4rem; }
+  .عون { padding-inline: 0; }
+  .كراسة::before { inset-inline-start: 2.8rem; }
+  .وحدة { grid-template-columns: 2.8rem minmax(0, 1fr); column-gap: 1rem; padding-inline: 0 .8rem; }
+  .وحدة .هامش { margin-inline-start: 0; font-size: 1.4rem; }
+  .نقاط:not(.صغيرة) { grid-template-columns: 1fr; }
+  .نقاط:not(.صغيرة) a { flex-direction: row; gap: .9rem; padding: .45rem .2rem; text-align: start; }
+  .مقارنة { grid-template-columns: 1fr; gap: .4rem; }
+}
+@media (prefers-reduced-motion: reduce) { .ينتظر::after { animation: none; } }

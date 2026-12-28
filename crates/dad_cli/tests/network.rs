@@ -852,6 +852,21 @@ impl Line {
         (head[0] & 15, body)
     }
 
+    /// أول الرسالة، مهما طالت.
+    fn start(&mut self) -> (u8, String) {
+        let mut head = [0; 2];
+        self.0.read_exact(&mut head).unwrap();
+        let more = match head[1] {
+            126 => 2,
+            127 => 8,
+            _ => 0,
+        };
+        self.0.read_exact(&mut vec![0; more]).unwrap();
+        let mut body = vec![0; 100];
+        self.0.read_exact(&mut body).unwrap();
+        (head[0] & 15, String::from_utf8_lossy(&body).into_owned())
+    }
+
     fn text(&mut self) -> String {
         let (op, body) = self.hear();
         assert_eq!(op, 1, "{body:?}");
@@ -1274,4 +1289,197 @@ fn the_recipes_site_works() {
             .text();
     }
     assert!(last.contains("محاولات كثيرة"), "{last}");
+}
+
+/// طالبان ومعلمان في `examples/معلم`: من أول حل بلا حساب، إلى جدول الصف.
+#[test]
+fn the_tutor_teaches_a_class() {
+    let folder = std::env::temp_dir().join(format!("dad-tutor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+    command
+        .arg("معلم.dad")
+        .current_dir(root().join("examples/معلم"))
+        .env("DATA_DIR", &folder)
+        .env("PORT", "0")
+        // لا نموذج هنا، فيبقى الكتاب.
+        .env("OLLAMA_HOST", "127.0.0.1:1")
+        .env_remove("HOST")
+        .env_remove("HTTPS");
+    let s = Site {
+        server: Server::run(&mut command),
+        folder,
+    };
+    let html = "Accept: text/html\r\n";
+    let json = "Content-Type: application/json\r\n";
+    let to = |g: &Got, place: &str| {
+        assert_eq!(
+            (g.status, g.header("location")),
+            (303, encoded(place).as_str()),
+            "{}",
+            g.text()
+        );
+    };
+    let hand_in = |who: &mut Browser, slug: &str, code: &str| {
+        let code = code.replace('"', "\\\"").replace('\n', "\\n");
+        let body = format!("{{\"الشيفرة\": \"{code}\"}}");
+        who.go("POST", &format!("/سلم/{slug}"), json, body.as_bytes())
+    };
+    let right = "اطبع(\"مرحباً يا عالم\")\n";
+
+    let home = s.get("/");
+    assert!(home.text().contains("اكتب أول برنامج لك الآن"));
+    // بهاتين تعمل «اقرأ» في المتصفح.
+    assert_eq!(home.header("cross-origin-opener-policy"), "same-origin");
+    assert_eq!(
+        home.header("cross-origin-embedder-policy"),
+        "credentialless"
+    );
+    let lost = s.send("GET", "/درس/لا-يوجد", html, b"");
+    assert!(lost.status == 404 && lost.text().contains("لا توجد هذه الصفحة"));
+
+    // زائر يخطئ في الكتابة، ثم في الناتج، ثم يصيب.
+    let mut a = Browser(&s, "".into());
+    let got = hand_in(&mut a, "طباعة", "اطبع(\"مرحباً\"\n");
+    let text = got.text();
+    assert!(got.status == 200 && text.contains("\"السطر\": 1"), "{text}");
+    let text = hand_in(&mut a, "طباعة", "اطبع(\"<b>\")").text();
+    assert!(
+        text.contains("\"نجح\": false") && text.contains("&lt;b&gt;") && !text.contains("<b>"),
+        "{text}"
+    );
+    let text = hand_in(&mut a, "طباعة", right).text();
+    assert!(
+        text.contains("\"نجح\": true") && text.contains("/تسجيل"),
+        "{text}"
+    );
+    // بلا JavaScript: نموذج عادي، وصفحة كاملة.
+    let text = a.post("/درس/متغير", &[("الشيفرة", "اطبع(١)\r\n")]).text();
+    assert!(text.contains("<html") && text.contains("المطلوب"), "{text}");
+    let hints = [(); 3].map(|()| a.go("POST", "/تلميح/متغير", json, b"{}").text());
+    assert!(hints[0] != hints[1] && hints[2].contains("\"بقي\": 0"));
+
+    // الحساب يأخذ ما حلّه الزائر.
+    let join = |who: &mut Browser, name: &str, role: &str| {
+        let word = "كلمة طويلة";
+        who.post(
+            "/تسجيل",
+            &[("الاسم", name), ("الكلمة", word), ("الدور", role)],
+        )
+    };
+    let short = a.post("/تسجيل", &[("الاسم", "ليلى"), ("الكلمة", "قصيرة")]);
+    assert!(short.status == 400 && short.text().contains("٨ حروف"));
+    to(&join(&mut a, "ليلى", "طالب"), "/");
+    assert!(a.get("/حسابي").text().contains("حللت ١ من ٣٠"));
+    let mut b = Browser(&s, "".into());
+    assert!(join(&mut b, "ليلى", "طالب").text().contains("مأخوذ"));
+
+    // معلمة تنشئ صفاً، وطالبة تنضم.
+    let (mut t, mut other) = (Browser(&s, "".into()), Browser(&s, "".into()));
+    to(&join(&mut t, "هدى", "معلم"), "/صفوف");
+    to(&join(&mut other, "سامي", "معلم"), "/صفوف");
+    to(&t.post("/صفوف", &[("الاسم", "التاسع أ")]), "/صف/1");
+    let page = t.get("/صف/1").text();
+    let code = page.split("<strong class=\"رمز\">").nth(1).unwrap();
+    let code = code.split('<').next().unwrap().to_owned();
+    assert_eq!(a.post("/انضم", &[("الرمز", "خطأ")]).status, 400);
+    // كما يكتبه طالب بلوحة إنجليزية، وبينها فراغات.
+    let western = |c: char| char::from(b'0' + (c as u32 - '٠' as u32) as u8);
+    let spaced: String = code.chars().flat_map(|c| [western(c), ' ']).collect();
+    let joined = a.post("/انضم", &[("الرمز", &spaced)]).text();
+    assert!(joined.contains("انضممت إلى صف «التاسع أ»"), "{joined}");
+    assert!(t.get("/صف/1").text().contains("ليلى"));
+    let work = t.get("/صف/1/طالب/1/طباعة").text();
+    assert!(
+        work.contains("حلّه") && work.contains("مرحباً يا عالم"),
+        "{work}"
+    );
+    let marks = t.get("/صف/1/علامات.csv");
+    assert!(marks.header("content-type").starts_with("text/csv"));
+    assert!(
+        marks.text().contains("\"ليلى\",\"١\",\"٤\""),
+        "{}",
+        marks.text()
+    );
+
+    // لا يرى الصف إلا معلمته.
+    for (who, status) in [(&mut a, 403), (&mut other, 404), (&mut b, 403)] {
+        for url in ["/صف/1", "/صف/1/علامات.csv", "/صف/1/طالب/1/طباعة"] {
+            let got = who.get(url);
+            assert!(
+                got.status == status && !got.text().contains("ليلى"),
+                "{url}"
+            );
+        }
+        assert_eq!(who.post("/صف/1/طالب/1/كلمة", &[]).status, status);
+        assert_eq!(
+            who.post("/صف/1/احذف", &[("الاسم", "التاسع أ")]).status,
+            status
+        );
+    }
+    // معلم انضم إلى صف غيره لا تُغيَّر كلمته من هناك.
+    other.post("/انضم", &[("الرمز", &code)]);
+    let theirs = t.get("/صف/1").text();
+    let id = theirs.split("سامي").nth(1).unwrap();
+    let id = id
+        .split("/طالب/")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    assert_eq!(t.post(&format!("/صف/1/طالب/{id}/كلمة"), &[]).status, 403);
+
+    // كلمة جديدة من المعلمة: القديمة تبطل، والجهاز الذي كان داخلاً يخرج.
+    let page = t.post("/صف/1/طالب/1/كلمة", &[]).text();
+    let word = page.split("dir=\"ltr\">").nth(1).unwrap();
+    let word = word.split('<').next().unwrap().to_owned();
+    assert_eq!(a.get("/حسابي").status, 401);
+    assert_eq!(
+        b.post("/دخول", &[("الاسم", "ليلى"), ("الكلمة", "كلمة طويلة")])
+            .status,
+        400
+    );
+    // حلّ زائراً قبل أن يدخل: ينتقل حله إلى حسابه.
+    let sum = "متغير الدفاتر = ٤\nمتغير الثمن = ٣\nاطبع(\"؟\")";
+    hand_in(&mut b, "حساب", sum);
+    to(
+        &b.post("/دخول", &[("الاسم", "ليلى"), ("الكلمة", &word)]),
+        "/",
+    );
+    let work = t.get("/صف/1/طالب/1/حساب").text();
+    assert!(work.contains("لم يصل بعد"), "{work}");
+
+    // المرشد بلا نموذج يفتح الكتاب، وما ليس JSON لا يوقفه.
+    let (mut ask, _) = Line::socket(&s, "/اسأل/مضاعفة", "");
+    ask.say(1, "{\"الشيفرة\": \"\", \"السؤال\": \"\"}".as_bytes());
+    let (op, start) = ask.start();
+    assert!(op == 1 && start.contains("\"بلا_نموذج\": true"), "{start}");
+    let (mut ask, _) = Line::socket(&s, "/اسأل/مضاعفة", "");
+    ask.say(1, b"[");
+    assert!(ask.start().1.contains("خطأ"));
+
+    // برنامج يفتح ملفاً يُمنع، والتشغيل على الخادم يجيب «اقرأ».
+    let run = |who: &mut Browser, body: &str| who.go("POST", "/شغل", json, body.as_bytes()).text();
+    let peek =
+        "{\"الشيفرة\": \"استورد ملفات\\nاطبع(ملفات.قائمة_المجلد(\\\"/\\\"))\", \"الإدخال\": \"\"}";
+    let text = run(&mut b, peek);
+    assert!(
+        text.contains("\"الناتج\": \"\"") && text.contains("الرسالة"),
+        "{text}"
+    );
+    let ask = "{\"الشيفرة\": \"اطبع(عدد(اقرأ()) * ٢)\", \"الإدخال\": \"٢١\"}";
+    assert!(run(&mut b, ask).contains("٤٢"));
+    let long = format!("{{\"الشيفرة\": \"{}\"}}", "س".repeat(20_001));
+    assert_eq!(
+        b.go("POST", "/سلم/طباعة", json, long.as_bytes()).status,
+        413
+    );
+    let evil = "Origin: https://evil.example\r\n";
+    assert_eq!(b.go("POST", "/خروج", evil, b"").status, 403);
+
+    // من حذف حسابه لا يبقى له شيء عند معلمته.
+    assert_eq!(b.post("/حسابي/احذف", &[("الاسم", "غيرها")]).status, 400);
+    to(&b.post("/حسابي/احذف", &[("الاسم", "ليلى")]), "/");
+    assert!(!t.get("/صف/1").text().contains("ليلى"));
 }

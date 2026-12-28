@@ -1,0 +1,42 @@
+{% يمتد "أساس.html" %}
+{% كتلة متن %}
+<div class="ورقة ضيقة">
+  <h1>{{ أنا["الاسم"] }}</h1>
+  {% إذا الشكوى != "" %}<p class="شكوى" role="alert">{{ الشكوى }}</p>{% انتهى %}
+  {% إذا تم != "" %}<p class="تم" role="status">{{ تم }}</p>{% انتهى %}
+  <p>حللت {{ طول(المحلولة) }} من {{ طول(الدروس.التمارين) }}. <a href="/">إلى الكراسة</a></p>
+
+  <h2>صفوفي</h2>
+  {% إذا طول(الصفوف) > ٠ %}
+  <ul class="قائمة">
+    {% لكل ص في الصفوف %}
+    <li><span>{{ ص["الاسم"] }}، مع {{ ص["المعلم"] }}</span>
+      <form method="post" action="/اترك/{{ ص["الرقم"] }}"><button class="رابط">اترك الصف</button></form></li>
+    {% انتهى %}
+  </ul>
+  {% انتهى %}
+  <form method="post" action="/انضم" class="نموذج">
+    <label>رمز الصف
+      <input name="الرمز" required maxlength="12" inputmode="numeric" autocomplete="off" class="رمز">
+      <small>يرى معلم الصف حلولك وتقدمك، ويستطيع أن يعطيك كلمة سر جديدة إن نسيتها.</small>
+    </label>
+    <button class="زر">انضم إلى الصف</button>
+  </form>
+
+  <h2>كلمة السر</h2>
+  <form method="post" action="/حسابي/كلمة" class="نموذج">
+    <label>الحالية <input name="الكلمة" type="password" required autocomplete="current-password"></label>
+    <label>الجديدة <input name="الجديدة" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></label>
+    <button class="زر">غيّر كلمة السر</button>
+  </form>
+
+  <details class="خطر">
+    <summary>حذف الحساب</summary>
+    <form method="post" action="/حسابي/احذف" class="نموذج">
+      <p>تُحذف حلولك وحسابك نهائياً{{ "، وتُحذف صفوفك" إذا أنا["الدور"] == "معلم" وإلا "" }}. لا يمكن التراجع.</p>
+      <label>اكتب اسمك للتأكيد <input name="الاسم" required autocomplete="off"></label>
+      <button class="زر أحمر">احذف حسابي</button>
+    </form>
+  </details>
+</div>
+{% انتهى %}

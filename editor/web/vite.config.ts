@@ -17,7 +17,15 @@ export default defineConfig(({ command, mode }) => {
     define: { __DAD_WASM__: JSON.stringify(ready) },
     plugins: ready ? [] : [dadBridge(dad)],
     worker: { format: "es" as const },
-    build: { target: "es2023" },
+    build: {
+      target: "es2023",
+      rolldownOptions: {
+        // الملعب صفحة، و embed.js وحدة تستوردها صفحات أخرى: اسمها ثابت، وما تصدّره يبقى.
+        input: { index: resolve(import.meta.dirname, "index.html"), embed: resolve(import.meta.dirname, "src/embed.ts") },
+        preserveEntrySignatures: "exports-only" as const,
+        output: { entryFileNames: (c: { name: string }) => (c.name === "embed" ? "embed.js" : "assets/[name]-[hash].js") },
+      },
+    },
     server: {
       host: "127.0.0.1",
       fs: { allow: ["../.."] },

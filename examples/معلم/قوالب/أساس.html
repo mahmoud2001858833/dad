@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ العنوان }} | {{ الموقع }}</title>
+<link rel="icon" href="/ملفات/شعار.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ملفات/نمط.css">
+{% كتلة رأس %}{% انتهى %}
+</head>
+<body>
+<a class="تخطَّ" href="#المتن">إلى المحتوى</a>
+<header class="رأس">
+  <a class="شعار" href="/"><span class="ضاد" aria-hidden="true">ض</span>معلّم ضاد</a>
+  <nav aria-label="الموقع">
+  {% إذا أنا هو عدم أو أنا["الدور"] == "زائر" %}
+    <a href="/دخول">دخول</a>
+    <a class="زر هادئ" href="/تسجيل">حساب جديد</a>
+  {% وإلا %}
+    {% إذا أنا["الدور"] == "معلم" %}<a href="/صفوف">صفوفي</a>{% انتهى %}
+    <a href="/حسابي">{{ أنا["الاسم"] }}</a>
+    <form method="post" action="/خروج"><button class="رابط">خروج</button></form>
+  {% انتهى %}
+  </nav>
+</header>
+<main id="المتن">
+{% كتلة متن %}{% انتهى %}
+</main>
+<footer class="ذيل">خادم هذا الموقع ومصححه ومرشده مكتوبة بلغة ضاد، وهي اللغة التي تتعلمها هنا.</footer>
+</body>
+</html>

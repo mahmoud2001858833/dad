@@ -1,0 +1,24 @@
+<form class="عمل" id="عمل" method="post" action="/درس/{{ التمرين.المعرف }}"
+  data-slug="{{ التمرين.المعرف }}" data-play="{{ "/ملعب/" إذا فيه_ملعب وإلا "" }}">
+  <div class="محرر" id="محرر">
+    <textarea name="الشيفرة" id="الشيفرة" aria-label="برنامجك" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">{{ العمل["الشيفرة"] }}</textarea>
+  </div>
+  <textarea id="البداية" hidden>{{ التمرين.البداية }}</textarea>
+  <div class="أزرار">
+    <button type="button" class="زر" id="شغل" hidden>شغّل</button>
+    <button type="submit" class="زر أول" id="سلم">سلّم الحل</button>
+    <button type="button" class="رابط" id="أعد" hidden>ابدأ من جديد</button>
+  </div>
+  <label class="إدخال" id="إدخال" hidden>
+    <span>برنامجك يسأل. اكتب أجوبته هنا، كل جواب في سطر، ثم شغّله.</span>
+    <textarea id="الأجوبة" rows="2"></textarea>
+  </label>
+</form>
+<section class="ناتج" aria-label="ناتج البرنامج">
+  <div id="الناتج" class="dad-output" role="log" aria-live="polite" tabindex="0"><span class="note">اضغط «شغّل» لترى ما يطبعه برنامجك.</span></div>
+  <form id="سؤال-البرنامج" class="جواب" hidden>
+    <input aria-label="جوابك للبرنامج" placeholder="اكتب جوابك ثم Enter" autocomplete="off">
+    <button class="زر هادئ">أرسل</button>
+  </form>
+</section>
+<div id="النتيجة" aria-live="polite">{% خام النتيجة %}</div>

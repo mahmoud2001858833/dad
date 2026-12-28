@@ -1,0 +1,31 @@
+{% يمتد "أساس.html" %}
+{% كتلة متن %}
+<div class="ورقة ضيقة">
+  <h1>{{ العنوان }}</h1>
+  {% إذا الشكوى != "" %}<p class="شكوى" role="alert">{{ الشكوى }}</p>{% انتهى %}
+  <form method="post" action="{{ "/تسجيل" إذا جديد وإلا "/دخول" }}" class="نموذج">
+    {% إذا جديد %}
+    <fieldset>
+      <legend>أنا</legend>
+      <label><input type="radio" name="الدور" value="طالب" {% إذا الدور != "معلم" %}checked{% انتهى %}> طالب</label>
+      <label><input type="radio" name="الدور" value="معلم" {% إذا الدور == "معلم" %}checked{% انتهى %}> معلم</label>
+    </fieldset>
+    {% انتهى %}
+    <label>الاسم
+      <input name="الاسم" value="{{ الاسم }}" required maxlength="40" autocomplete="username">
+    </label>
+    <label>كلمة السر
+      <input name="الكلمة" type="password" required minlength="{{ "8" إذا جديد وإلا "1" }}" maxlength="200" autocomplete="{{ "new-password" إذا جديد وإلا "current-password" }}">
+      {% إذا جديد %}<small>٨ حروف على الأقل. اختر كلمة لا تستعملها في موقع آخر.</small>{% انتهى %}
+    </label>
+    <button class="زر أول">{{ "افتح الحساب" إذا جديد وإلا "ادخل" }}</button>
+  </form>
+  {% إذا جديد %}
+  <p>لا نطلب بريداً ولا رقم هاتف. نحفظ اسمك وحلولك فقط، وتحذفها متى شئت من صفحة حسابك.</p>
+  <p>عندك حساب؟ <a href="/دخول">ادخل</a></p>
+  {% وإلا %}
+  <p>نسيت كلمة السر؟ يعطيك معلم صفك كلمة جديدة.</p>
+  <p>ليس عندك حساب؟ <a href="/تسجيل">افتح حساباً</a></p>
+  {% انتهى %}
+</div>
+{% انتهى %}

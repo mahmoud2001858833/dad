@@ -353,7 +353,56 @@ fn arguments() -> Vec<std::ffi::OsString> {
     if is_file {
         all.insert(1, "run".into());
     }
+    eastern_numbers(&mut all);
     all
+}
+
+/// خيارات قيمتها عدد. تُكتب بأرقام ٠١٢ أو 012، كما في اللغة.
+const NUMBERS: [&str; 7] = [
+    "--time",
+    "--memory",
+    "--max-depth",
+    "--max-steps",
+    "--max-time",
+    "--max-memory",
+    "--max-output",
+];
+
+fn eastern_numbers(all: &mut [std::ffi::OsString]) {
+    let running = all.get(1).is_some_and(|a| a == "run");
+    let mut i = 1;
+    while i < all.len() {
+        let Some(option) = all[i].to_str().map(str::to_owned) else {
+            i += 1;
+            continue;
+        };
+        // ما بعد البرنامج يصل إليه كما كُتب.
+        let program = ["-c", "--code", "--"].contains(&option.as_str())
+            || Path::new(&option).extension().is_some_and(|x| x == "dad");
+        if running && program {
+            return;
+        }
+        if NUMBERS.contains(&option.as_str()) {
+            i += 1;
+            if let Some(value) = all.get_mut(i) {
+                *value = western(&value.to_string_lossy()).into();
+            }
+        } else if let Some((name, value)) = option.split_once('=') {
+            if NUMBERS.contains(&name) {
+                all[i] = format!("{name}={}", western(value)).into();
+            }
+        }
+        i += 1;
+    }
+}
+
+fn western(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '٠'..='٩' => char::from(b'0' + (c as u32 - '٠' as u32) as u8),
+            _ => c,
+        })
+        .collect()
 }
 
 fn real_main() -> ExitCode {

@@ -224,6 +224,14 @@ pub mod env {
         }
     }
 
+    /// الملف الذي يعمل الآن: dad نفسه.
+    pub fn program() -> std::io::Result<PathBuf> {
+        match crate::IN_BROWSER {
+            true => Err(std::io::ErrorKind::Unsupported.into()),
+            false => std::env::current_exe(),
+        }
+    }
+
     pub fn vars() -> Vec<(String, String)> {
         if crate::IN_BROWSER {
             return vec![];

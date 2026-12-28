@@ -288,6 +288,25 @@ fn mistakes_in_the_options() {
     }
 }
 
+/// البرنامج يطبع أرقامه عربية، فما يبنيه من أوامر يصل إلى `dad` كذلك.
+#[test]
+fn options_take_arabic_digits() {
+    let dir = place("أرقام");
+    for args in [&["--max-steps=٥٠"][..], &["--max-steps", "٥٠"]] {
+        let r = run(&dir, args, FOREVER);
+        assert!(r.err.contains("[ض٠٥١٠]"), "{args:?}\n{}", r.err);
+    }
+    let r = run(&dir, &["--max-steps=خمسون"], "اطبع(١)");
+    assert_eq!(r.code, Some(2), "{}", r.err);
+
+    // ما بعد اسم البرنامج له، فيصله كما كُتب.
+    std::fs::write(dir.join("م.dad"), "استورد نظام\nاطبع(نظام.معاملات)\n").unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_dad"));
+    c.args(["run", "--max-steps=٥٠٠٠٠", "م.dad", "--time=٣", "٤"]);
+    let r = common::finish(c.current_dir(&dir), "");
+    assert_eq!(r.out, "[\"--time=٣\"، \"٤\"]\n", "{}", r.err);
+}
+
 #[test]
 fn a_profile_names_the_busy_function() {
     let dir = place("عينات");
