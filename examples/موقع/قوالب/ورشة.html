@@ -1,0 +1,11 @@
+<div class="ورشة" data-ورشة>
+  <div class="برامج" role="tablist" aria-label="برامج جاهزة">
+    {% لكل ب في البرامج %}<button type="button" role="tab" data-برنامج="{{ ب["المعرف"] }}" aria-selected="{{ "true" إذا ب["المعرف"] == البرنامج_الأول["المعرف"] وإلا "false" }}">{{ ب["الاسم"] }}</button>{% انتهى %}
+  </div>
+  {% لكل ب في البرامج %}<template data-نص="{{ ب["المعرف"] }}"><pre class="شيفرة"><code>{% خام ب["ملونة"] %}</code></pre></template>{% انتهى %}
+  <div class="محرك" data-محرك>
+    <div class="مكتب"><pre class="شيفرة"><code>{% خام البرنامج_الأول["ملونة"] %}</code></pre><textarea class="بداية" hidden>{{ البرنامج_الأول["الشيفرة"] }}</textarea></div>
+    {% ضمّن "ناتج.html" %}
+    <template data-رسم>{{ رسم }}</template>
+  </div>
+</div>

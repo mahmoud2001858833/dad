@@ -1,0 +1,27 @@
+{% يمتد "أساس.html" %}
+{% كتلة متن %}
+<article class="صفحة-الدرس" data-الدرس="{{ الدرس.المعرف }}"{% إذا الدرس.التالي هو ليس عدم %} data-التالي="/تعلم/{{ الدرس.التالي.المعرف }}"{% انتهى %}>
+  <div class="شرح">
+    <p class="موضع"><a href="/تعلم">الدورة</a>، {{ الدرس.الوحدة }}</p>
+    <h1>{{ الدرس.العنوان }}</h1>
+    <div class="نص-القراءة">{% خام الدرس.html %}</div>
+    <details class="تلميحات"><summary>أعطني تلميحاً</summary>
+      <ul>{% لكل ت في الدرس.التلميحات %}<li>{% خام ت %}</li>{% انتهى %}</ul>
+    </details>
+    <details class="تلميحات"><summary>أرني الحل</summary><pre class="شيفرة"><code>{% خام حل_ملون %}</code></pre></details>
+  </div>
+  <div class="عمل">
+    <div class="محرك عمودي" data-محرك data-مسودة="{{ الدرس.المعرف }}">
+      <div class="مكتب"><pre class="شيفرة"><code>{% خام ملونة %}</code></pre><textarea class="بداية" hidden>{{ البداية }}</textarea></div>
+      {% ضمّن "ناتج.html" %}
+    </div>
+    <div class="أزرار"><button type="button" class="زر أول" data-تحقق>تحقق من حلي</button><button type="button" class="رابط" data-أعد>أعد البداية</button></div>
+    <div class="نتيجة" data-نتيجة aria-live="polite" tabindex="-1"></div>
+  </div>
+  <nav class="سابق-وتال" aria-label="بين الدروس">
+    {% إذا الدرس.السابق هو ليس عدم %}<a href="/تعلم/{{ الدرس.السابق.المعرف }}"><span>الدرس السابق</span>{{ الدرس.السابق.العنوان }}</a>{% وإلا %}<span></span>{% انتهى %}
+    {% إذا الدرس.التالي هو ليس عدم %}<a class="تال" href="/تعلم/{{ الدرس.التالي.المعرف }}"><span>الدرس التالي</span>{{ الدرس.التالي.العنوان }}</a>{% انتهى %}
+  </nav>
+</article>
+<aside class="خريطة-صغيرة" aria-label="موضعك من الدورة">{% ضمّن "خريطة.html" %}</aside>
+{% انتهى %}

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f6fafd">
+<title>{{ العنوان }}{% إذا القسم != "" %} | ضاد{% انتهى %}</title>
+<meta name="description" content="{{ الوصف }}">
+<link rel="icon" href="/شعار.svg" type="image/svg+xml">
+<link rel="preload" href="/ملفات/خطوط/alexandria-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/ملفات/نمط.css">
+{% كتلة رأس %}{% انتهى %}
+<script type="module" src="/ملفات/موقع.js"></script>
+</head>
+<body data-play="{{ "/ملعب/" إذا فيه_محرر وإلا "" }}">
+<a class="تخط" href="#المتن">إلى المحتوى</a>
+<header class="رأس">
+  <a class="علامة" href="/" aria-label="ضاد، الصفحة الأولى">
+    <svg viewBox="30 -1200 1640 1210" aria-hidden="true"><path class="حرف" fill-rule="evenodd" d="{{ شكل_الحرف }}"/><path class="نقطة" d="{{ شكل_النقطة }}"/></svg>
+    <span>ضاد</span>
+  </a>
+  <button class="فتح-القائمة" type="button" aria-expanded="false" aria-controls="القائمة">القائمة</button>
+  <nav id="القائمة" aria-label="الموقع">
+    <a href="/المحرك"{% إذا القسم == "المحرك" %} aria-current="page"{% انتهى %}>المحرك</a>
+    <a href="/تعلم"{% إذا القسم == "تعلم" %} aria-current="page"{% انتهى %}>تعلّم</a>
+    <a href="/كتاب"{% إذا القسم == "كتاب" %} aria-current="page"{% انتهى %}>الكتاب</a>
+    <a href="/مكتبة"{% إذا القسم == "مكتبة" %} aria-current="page"{% انتهى %}>المكتبة</a>
+    <a href="/مصادر"{% إذا القسم == "مصادر" %} aria-current="page"{% انتهى %}>المصادر</a>
+  </nav>
+  <form class="بحث" action="/بحث" role="search">
+    <input name="س" type="search" placeholder="ابحث" aria-label="ابحث في الكتاب والمكتبة والأخطاء" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="الاقتراحات">
+    <ul id="الاقتراحات" role="listbox" hidden></ul>
+  </form>
+</header>
+<main id="المتن">
+{% كتلة متن %}{% انتهى %}
+</main>
+<footer class="ذيل">
+  <div>
+    <p class="ذيل-عنوان">ضاد</p>
+    <p>لغة برمجة عربية مفتوحة المصدر، في نسختها التجريبية الأولى. خادم هذا الموقع وصفحاته وبحثه مكتوبة بها.</p>
+  </div>
+  <nav aria-label="روابط الذيل">
+    <a href="/المحرك">المحرك</a><a href="/تعلم">الدورة</a><a href="/كتاب">الكتاب</a><a href="/مكتبة">المكتبة</a>
+    <a href="/أدلة">الأدلة</a><a href="/أخطاء">فهرس الأخطاء</a><a href="/وثائق/spec">المواصفة</a><a href="{{ المستودع }}">الشيفرة على GitHub</a>
+  </nav>
+</footer>
+<section class="درج" id="الدرج" aria-label="محرك ضاد" hidden>
+  <div class="درج-رأس">
+    <h2>جرّب المثال</h2>
+    <button type="button" class="رابط" data-إغلاق>أغلق</button>
+  </div>
+  <div class="محرك" data-محرك>
+    <div class="مكتب"><pre class="شيفرة"><code></code></pre><textarea class="بداية" hidden></textarea></div>
+    {% ضمّن "ناتج.html" %}
+  </div>
+</section>
+</body>
+</html>

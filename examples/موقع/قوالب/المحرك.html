@@ -1,0 +1,24 @@
+{% يمتد "أساس.html" %}
+{% كتلة متن %}
+<section class="صفحة-المحرك" data-صفحة-المحرك>
+  <header class="تمهيد"><h1>المحرك</h1><p>اكتب، وشغّل، ثم افتح برنامجك لترى كيف تفهمه ضاد قبل أن يعمل. ما تكتبه يبقى في متصفحك.</p></header>
+  {% ضمّن "ورشة.html" %}
+  <div class="أدوات">
+    <button type="button" class="رابط" data-نسق>نسّق الشيفرة</button>
+    <button type="button" class="رابط" data-انسخ-رابط>انسخ رابطاً لبرنامجك</button>
+    <a class="رابط" href="/مكتبة">ماذا أستورد؟</a>
+  </div>
+  <section class="داخل" data-داخل>
+    <div class="تمهيد">
+      <h2>داخل البرنامج</h2>
+      <p>يمر كل برنامج بثلاث خطوات: يُقطّع النص إلى كلمات ورموز، ثم تُبنى منها شجرة، ثم تصير الشجرة تعليمات تنفذها آلة ضاد.</p>
+      <button type="button" class="زر أول" data-افتح>افتح برنامجي</button>
+    </div>
+    <ol class="خطوات" hidden>
+      <li><h3>القطع</h3><div class="قطع" data-قطع></div></li>
+      <li><h3>الشجرة</h3><div class="شجرة" data-شجرة></div></li>
+      <li><h3>التعليمات</h3><pre class="تعليمات" dir="ltr" data-تعليمات></pre></li>
+    </ol>
+  </section>
+</section>
+{% انتهى %}
