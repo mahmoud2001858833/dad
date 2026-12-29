@@ -450,6 +450,17 @@ impl<'a> Args<'a> {
         all.map(|(i, v)| (v, self.at(i)))
     }
 
+    /// مكان ما أُعطي للمعامل رقم `i` واسمه `name`.
+    pub fn place(&self, i: usize, name: Symbol) -> Span {
+        let this = usize::from(!matches!(self.this, Value::Unset));
+        let named = self.named.iter().find(|(n, ..)| *n == name);
+        match (named, i.checked_sub(this)) {
+            (Some((.., at)), _) => *at,
+            (None, Some(i)) => self.at(i),
+            (None, None) => self.name,
+        }
+    }
+
     /// قائمة.أضف(ق، ١): الكائن أول قيمة.
     pub fn shift(&mut self) {
         let Some((first, rest)) = self.positional.split_first() else {

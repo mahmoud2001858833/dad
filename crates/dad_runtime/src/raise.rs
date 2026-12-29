@@ -116,18 +116,20 @@ fn class_for(code: ErrorCode) -> &'static str {
         | ErrorCode::NOT_MANAGED
         | ErrorCode::BAD_KEY
         | ErrorCode::BAD_RAISE
-        | ErrorCode::BAD_PARENT => "خطأ_نوع",
+        | ErrorCode::BAD_PARENT
+        | ErrorCode::WRITTEN_TYPE => "خطأ_نوع",
         ErrorCode::BAD_CONVERSION
         | ErrorCode::BAD_ARGUMENT
         | ErrorCode::BAD_FORMAT
         | ErrorCode::DATABASE
         | ErrorCode::TEMPLATE
         | ErrorCode::FILE_ENCODING
+        | ErrorCode::NO_CASE
         | ErrorCode::UNPACK_COUNT => "خطأ_قيمة",
         ErrorCode::BAD_INDEX => "خطأ_فهرس",
         ErrorCode::MISSING_KEY => "خطأ_مفتاح",
         ErrorCode::UNDEFINED => "خطأ_اسم",
-        ErrorCode::NO_ATTRIBUTE | ErrorCode::CONST_ASSIGN => "خطأ_خاصية",
+        ErrorCode::NO_ATTRIBUTE | ErrorCode::NEW_FIELD | ErrorCode::CONST_ASSIGN => "خطأ_خاصية",
         ErrorCode::INPUT_ENDED | ErrorCode::FILE_ACTION | ErrorCode::FILE_READ => "خطأ_نظام",
         ErrorCode::NETWORK => "خطأ_اتصال",
         ErrorCode::MODULE_NOT_FOUND | ErrorCode::NO_PYTHON => "خطأ_استيراد",

@@ -21,6 +21,8 @@ pub(crate) enum Kind {
     Comma,
     /// عامل بين قيمتين: الأقل رقماً يُكسر السطر عنده أولاً.
     Op(u8),
+    /// `|>`: كل خطوة في سطر يبدأ به.
+    Pour,
     For,
     If,
     Other,
@@ -88,7 +90,7 @@ pub(crate) fn pieces(sp: &Speller<'_>, tokens: &[Token], operator_decl: bool) ->
             }
             (Some(KwFrom), Dot) if from && out.len() == 1 => true,
             (Some(Dot), KwImport) if from => true,
-            (Some(Dot | At), _) | (_, Dot) => false,
+            (Some(Dot | SafeDot | At), _) | (_, Dot | SafeDot) => false,
             _ if unary => false,
             (_, Colon) => false,
             (Some(Colon), _) => open.last() != Some(&&LBracket),
@@ -97,7 +99,7 @@ pub(crate) fn pieces(sp: &Speller<'_>, tokens: &[Token], operator_decl: bool) ->
             _ => true,
         };
         unary = matches!(t.kind, Plus | Minus | Star | StarStar) && !value_before && !operator_name;
-        named = matches!(before, Some(Dot))
+        named = matches!(before, Some(Dot | SafeDot))
             || matches!(before, Some(KwFunc)) && !matches!(t.kind, LParen);
         match &t.kind {
             LParen | LBracket | LBrace => open.push(&t.kind),
@@ -127,10 +129,11 @@ pub(crate) fn pieces(sp: &Speller<'_>, tokens: &[Token], operator_decl: bool) ->
 
 fn op(k: &TokenKind) -> Kind {
     match k {
+        Pour => Kind::Pour,
         KwOr => Kind::Op(0),
         KwAnd => Kind::Op(1),
         EqEq | NotEq | Lt | Gt | LtEq | GtEq => Kind::Op(2),
-        Pipe | Amp => Kind::Op(3),
+        Pipe | Amp | Coalesce => Kind::Op(3),
         Plus | Minus => Kind::Op(4),
         Star | Slash | SlashSlash | Percent => Kind::Op(5),
         _ => Kind::Other,

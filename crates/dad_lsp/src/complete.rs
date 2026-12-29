@@ -167,7 +167,7 @@ impl At<'_> {
             };
         }
         match line.last().map(|t| &t.kind) {
-            Some(TokenKind::Dot) => self.members(db, line),
+            Some(TokenKind::Dot | TokenKind::SafeDot) => self.members(db, line),
             // هنا يُكتب اسم جديد.
             Some(
                 TokenKind::KwVar

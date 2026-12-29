@@ -34,6 +34,8 @@ macro_rules! token_kinds {
             PlusEq, MinusEq, StarEq, SlashEq, SlashSlashEq, PercentEq, StarStarEq,
             LParen, RParen, LBracket, RBracket, LBrace, RBrace,
             Comma, Dot, Colon, Arrow, FatArrow, Pipe, Amp, At,
+            /// ؟. و؟؟ و|>
+            SafeDot, Coalesce, Pour,
             Newline,
             Eof,
             Comment,
@@ -129,6 +131,8 @@ impl TokenKind {
                 | GtEq
                 | KwAnd
                 | KwOr
+                | Coalesce
+                | Pour
         )
     }
 

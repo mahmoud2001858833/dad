@@ -212,6 +212,20 @@ impl Checker<'_> {
         below().then_some(Ty::Any)
     }
 
+    /// هل يضيف هذا الإسناد حقلاً جديداً من خارج الصنف؟ التنفيذ يرفضه.
+    pub(crate) fn is_new_field(&self, on: &Ty, name: Symbol) -> bool {
+        let Ty::Object(id) = on else { return false };
+        let free = |c: &usize| {
+            let mut names = self.classes[*c].members.keys();
+            names.any(|n| self.plain(*n) == "حقول_حرة")
+        };
+        self.inside == 0
+            && !self.is_open_class(*id)
+            && self.member(*id, name).is_none()
+            && self.field(*id, name).is_none()
+            && !self.line(*id).iter().any(free)
+    }
+
     pub(crate) fn set_field(&mut self, on: &Ty, name: Symbol, ty: Ty) {
         // اتحاد في حقل لا نستطيع تضييقه بشرط، فلا نحكم عليه.
         let ty = match ty {

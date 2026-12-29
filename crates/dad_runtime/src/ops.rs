@@ -2,7 +2,7 @@
 
 use crate::foreign::is_foreign;
 use crate::raise::Raise;
-use crate::value::{same, KeySet, Shared, Value};
+use crate::value::{same, KeySet, Map, Shared, Value};
 use crate::{Eval, Runtime};
 use dad_ast::{BinOp, CmpOp};
 use dad_diagnostics::{Diagnostic, ErrorCode};
@@ -695,13 +695,52 @@ impl Runtime {
 }
 
 /// نسخ متتالية من العناصر. العدد السالب يعطي فارغاً.
+/// قائمة أو قاموس أو مجموعة، أو صف فيه شيء منها.
+fn holds_mutable(v: &Value) -> bool {
+    match v {
+        Value::List(_) | Value::Dict(_) | Value::Set(_) => true,
+        Value::Tuple(t) => t.get().iter().any(holds_mutable),
+        _ => false,
+    }
+}
+
+/// نسخة لا تشارك الأصل قوائمه وقواميسه. كائنات الأصناف تبقى هي نفسها.
+fn fresh(v: &Value, depth: usize) -> Value {
+    if depth > 100 || !holds_mutable(v) {
+        return *v;
+    }
+    let one = |v: &Value| fresh(v, depth + 1);
+    match v {
+        Value::List(l) => {
+            let all = l.data.borrow().iter().map(one).collect();
+            Value::list(all)
+        }
+        Value::Tuple(t) => {
+            let all = t.get().iter().map(one).collect();
+            Value::tuple(all)
+        }
+        Value::Dict(d) => {
+            let from = d.data.borrow();
+            let all: Map = from.iter().map(|(k, v)| (k.clone(), one(v))).collect();
+            Value::Dict(Shared::new(all))
+        }
+        Value::Set(s) => Value::Set(Shared::new(s.data.borrow().clone())),
+        _ => *v,
+    }
+}
+
 fn times(items: &[Value], n: i64, span: Span) -> Eval<Vec<Value>> {
     let n = usize::try_from(n.max(0)).unwrap_or(usize::MAX);
     match items.len().checked_mul(n) {
         Some(len) if len <= MAX_ITEMS => {
             let mut out = Vec::with_capacity(len);
-            for _ in 0..n {
-                out.extend_from_slice(items);
+            let nested = items.iter().any(holds_mutable);
+            for i in 0..n {
+                match nested && i > 0 {
+                    // [[٠] * ٣] * ٣: كل صف مستقل، فتغيير واحد لا يغيّر البقية.
+                    true => out.extend(items.iter().map(|v| fresh(v, 0))),
+                    false => out.extend_from_slice(items),
+                }
                 if items.is_empty() {
                     break;
                 }

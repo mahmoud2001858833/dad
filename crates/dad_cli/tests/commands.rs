@@ -359,7 +359,8 @@ fn find_searches_the_library() {
     let root = find(&["الجذر"]);
     assert!(root.out.starts_with("رياضيات.جذر("), "{}", root.out);
     assert!(root.out.contains("مثال: رياضيات.جذر(٩) ← ٣٫٠"));
-    assert!(root.out.contains("نصوص.جذر_الكلمة"));
+    let every = find(&["الجذر", "--all"]);
+    assert!(every.out.contains("نصوص.جذر_الكلمة"));
     let circle = find(&["مساحة", "دائرة"]);
     assert!(circle.out.starts_with("هندسة.مساحة_دائرة("));
     assert!(!circle.out.contains("مساحة_مثلث"), "{}", circle.out);

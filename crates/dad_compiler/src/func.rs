@@ -6,7 +6,7 @@ use crate::uses::{uses_super, uses_super_in};
 use crate::{Compiler, Func, Mode};
 use dad_ast::{Block, CompClause, Expr, FuncDecl, Ident, ParamKind, Res};
 use dad_bytecode::{
-    Action, CodeObject, Constant, Flow, FuncInfo, FuncKind, Op, ParamInfo, Pause, UpvalueDesc,
+    Action, CodeObject, Constant, Failure, Flow, FuncInfo, Op, ParamInfo, Pause, UpvalueDesc,
 };
 use dad_span::{Span, Symbol};
 use std::rc::Rc;
@@ -407,7 +407,13 @@ impl Compiler<'_> {
             self.op(Op::MakeGenerator, &[f.head]);
         }
         self.stmts(&f.body.stmts);
-        self.op(Op::ReturnNull, &[]);
+        match &self.f().info.ret {
+            Some(t) if !t.allows_null() => {
+                let at = t.span;
+                self.emit(Op::Fail, Failure::NoReturn as u32, &[at]);
+            }
+            _ => self.op(Op::ReturnNull, &[]),
+        }
         let code = self.finish();
         let me = self.f();
         me.functions.push(code);
@@ -436,14 +442,14 @@ impl Compiler<'_> {
             name,
             kind: ParamKind::Normal,
             default: None,
+            plain: None,
+            ty: None,
         };
         let info = FuncInfo {
-            name: None,
             head: span,
-            doc: None,
             params: vec![hidden(pattern.names[0].sym); count as usize],
-            kind: FuncKind::Normal,
             flow: Flow::Generator,
+            ..FuncInfo::default()
         };
         // حدّ التداخل يحسبه من كتب التعبير، لا كل دالة وحدها.
         let depth = self.f().depth;

@@ -160,10 +160,14 @@ impl Compiler<'_> {
                     Some(e) => {
                         self.expr(e);
                     }
-                    None if self.f().controls.is_empty() => {
+                    None if self.f().controls.is_empty() && self.f().info.ret.is_none() => {
                         return self.op(Op::ReturnNull, &[s.span]);
                     }
                     None => self.op(Op::LoadNull, &[s.span]),
+                }
+                if self.f().info.ret.is_some() {
+                    let at = e.as_ref().map_or(s.span, |e| e.span);
+                    self.op(Op::CheckReturn, &[at]);
                 }
                 self.exit(Exit::Return);
             }

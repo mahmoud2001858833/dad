@@ -78,7 +78,8 @@ fn expr(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Super => true,
         ExprKind::Yield { value, .. } => boxed(value),
-        ExprKind::Await(e) => expr(e),
+        ExprKind::Await(e) | ExprKind::Safe(e) => expr(e),
+        ExprKind::Coalesce { lhs, rhs } => expr(lhs) || expr(rhs),
         ExprKind::Int(_)
         | ExprKind::Float(_)
         | ExprKind::Bool(_)
@@ -95,7 +96,7 @@ fn expr(e: &Expr) -> bool {
         ExprKind::Unary { expr: e, .. } => expr(e),
         ExprKind::Compare { first, rest } => expr(first) || rest.iter().any(|(_, e)| expr(e)),
         ExprKind::Call { callee, args } => expr(callee) || args.iter().any(|a| expr(&a.value)),
-        ExprKind::Attr { obj, .. } => expr(obj),
+        ExprKind::Attr { obj, .. } | ExprKind::SafeAttr { obj, .. } => expr(obj),
         ExprKind::Index { obj, index } => expr(obj) || expr(index),
         ExprKind::Slice {
             obj,

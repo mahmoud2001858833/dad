@@ -249,9 +249,35 @@ impl Compiler<'_> {
                 self.expr(inner);
                 self.wait(inner.span);
             }
+            ExprKind::Coalesce { lhs, rhs } => {
+                let end = self.label();
+                self.expr(lhs);
+                self.jump(Op::JumpIfValueOrPop, end, &[lhs.span]);
+                self.expr(rhs);
+                self.place(end);
+            }
+            ExprKind::Safe(chain) => {
+                let end = self.label();
+                self.f().safe.push(end);
+                self.expr(chain);
+                self.f().safe.pop();
+                self.place(end);
+            }
+            ExprKind::SafeAttr { obj, name } => {
+                self.guarded(obj);
+                self.named(Op::GetAttr, name.sym, &[name.span, obj.span]);
+            }
             _ => self.op(Op::LoadNull, &[e.span]),
         }
         None
+    }
+
+    /// الكائن الذي قبل `؟.`: إن كان عدماً فهو ناتج السلسلة كلها. لا شيء من السلسلة تحته على المكدس.
+    fn guarded(&mut self, obj: &Expr) {
+        self.expr(obj);
+        if let Some(end) = self.f().safe.last().copied() {
+            self.jump(Op::JumpIfNull, end, &[obj.span]);
+        }
     }
 
     fn items(&mut self, items: &[Expr], op: Op, span: Span) {
@@ -409,6 +435,11 @@ impl Compiler<'_> {
                     self.expr(obj);
                     self.named(Op::GetMethod, name.sym, &[name.span, obj.span]);
                 }
+                true
+            }
+            ExprKind::SafeAttr { obj, name } => {
+                self.guarded(obj);
+                self.named(Op::GetMethod, name.sym, &[name.span, obj.span]);
                 true
             }
             _ => {

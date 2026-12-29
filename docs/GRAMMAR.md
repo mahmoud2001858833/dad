@@ -71,7 +71,9 @@ one_type    = ( IDENT | "عدم" ) [ "[" [ type { "," type } [ "," ] ] "]" ] ;
 من الأقل أولوية إلى الأعلى:
 
 ```ebnf
-expr        = yield | lambda | or [ "اذا" or "والا" expr ] ;
+expr        = yield | lambda | pour [ "اذا" or "والا" expr ] ;
+pour        = or { "|>" pour_step } ;          (* يجوز أن يسبقه NEWLINE *)
+pour_step   = lambda | [ "انتظر" ] primary ;   (* القيمة أول معطيات آخر استدعاء *)
 yield       = "انتج" [ "من" expr | exprs ] ;
 lambda      = "دالة" "(" [ params ] ")" "=>" expr ;
 or          = and { "او" and } ;
@@ -80,14 +82,14 @@ not         = "ليس" not | comparison ;
 comparison  = union { compare_op union } ;
 compare_op  = "==" | "!=" | "<" | ">" | "<=" | ">="
             | "في" | "ليس" "في" | "هو" | "هو" "ليس" ;
-union       = inter { "|" inter } ;            (* اتحاد مجموعتين *)
+union       = inter { "|" inter } [ ( "؟؟" | "??" ) union ] ;  (* اتحاد مجموعتين، والبديل عند عدم *)
 inter       = sum { "&" sum } ;                (* تقاطعهما *)
 sum         = term { ( "+" | "-" ) term } ;
 term        = unary { ( "*" | "/" | "//" | "%" ) unary } ;
 unary       = ( "-" | "+" ) unary | power ;
 power       = await [ "**" unary ] ;
 await       = [ "انتظر" ] primary ;
-primary     = atom { "." NAME | "(" [ args ] ")" | "[" subscript "]" } ;
+primary     = atom { ( "." | "؟." | "?." ) NAME | "(" [ args ] ")" | "[" subscript "]" } ;
 
 args        = arg { "," arg } [ "," ] | expr comp_clauses ;
 arg         = expr | IDENT "=" expr | "*" expr | "**" expr ;

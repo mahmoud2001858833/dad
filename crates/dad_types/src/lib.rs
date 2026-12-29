@@ -218,6 +218,8 @@ struct Checker<'a> {
     narrowed: HashMap<Span, Ty>,
     /// أسماء أُسندت على كائنات لا نعرف صنفها.
     loose: HashSet<Symbol>,
+    /// كم صنفاً يحيط بما نفحصه.
+    inside: usize,
     report: bool,
     seen: Option<Seen>,
     out: Vec<Diagnostic>,
@@ -241,6 +243,7 @@ impl<'a> Checker<'a> {
             frozen: false,
             narrowed: HashMap::new(),
             loose: HashSet::new(),
+            inside: 0,
             report: false,
             seen: None,
             out: vec![],
@@ -444,7 +447,8 @@ impl<'a> Checker<'a> {
             "مكرر" => Ty::Iter(one()),
             "قاموس" => Ty::Dict(one(), one()),
             "اختياري" => Ty::union([*one(), Ty::Null]),
-            "صف" if t.args.is_empty() => Ty::Tuple(None),
+            // صف[نص]: كل ما فيه نصوص، مهما كان طوله.
+            "صف" if t.args.len() < 2 => Ty::Tuple(None),
             "صف" => Ty::Tuple(Some(args.collect())),
             _ => Ty::Any,
         }

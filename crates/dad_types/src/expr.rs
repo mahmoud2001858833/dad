@@ -253,6 +253,24 @@ impl Checker<'_> {
                     _ => Ty::Any,
                 }
             }
+            ExprKind::Coalesce { lhs, rhs } => {
+                let a = self.expr_as(lhs, want);
+                let b = self.literal(rhs, want);
+                let known = a.parts().iter().filter(|t| **t != Ty::Null).cloned();
+                match a.is_open() {
+                    true => Ty::Any,
+                    false => Ty::union(known.chain([b])),
+                }
+            }
+            ExprKind::Safe(chain) => {
+                self.expr(chain);
+                Ty::Any
+            }
+            // قد يكون «عدماً»، وهذا ما كُتبت «؟.» من أجله، فلا نحكم على الخاصية.
+            ExprKind::SafeAttr { obj, .. } => {
+                self.expr(obj);
+                Ty::Any
+            }
             ExprKind::Error => Ty::Any,
         }
     }
@@ -506,11 +524,33 @@ impl Checker<'_> {
         let owner = self.show(on);
         let d = Diagnostic::error(ErrorCode::NO_MEMBER, format!("لا يوجد «{shown}» في {owner}"));
         self.emit(match part {
-            Ty::Null if on != part => d
-                .label(obj, "قد يكون عدم هنا")
-                .help("افحصه أولاً: إذا القيمة هو ليس عدم"),
+            Ty::Null if on != part => d.label(obj, "قد يكون عدم هنا").help(format!(
+                "افحصه أولاً: إذا القيمة هو ليس عدم، أو اكتب: القيمة؟.{shown}"
+            )),
             _ => d.label(name.span, "اسم غير موجود فيه"),
         });
+    }
+
+    pub(crate) fn new_field(&mut self, on: &Ty, name: Ident) {
+        let shown = self.text(name).to_owned();
+        let owner = self.show(on);
+        let m = format!("«{owner}» ليس فيه حقل اسمه «{shown}»");
+        let mut d = Diagnostic::error(ErrorCode::NO_MEMBER, m)
+            .label(name.span, "هذا الإسناد يضيف حقلاً جديداً من خارج الصنف");
+        let Ty::Object(id) = on else { return };
+        let line = self.line(*id);
+        let known = line.iter().flat_map(|c| self.classes[*c].fields.iter());
+        let near = closest(self.plain(name.sym), known.map(|s| self.plain(*s)));
+        let near = near.and_then(|n| self.cx.names.find(n));
+        if let Some(near) = near.map(|s| self.cx.names.shown(s)) {
+            let title = format!("استبدل بـ «{near}»");
+            d = d
+                .help(format!("هل تقصد «{near}»؟"))
+                .fix(title, name.span, near);
+        }
+        self.emit(d.help(format!(
+            "الحقول تُعرَّف داخل الصنف، في «بناء»: ذات.{shown} = ..."
+        )));
     }
 
     /// ناتج دالة ملحقة بنوع مدمج. None: ليس نوعاً مدمجاً.

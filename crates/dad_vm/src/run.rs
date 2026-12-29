@@ -318,6 +318,17 @@ impl Vm<'_> {
                             ip = arg;
                         }
                     }
+                    Op::JumpIfNull => {
+                        if matches!(self.vm.stack.last(), Some(Value::Null)) {
+                            ip = arg;
+                        }
+                    }
+                    Op::JumpIfValueOrPop => match self.vm.stack.last() {
+                        Some(Value::Null) => {
+                            self.pop();
+                        }
+                        _ => ip = arg,
+                    },
                     Op::Loop => {
                         if self.attention() {
                             ok!(self.step(at!(0)));
@@ -358,6 +369,12 @@ impl Vm<'_> {
                             _ => v,
                         };
                         self.push(copy);
+                    }
+                    Op::CheckReturn => {
+                        let v = self.vm.stack[self.vm.stack.len() - 1];
+                        let (name, info) = (&code.name, &code.info);
+                        let module = dad_ast::ModuleId(module as u32);
+                        ok!(self.check_result(name, info, module, &v, at!(0)));
                     }
                     Op::Return | Op::ReturnNull => {
                         let v = match i.op {
@@ -501,6 +518,10 @@ impl Vm<'_> {
                         let all = matching::split(&v, arg & 0xffff, star);
                         self.vm.stack.extend(all.into_iter().rev());
                     }
+                    Op::MatchFail => {
+                        let v = self.pop();
+                        break 'run self.no_case(&v, at!(0));
+                    }
                     Op::MatchDict => {
                         let v = self.pop();
                         self.push(Value::Bool(matches!(v.base(), Value::Dict(_))));
@@ -564,7 +585,9 @@ impl Vm<'_> {
                         if set_field(&o, code.object.names[arg], v, cache) {
                             continue;
                         }
-                        ok!(self.set_attr(&o, code.object.names[arg], v, at!(0)));
+                        let name = code.object.names[arg];
+                        ok!(self.may_set(&o, name, self.writer(), at!(0)));
+                        ok!(self.set_attr(&o, name, v, at!(0)));
                     }
                     Op::DelAttr => {
                         let o = self.pop();
@@ -875,6 +898,7 @@ impl Vm<'_> {
                         break 'run match Failure::ALL.get(arg) {
                             Some(Failure::BareSuper) => self.bare_super(at!(0)),
                             Some(Failure::SuperArgs) => self.super_args(at!(0)),
+                            Some(Failure::NoReturn) => self.no_return(&code.name, at!(0)),
                             _ => self.too_nested(at!(0)),
                         }
                     }

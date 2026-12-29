@@ -43,6 +43,10 @@ impl Tree<'_> {
     fn compound(&mut self, e: &Expr) -> Eval<Value> {
         match &e.kind {
             ExprKind::Str(parts) => self.string(parts),
+            ExprKind::Coalesce { lhs, rhs } => match self.eval(lhs)? {
+                Value::Null => self.eval(rhs),
+                v => Ok(v),
+            },
             ExprKind::Binary { op, lhs, rhs } => {
                 let a = self.eval(lhs)?;
                 let b = self.eval(rhs)?;

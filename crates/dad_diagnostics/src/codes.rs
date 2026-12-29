@@ -114,6 +114,9 @@ codes! {
     STOP_ITERATION = 424, "0424.md";
     NOT_MANAGED = 425, "0425.md";
     GENERATOR_STATE = 426, "0426.md";
+    WRITTEN_TYPE = 427, "0427.md";
+    NEW_FIELD = 428, "0428.md";
+    NO_CASE = 429, "0429.md";
     // الملفات
     FILE_READ = 501, "0501.md";
     FILE_ENCODING = 502, "0502.md";
@@ -168,6 +171,8 @@ codes! {
     BLOCKING_CALL = 9014, "9014.md";
     UNUSED_RESULT = 9015, "9015.md";
     VALUE_IN_SQL = 9016, "9016.md";
+    FRACTION_EQUALITY = 9017, "9017.md";
+    SILENT_CATCH = 9018, "9018.md";
 }
 
 /// يفهم «ض٠٣٠١» و«ض0301» و«0301» و«301».

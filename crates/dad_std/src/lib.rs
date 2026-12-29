@@ -36,6 +36,7 @@ mod reload;
 mod secrets;
 #[cfg(not(web))]
 mod server;
+mod signature;
 #[cfg(not(web))]
 mod socket;
 mod sql;
@@ -61,6 +62,7 @@ pub static MODULES: &[&Native] = &[
     &time::MODULE,
     &json::MODULE,
     &letters::MODULE,
+    &signature::MODULE,
     &dates::MODULE,
     &patterns::MODULE,
     &tables::MODULE,

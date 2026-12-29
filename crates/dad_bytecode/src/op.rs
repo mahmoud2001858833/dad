@@ -160,6 +160,10 @@ ops! {
     JumpIfTrueOrPop "JUMP_IF_TRUE_OR_POP" Forward;
     /// `قيمة ←`، وتقفز إن لم تكن فارغة.
     JumpIfSet "JUMP_IF_SET" Forward;
+    /// `قيمة ← قيمة`، وتقفز إن كانت «عدم».
+    JumpIfNull "JUMP_IF_NULL" Forward;
+    /// `قيمة ← قيمة` وتقفز إن لم تكن «عدم»، وإلا `عدم ←`.
+    JumpIfValueOrPop "JUMP_IF_VALUE_OR_POP" Forward;
     /// قفزة إلى الخلف، وعندها يُفحص Ctrl+C ويعمل جامع المهملات.
     Loop "LOOP" Back;
 
@@ -177,6 +181,8 @@ ops! {
     /// `ناتج ←`
     Return "RETURN" None;
     ReturnNull "RETURN_NULL" None;
+    /// `ناتج ← ناتج`، وخطأ إن لم يكن من النوع المكتوب في رأس الدالة.
+    CheckReturn "CHECK_RETURN" None;
     /// `← دالة`
     MakeClosure "MAKE_CLOSURE" Function;
 
@@ -283,6 +289,8 @@ ops! {
     MatchClass "MATCH_CLASS" None;
     /// `كائن ← قيمة أو فراغ`
     MatchAttr "MATCH_ATTR" Name;
+    /// `قيمة ←`: لم تطابق أي حالة.
+    MatchFail "MATCH_FAIL" None;
     /// `كائن صنف ← قيمة أو فراغ`: خاصية باسم معامل «بناء» الذي رقمه كذا.
     MatchPosition "MATCH_POSITION" Count;
 
@@ -377,6 +385,7 @@ impl Op {
                 | Op::RaiseFrom
                 | Op::RaiseAgain
                 | Op::Reraise
+                | Op::MatchFail
                 | Op::AssertFail
                 | Op::AssertFailWith
                 | Op::Fail

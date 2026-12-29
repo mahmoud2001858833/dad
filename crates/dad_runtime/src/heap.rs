@@ -713,6 +713,7 @@ mod tests {
                 params: vec![],
                 head: dad_span::Span::new(dad_span::FileId(0), 0, 0),
                 doc: None,
+                ..FuncInfo::default()
             }),
             module: dad_ast::ModuleId(0),
             owner,
@@ -735,6 +736,7 @@ mod tests {
                 decorators: vec![],
                 is_async: false,
                 generator: false,
+                in_class: false,
                 doc: None,
                 head: dad_span::Span::new(dad_span::FileId(0), 0, 0),
                 params: vec![],
@@ -774,6 +776,7 @@ mod tests {
             params: vec![],
             head: Span::new(FileId(0), 0, 0),
             doc: None,
+            ..FuncInfo::default()
         };
         let object = CodeObject {
             name: String::new(),

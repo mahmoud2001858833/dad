@@ -426,6 +426,7 @@ dependencies = [
  "argon2",
  "base64",
  "dad_ast",
+ "dad_bytecode",
  "dad_diagnostics",
  "dad_host",
  "dad_lexer",

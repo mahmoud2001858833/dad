@@ -361,7 +361,7 @@ impl Runtime {
 }
 
 /// كم معاملاً في أول الدالة لا يكتبه المستخدم؟
-fn hidden(f: &Function) -> usize {
+pub(crate) fn hidden(f: &Function) -> usize {
     usize::from(f.owner.is_some() && f.info.kind != FuncKind::Static)
 }
 

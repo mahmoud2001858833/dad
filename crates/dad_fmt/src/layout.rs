@@ -98,6 +98,48 @@ fn has_magic(p: &[Piece]) -> bool {
         .any(|w| w[0].kind == Kind::Comma && w[0].newline_after && w[1].kind == Kind::Close)
 }
 
+/// هل كتب صاحبها خطوات `|>` في أسطر، قبل الرمز أو بعده؟
+fn has_steps(p: &[Piece]) -> bool {
+    let near = |i: usize| p[i].newline_after || i > 0 && p[i - 1].newline_after;
+    (0..p.len()).any(|i| p[i].kind == Kind::Pour && near(i))
+}
+
+/// أماكن `|>` خارج الأقواس.
+fn pours(p: &[Piece]) -> Vec<usize> {
+    let (mut depth, mut out) = (0, vec![]);
+    for (i, x) in p.iter().enumerate() {
+        match x.kind {
+            Kind::Open => depth += 1,
+            Kind::Close => depth -= 1,
+            Kind::Pour if depth == 0 => out.push(i),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// سلسلة `|>`: القيمة في سطر، وكل خطوة بعدها في سطر يبدأ بالرمز.
+fn steps(p: &[Piece], indent: usize, after: usize, out: &mut String) -> bool {
+    let mut cuts = pours(p);
+    if cuts.is_empty() {
+        return false;
+    }
+    cuts.push(p.len());
+    lay(&p[..cuts[0]], indent, 0, out);
+    for w in cuts.windows(2) {
+        newline(out, indent + STEP);
+        out.push_str("|> ");
+        let last = w[1] == p.len();
+        lay(
+            &p[w[0] + 1..w[1]],
+            indent + STEP,
+            if last { after } else { 0 },
+            out,
+        );
+    }
+    true
+}
+
 pub(crate) fn statement(p: &[Piece], indent: usize) -> String {
     let mut out = String::new();
     lay(p, indent, 0, &mut out);
@@ -114,8 +156,11 @@ fn column(out: &str, indent: usize) -> usize {
 fn lay(p: &[Piece], indent: usize, after: usize, out: &mut String) {
     let one = flat(p);
     let at = column(out, indent);
-    if !has_magic(p) && fits(&one, at, after) {
+    if !has_magic(p) && !has_steps(p) && fits(&one, at, after) {
         out.push_str(&one);
+        return;
+    }
+    if steps(p, indent, after, out) {
         return;
     }
     // «أو» و«و» خارج الأقواس: كل طرف في سطر.

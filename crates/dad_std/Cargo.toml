@@ -13,6 +13,7 @@ dad_host.workspace = true
 dad_macros.workspace = true
 dad_runtime.workspace = true
 dad_ast.workspace = true
+dad_bytecode.workspace = true
 dad_loader.workspace = true
 dad_diagnostics.workspace = true
 dad_lexer.workspace = true

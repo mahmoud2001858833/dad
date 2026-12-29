@@ -9,9 +9,11 @@ pub mod arith;
 mod code;
 mod dis;
 mod op;
+mod types;
 mod verify;
 
 pub use code::*;
 pub use dis::disassemble;
 pub use op::{Op, Operand};
+pub use types::{TypeKind, TypeSpec};
 pub use verify::{max_depth, stack_effect, verify, Effect};

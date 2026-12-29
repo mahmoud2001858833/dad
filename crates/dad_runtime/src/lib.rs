@@ -30,6 +30,7 @@ mod text;
 mod types;
 mod value;
 mod with;
+mod written;
 
 pub use attention::{Place, Profile, Signal};
 pub use attrs::{bind, Method};
@@ -46,6 +47,7 @@ pub use iter::{Iter, IterObj};
 pub use ops::{error, from_big, too_many, MAX_ITEMS};
 pub use raise::{Eval, Raise, Stop, What, HIERARCHY};
 pub use value::*;
+pub use written::{Writer, WHOLE};
 
 use dad_ast::{FuncDecl, ModuleId, Program};
 use dad_diagnostics::ErrorCode;
@@ -96,6 +98,10 @@ pub struct TreeFrame {
     pub module: ModuleId,
     /// داخل دالة صنف: الكائن، والصنف الذي كُتبت فيه الدالة.
     pub this: Option<(Value, Gc<Class>)>,
+    /// الصنف الذي كُتبت الدالة فيه، ولو كانت @ثابتة.
+    pub owner: Option<Gc<Class>>,
+    /// رأس الدالة واسمها كما يظهر. غائب في الوحدات.
+    pub info: Option<(Rc<FuncInfo>, Rc<str>)>,
 }
 
 /// استدعاء جارٍ في الآلة الافتراضية.
@@ -632,9 +638,14 @@ impl Runtime {
             scope,
             module: _,
             this,
+            owner,
+            info: _,
         } = tree;
         if let Some(s) = scope {
             m.mark(*s);
+        }
+        if let Some(class) = owner {
+            m.mark(*class);
         }
         if let Some((v, class)) = this {
             m.values([v]);

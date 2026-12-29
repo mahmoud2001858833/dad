@@ -40,6 +40,11 @@ impl Compiler<'_> {
                 self.emit(Op::ClearLocals, base, &[]);
             }
         }
+        let whole = |c: &Case| c.guard.is_none() && c.pattern.always();
+        if !cases.iter().any(whole) {
+            self.emit(Op::LoadLocal, slot, &[subject.span]);
+            self.op(Op::MatchFail, &[subject.span]);
+        }
         self.place(end);
         self.f().next_local = first;
         self.emit(Op::ClearLocals, first, &[]);

@@ -30,6 +30,12 @@ pub fn lint(f: &File<'_>, sm: &SourceMap, names: &Interner) -> Vec<Diagnostic> {
         classes: HashMap::new(),
         in_class: 0,
         in_function: 0,
+        comments: f
+            .tokens
+            .iter()
+            .filter(|t| t.kind.is_comment())
+            .map(|t| t.span.start)
+            .collect(),
         out: vec![],
     };
     l.facts(f);
@@ -55,6 +61,8 @@ struct Linter<'a> {
     classes: HashMap<Symbol, (Option<Symbol>, bool)>,
     in_class: usize,
     in_function: usize,
+    /// أين تبدأ التعليقات، بالترتيب.
+    comments: Vec<u32>,
     out: Vec<Diagnostic>,
 }
 
@@ -386,6 +394,64 @@ impl Linter<'_> {
         );
     }
 
+    /// «التقط» ليس تحتها إلا «تجاوز»، ولا تعليق يقول لماذا.
+    fn silent(&mut self, h: &CatchClause) {
+        let [only] = &h.body.stmts[..] else { return };
+        // من بعد نوع الخطأ إلى آخر سطر «تجاوز».
+        let told = self.comments.iter().any(|c| {
+            let (from, to) = (h.error.span.end, only.span.end);
+            let between = Span::new(only.span.file, to.min(*c) as usize, *c as usize);
+            *c >= from && (*c < to || !self.sm.text(between).contains('\n'))
+        });
+        if only.kind != StmtKind::Pass || told {
+            return;
+        }
+        let shown = self.sm.text(h.error.span).to_owned();
+        self.out.push(
+            warn(
+                ErrorCode::SILENT_CATCH,
+                format!("«{shown}» يُلتقط ثم يُهمل بصمت"),
+            )
+            .label(only.span, "لن يعرف أحد أن شيئاً فشل هنا")
+            .help("سجّله، أو أعط قيمة بديلة، أو أعد رفعه: ارفع")
+            .help("وإن كان الإهمال مقصوداً فاكتب سببه في تعليق فوق «تجاوز»"),
+        );
+    }
+
+    /// ٠٫١ + ٠٫٢ ليس ٠٫٣ بالضبط، فالمقارنة بـ «==» تفشل دون سبب ظاهر.
+    fn fraction(&mut self, first: &Expr, rest: &[(CmpOp, Expr)]) {
+        // ٠٫٥ و٠٫٢٥ تُحفظ بالضبط، و٠٫١ لا.
+        fn inexact(e: &Expr) -> bool {
+            match &e.kind {
+                ExprKind::Float(v) => (v * 1024.0).fract() != 0.0,
+                ExprKind::Unary { op, expr } => *op != UnOp::Not && inexact(expr),
+                ExprKind::Binary { lhs, rhs, .. } => inexact(lhs) || inexact(rhs),
+                _ => false,
+            }
+        }
+        let mut left = first;
+        for (op, right) in rest {
+            if matches!(op, CmpOp::Eq | CmpOp::NotEq) && (inexact(left) || inexact(right)) {
+                let (a, b) = (self.sm.text(left.span), self.sm.text(right.span));
+                let not = if *op == CmpOp::NotEq { "ليس " } else { "" };
+                let help = format!("قارن بفرق صغير: {not}رياضيات.قريبان({a}، {b})");
+                self.out.push(
+                    warn(
+                        ErrorCode::FRACTION_EQUALITY,
+                        format!("«{}» بين كسور عشرية نتيجتها غير مضمونة", op.text()),
+                    )
+                    .label(
+                        left.span.to(right.span),
+                        "الحاسوب يقرّب الكسور: ٠٫١ + ٠٫٢ ليس ٠٫٣ بالضبط",
+                    )
+                    .help(help)
+                    .help("وللنقود والحساب الدقيق استخدم وحدة «كسور»"),
+                );
+            }
+            left = right;
+        }
+    }
+
     fn broad(&mut self, h: &CatchClause) {
         let one = match &h.error.kind {
             ExprKind::Name(n) if self.is(n, "خطا") || self.is(n, "استثناء") => n,
@@ -499,6 +565,7 @@ impl Visitor for Linter<'_> {
             StmtKind::Try { handlers, .. } => {
                 for h in handlers {
                     self.broad(h);
+                    self.silent(h);
                 }
             }
             StmtKind::FuncDecl(_) => {
@@ -522,6 +589,7 @@ impl Visitor for Linter<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Compare { first, rest } => {
+                self.fraction(first, rest);
                 let mut left = &**first;
                 for (op, right) in rest {
                     let word = match op {

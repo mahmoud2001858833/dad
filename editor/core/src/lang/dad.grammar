@@ -78,7 +78,7 @@ LongInterpolation[@name=Interpolation,isolate="rtl"] { longHoleOpen inner* "}" }
   guilOpen { "«" }
   @precedence { longOpen, stringOpen }
 
-  Operator { ($[+\-*/%=<>!|&~^]+) }
+  Operator { $[+\-*/%=<>!|&~^]+ | $[؟?] $[؟?.] }
   Punctuation { $[,،.:;؛] }
   "(" ")" "[" "]" "{" "}"
   @precedence { Number, Operator, Punctuation }

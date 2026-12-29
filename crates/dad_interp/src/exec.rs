@@ -2,7 +2,7 @@
 
 use crate::Tree;
 use dad_ast::*;
-use dad_runtime::{Args, Body, Class, Eval, Function, Gc, Iter, Raise, Scope, Value};
+use dad_runtime::{Args, Body, Class, Eval, Function, Gc, Iter, Raise, Scope, Value, Writer};
 use dad_span::Span;
 use std::rc::Rc;
 
@@ -203,6 +203,10 @@ impl Tree<'_> {
                     Some(e) => self.eval(e)?,
                     None => Value::Null,
                 };
+                if let Some((info, name)) = &self.tree.info {
+                    let at = e.as_ref().map_or(s.span, |e| e.span);
+                    self.check_result(name, info, self.tree.module, &v, at)?;
+                }
                 return Ok(ControlFlow::Return(v));
             }
             StmtKind::FuncDecl(f) => {
@@ -332,6 +336,7 @@ impl Tree<'_> {
                 let old = self.get_attr(&obj_v, (name.sym, name.span), obj.span)?;
                 let add = self.eval(value)?;
                 let new = self.binary(op, &old, &add, target.span, value.span)?;
+                self.may_set(&obj_v, name.sym, self.writer(), target.span)?;
                 self.set_attr(&obj_v, name.sym, new, target.span)?;
             }
             ExprKind::Index { obj, index } => {
@@ -352,6 +357,14 @@ impl Tree<'_> {
         Ok(())
     }
 
+    /// من يُسند إلى حقل الآن؟
+    fn writer(&self) -> Writer {
+        Writer {
+            owner: self.tree.owner,
+            in_class: self.tree.info.as_ref().is_some_and(|(i, _)| i.in_class),
+        }
+    }
+
     fn assign_value(&mut self, target: &Expr, v: Value) -> Eval<()> {
         match &target.kind {
             ExprKind::Name(n) => {
@@ -360,6 +373,7 @@ impl Tree<'_> {
             }
             ExprKind::Attr { obj, name } => {
                 let obj = self.eval(obj)?;
+                self.may_set(&obj, name.sym, self.writer(), target.span)?;
                 self.set_attr(&obj, name.sym, v, target.span)
             }
             ExprKind::Index { obj, index } => {

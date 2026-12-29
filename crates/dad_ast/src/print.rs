@@ -546,6 +546,16 @@ impl Printer<'_> {
                 self.node("انتظر", at);
                 self.nest(|p| p.expr(e));
             }
+            ExprKind::Coalesce { lhs, rhs } => self.pair("بديل ؟؟", lhs, rhs, at),
+            ExprKind::Safe(e) => {
+                self.node("سلسلة آمنة", at);
+                self.nest(|p| p.expr(e));
+            }
+            ExprKind::SafeAttr { obj, name } => {
+                let name = self.name_list(std::slice::from_ref(name), "");
+                self.node(&format!("خاصية ؟. «{name}»"), at);
+                self.nest(|p| p.expr(obj));
+            }
             ExprKind::Error => self.node("تعبير خاطئ", at),
         }
     }

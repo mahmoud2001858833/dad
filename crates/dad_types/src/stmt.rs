@@ -281,7 +281,10 @@ impl Checker<'_> {
             ExprKind::Attr { obj, name } => {
                 let on = self.expr(obj);
                 self.see(|s| s.attrs.push((*name, on.clone())));
-                self.set_field(&on, name.sym, t);
+                match self.is_new_field(&on, name.sym) {
+                    true => self.new_field(&on, *name),
+                    false => self.set_field(&on, name.sym, t),
+                }
             }
             ExprKind::Index { obj, index } => {
                 let (on, i) = (self.expr(obj), self.expr(index));
@@ -469,6 +472,7 @@ impl Checker<'_> {
         };
         self.declare(c.name, Some(ty));
         self.fill_class(c);
+        self.inside += 1;
         for s in &c.body.stmts {
             match &s.kind {
                 StmtKind::FuncDecl(f) => {
@@ -502,5 +506,6 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        self.inside -= 1;
     }
 }

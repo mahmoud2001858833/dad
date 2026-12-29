@@ -33,6 +33,8 @@ impl Tree<'_> {
             scope,
             module: f.module,
             this,
+            owner: f.owner,
+            info: Some((f.info.clone(), f.name.clone())),
         };
         let outer = std::mem::replace(&mut self.tree, frame);
         let depth = std::mem::take(&mut self.depth);
@@ -42,7 +44,14 @@ impl Tree<'_> {
             Err(r) => Err(r),
             Ok(()) => match self.exec_all(&decl.body.stmts) {
                 Ok(ControlFlow::Return(v)) => Ok(v),
-                Ok(_) => Ok(Value::Null),
+                Ok(_) => match &f.info.ret {
+                    Some(t) if !t.allows_null() => {
+                        let mut r = self.no_return(&f.name, t.span);
+                        r.leave(format!("«{}»", f.name), a.span);
+                        Err(r)
+                    }
+                    _ => Ok(Value::Null),
+                },
                 Err(mut r) => {
                     r.leave(format!("«{}»", f.name), a.span);
                     Err(r)
@@ -58,6 +67,9 @@ impl Tree<'_> {
     /// يضع كل قيمة في معاملها. نطاق الدالة الجديد هو الحالي الآن.
     fn fill_params(&mut self, f: &Function, decl: &dad_ast::FuncDecl, a: &Args) -> Eval<()> {
         let given = self.bind(f, a)?;
+        if f.info.typed {
+            self.check_types(f, &given, a)?;
+        }
         for (p, v) in decl.params.iter().zip(given) {
             let v = match (v, &p.default) {
                 // تُحسب عند كل استدعاء، فلا تتشارك الاستدعاءات قائمة واحدة.

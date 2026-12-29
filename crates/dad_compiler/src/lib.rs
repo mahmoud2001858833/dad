@@ -15,8 +15,8 @@ mod uses;
 use assemble::Draft;
 use dad_ast::Program;
 use dad_bytecode::{
-    ArgSite, CallSite, ClassInfo, CodeObject, Constant, Flow, FuncInfo, FuncKind, ImportSite,
-    ImportedName, Pause, UpvalueDesc,
+    ArgSite, CallSite, ClassInfo, CodeObject, Constant, FuncInfo, ImportSite, ImportedName, Pause,
+    UpvalueDesc,
 };
 use dad_span::{Interner, Span, Symbol};
 use func::{Control, Scope};
@@ -42,12 +42,8 @@ pub fn compile(
     mode: Mode,
 ) -> CodeObject {
     let info = FuncInfo {
-        name: None,
         head: at,
-        doc: None,
-        params: vec![],
-        kind: FuncKind::Normal,
-        flow: Flow::Normal,
+        ..FuncInfo::default()
     };
     let mut c = Compiler {
         names,
@@ -93,6 +89,8 @@ struct Func {
     depth: usize,
     /// الخانة التي تحفظ كائن «الأصل».
     this: Option<u32>,
+    /// نهايات السلاسل الآمنة التي نترجمها الآن، الداخلية أخيراً.
+    safe: Vec<assemble::Label>,
     functions: Vec<CodeObject>,
     sites: Vec<CallSite>,
     classes: Vec<ClassInfo>,
@@ -129,6 +127,7 @@ impl Func {
             exits: vec![],
             depth: 0,
             this: None,
+            safe: vec![],
             functions: vec![],
             sites: vec![],
             classes: vec![],

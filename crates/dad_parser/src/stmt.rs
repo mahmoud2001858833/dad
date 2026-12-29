@@ -279,6 +279,7 @@ impl Parser<'_> {
         }
         TypeExpr {
             name: None,
+            basic: None,
             union: true,
             args,
             span: start.to(self.previous()),
@@ -298,6 +299,7 @@ impl Parser<'_> {
             while !self.panic && !matches!(self.peek(), RBracket | Eof | Newline) {
                 let fallback = TypeExpr {
                     name: None,
+                    basic: None,
                     union: false,
                     args: vec![],
                     span: self.here(),
@@ -311,6 +313,7 @@ impl Parser<'_> {
         }
         TypeExpr {
             name,
+            basic: None,
             union: false,
             args,
             span: start.to(self.previous()),
@@ -1145,6 +1148,7 @@ impl Parser<'_> {
                 decorators: vec![],
                 is_async: false,
                 generator: false,
+                in_class: false,
                 doc: self.docs.get(&start).cloned(),
                 head,
                 params,

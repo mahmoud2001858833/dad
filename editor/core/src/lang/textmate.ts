@@ -65,7 +65,7 @@ export const textmate = () => ({
         { name: "keyword.control.dad", match: anyOf(keywords) },
         { name: "support.function.dad", match: anyOf(BUILTINS) },
         { name: "variable.other.dad", match: NAME },
-        { name: "keyword.operator.dad", match: "[+\\-*/%=<>!|&~^]+" },
+        { name: "keyword.operator.dad", match: "[+\\-*/%=<>!|&~^]+|[؟?][؟?.]" },
       ],
     },
     "block-comment": {

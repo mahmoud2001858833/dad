@@ -125,7 +125,7 @@ pub fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &Expr) {
             v.expr(callee);
             args.iter().for_each(|a| v.expr(&a.value));
         }
-        ExprKind::Attr { obj, .. } => v.expr(obj),
+        ExprKind::Attr { obj, .. } | ExprKind::SafeAttr { obj, .. } => v.expr(obj),
         ExprKind::Index { obj, index } => {
             v.expr(obj);
             v.expr(index);
@@ -164,7 +164,11 @@ pub fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &Expr) {
             value.iter().for_each(|e| v.expr(e));
         }
         ExprKind::Yield { value, .. } => value.iter().for_each(|e| v.expr(e)),
-        ExprKind::Await(e) => v.expr(e),
+        ExprKind::Await(e) | ExprKind::Safe(e) => v.expr(e),
+        ExprKind::Coalesce { lhs, rhs } => {
+            v.expr(lhs);
+            v.expr(rhs);
+        }
         ExprKind::Lambda(f) => walk_func(v, f),
         ExprKind::IfExpr { cond, then, else_ } => {
             v.expr(cond);

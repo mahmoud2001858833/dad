@@ -55,7 +55,10 @@ impl Parser<'_> {
             if p.at(&KwYield) {
                 return p.yield_expr();
             }
-            let then = p.binary(OR);
+            let mut then = p.binary(OR);
+            while !p.panic && p.at(&Pour) {
+                then = p.pour(then);
+            }
             if p.panic || !p.at(&KwIf) || (p.brackets > 0 && p.starts_statement(p.pos)) {
                 return then;
             }
@@ -75,6 +78,51 @@ impl Parser<'_> {
                 span,
             )
         })
+    }
+
+    /// `القيمة |> ف(ب)` هي `ف(القيمة، ب)`، و`القيمة |> ف` هي `ف(القيمة)`.
+    fn pour(&mut self, value: Expr) -> Expr {
+        self.bump();
+        let start = self.here();
+        let waits = self.at(&KwAwait).then(|| {
+            self.beyond_core(start, "البرمجة غير المتزامنة");
+            self.bump()
+        });
+        let step = self.postfix();
+        let span = value.span.to(step.span);
+        let first = Arg {
+            kind: ArgKind::Positional,
+            value,
+        };
+        let step = match step.kind {
+            ExprKind::Call { callee, mut args } => {
+                args.insert(0, first);
+                ExprKind::Call { callee, args }
+            }
+            ExprKind::Name(_) | ExprKind::Attr { .. } | ExprKind::Index { .. } => ExprKind::Call {
+                callee: Box::new(step),
+                args: vec![first],
+            },
+            ExprKind::Lambda(_) => ExprKind::Call {
+                callee: Box::new(step),
+                args: vec![first],
+            },
+            _ => {
+                if !self.panic {
+                    self.report(
+                        Diagnostic::error(ErrorCode::EXPECTED_VALUE, "بعد «|>» تأتي دالة")
+                            .label(step.span, "هذه ليست دالة ولا استدعاء دالة")
+                            .help("القيمة التي قبلها تصير أول ما يُعطى للدالة: النص |> قسم(\"،\") |> طول"),
+                    );
+                }
+                ExprKind::Error
+            }
+        };
+        let step = node(step, span);
+        match waits {
+            Some(_) => node(ExprKind::Await(Box::new(step)), span),
+            None => step,
+        }
     }
 
     /// شرط «إذا» أو «طالما»، مع كشف = بدل ==.
@@ -183,6 +231,20 @@ impl Parser<'_> {
                 );
                 continue;
             }
+            if min <= UNION && self.at(&Coalesce) {
+                self.bump();
+                // يميني الترابط، وأقوى من المقارنة: (العمر ؟؟ ٠) > ١٨
+                let rhs = self.binary(UNION);
+                let span = lhs.span.to(rhs.span);
+                lhs = node(
+                    ExprKind::Coalesce {
+                        lhs: Box::new(lhs),
+                        rhs: Box::new(rhs),
+                    },
+                    span,
+                );
+                continue;
+            }
             if min > COMPARE {
                 break;
             }
@@ -233,6 +295,7 @@ impl Parser<'_> {
 
     fn postfix(&mut self) -> Expr {
         let mut e = self.atom();
+        let mut safe = false;
         while !self.panic {
             let start = e.span;
             match self.peek() {
@@ -260,10 +323,31 @@ impl Parser<'_> {
                         start.to(name.span),
                     );
                 }
+                SafeDot => {
+                    let at = self.bump().span;
+                    self.beyond_core(at, "الوصول الآمن «؟.»");
+                    let Some(name) = self.attr_name("اسم الخاصية") else {
+                        break;
+                    };
+                    safe = true;
+                    e = node(
+                        ExprKind::SafeAttr {
+                            obj: Box::new(e),
+                            name,
+                        },
+                        start.to(name.span),
+                    );
+                }
                 _ => break,
             }
         }
-        e
+        match safe {
+            true => {
+                let span = e.span;
+                node(ExprKind::Safe(Box::new(e)), span)
+            }
+            false => e,
+        }
     }
 
     fn subscript(&mut self, obj: Expr) -> Expr {
@@ -653,6 +737,7 @@ impl Parser<'_> {
             decorators: vec![],
             is_async: false,
             generator: false,
+            in_class: false,
             doc: None,
             head,
             params,

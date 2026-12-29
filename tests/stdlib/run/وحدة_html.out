@@ -1,0 +1,99 @@
+— التهريب وفك الكيانات
+&lt;div class=&quot;أ&quot;&gt;س &amp; ص &#x27;ع&#x27;&lt;/div&gt;
+أ &lt; ب &amp; "ج"
+أ < ب &   ضاد € � © —
+بلا فاصلة: & < © A B
+— المقطّع اللفظي (HTML5)
+١٣
+doctype html
+تعليق  تعليق 
+ 
+p {"id": "p1"، "class": "أ ب"، "disabled": ""، "data-x": "?a=1&copy=2"}
+1 < 2
+إذا أ < ب &amp; "</scr"
+أ & <b>ب</b>
+— باني الشجرة والإغلاق الضمني وتداخل الوسوم
+<p>أول</p><p>ثان</p><div>ثالث</div>
+<ul><li>١</li><li>٢<ul><li>٢٫١</li><li>٢٫٢</li></ul></li><li>٣</li></ul>
+<table><tr><th>الاسم</th><th>العمر</th></tr><tr><td>ليلى</td><td>٢٠</td></tr></table>
+<dl><dt>ضاد</dt><dd>لغة</dd><dt>html</dt><dd>ترميز</dd></dl>
+<select><option value="1">أ</option><option value="2" selected="">ب</option></select>
+<p>سطر<br>آخر</p><hr><img src="a.png" alt="صورة">
+<b><i>مرحبا</i></b><i> بك</i>
+<b></b><p><b>أ</b> ب</p>
+— صنف عنصر والعمليات على الشجرة
+عنصر section صح
+["بطاقة"، "بارزة"] صح خطأ
+main بديل
+بطاقة صح خطأ
+أهلاً بضاد | أهلاً  بضاد
+<p data-lang="ar-SA">أهلاً <strong>بضاد</strong></p>
+<section id="main" class="بطاقة   بارزة"><p data-lang="ar-SA">أهلاً <strong>بضاد</strong></p></section>
+١ ١ ٣
+صح صح صح
+صح صح ٠
+<section id="main" class="بطاقة   بارزة">
+  <p data-lang="ar-SA">أهلاً <strong>بضاد</strong></p>
+</section>
+— محددات CSS
+عنوان
+["أول"، "ثان"]
+["أول"]
+["أول"، "ثان"]
+["عنوان"، "١"، "٤"]
+["١"، "٣"]
+["٢"، "٤"]
+["١"، "٢"]
+["٤"]
+["٢"، "٣"]
+h2
+أول
+أول
+أول
+span
+صح
+خطأ
+— استخراج الروابط والجداول والنماذج والبيانات الوصفية والمقالة
+https://example.com/docs/start | البداية | بداية
+https://example.com/blog/about.html | عنّا | 
+https://example.com/blog/2026/post.html?p=2 | صفحة ٢ | 
+https://example.com/blog/2026/post.html#top | أعلى | 
+https://other.org/x | خارجي | 
+[[["البند"، "القيم"، "القيم"]، ["أ"، "١"، "٢"]، ["أ"، "٣"، "٤"]]]
+https://example.com/auth POST ٥
+user صح
+صح مرحبا
+a ٢
+submit دخول
+دليل ضاد ar utf-8 تعلم ضاد
+https://example.com/dad {"title": "ضاد"، "type": "article"}
+مقدمة في ضاد
+
+لغة ضاد لغة برمجة عربية حديثة، تجمع بين الوضوح والقوة في آنٍ واحد.
+
+تسهّل بناء الأدوات وتحليل البيانات بأسلوب مألوف وواضح.
+— التنظيف الآمن ضد XSS (نظف)
+<p>أهلاً <b>بكم</b></p>
+ipt&gt;alert(1)ipt&gt;
+<p>آمن</p>
+
+<a>١</a><a>٢</a>
+<a>٣</a>
+<a>بيانات</a><img>
+<div>نص</div>
+<img src="ok.png">
+<a href="https://example.com" title="x&gt;&lt;script&gt;alert(1)&lt;/script&gt;"></a>
+<p>س</p>رابط
+— معالجة الأخطاء والحدود
+عمق تداخل HTML تجاوز الحد الأقصى (٣)
+طول نص HTML (٢٠) يتجاوز الحد الأقصى (١٠)
+عدد عقد HTML تجاوز الحد الأقصى (٤)
+عدد رموز HTML تجاوز الحد الأقصى (٢)
+اسم وسم HTML غير صالح: «div><script>»
+العنصر الفارغ «br» لا يقبل أبناء
+محدد CSS غير مكتمل بعد الرابط «>»
+شبه فئة CSS غير مدعوم «:unknown» عند الموضع ٣
+«هرب» تنتظر في «النص» قيمة من نوع نص، لا صحيح
+لا يمكن إضافة العنصر ابناً لنفسه
+— كيانات HTML4 كلها
+ℵ ♠ ϑ ‌| ˜ € &hat;

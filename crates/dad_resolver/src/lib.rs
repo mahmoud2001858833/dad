@@ -387,12 +387,26 @@ impl Resolver<'_> {
         self.facts.uses.push((name, target));
     }
 
-    /// أسماء الأصناف في التلميحات. لا أثر لها على التنفيذ، ولا يُبلَّغ هنا عن المجهول منها.
-    fn hint(&mut self, t: &TypeExpr) {
-        if self.cx.index {
-            t.name.iter().for_each(|n| self.used_at(*n));
-            t.args.iter().for_each(|a| self.hint(a));
+    /// أسماء الأنواع المكتوبة. لا يُبلَّغ هنا عن المجهول منها، فهو من عمل `dad check`.
+    fn hint(&mut self, t: &mut TypeExpr) {
+        if let Some(n) = &mut t.name {
+            match self.find(n.sym) {
+                Some(Found::Global(g)) => n.res = Res::Global(g.slot),
+                // صنف معرّف داخل دالة أو كتلة: لا نتحقق منه وقت التشغيل.
+                Some(Found::Local { .. } | Found::IsMain) => {}
+                Some(Found::Builtin(i)) => {
+                    t.basic = Basic::named(self.cx.names.resolve(n.sym));
+                    if t.basic.is_none() {
+                        n.res = Res::Builtin(i);
+                    }
+                }
+                None => t.basic = Basic::named(self.cx.names.resolve(n.sym)),
+            }
+            if self.cx.index {
+                self.used_at(*n);
+            }
         }
+        t.args.iter_mut().for_each(|a| self.hint(a));
     }
 
     fn within(&mut self, start: Span, end: Option<Span>) {
@@ -606,7 +620,7 @@ impl Resolver<'_> {
             StmtKind::VarDecl {
                 name, value, ty, ..
             } => {
-                ty.iter().for_each(|t| self.hint(t));
+                ty.iter_mut().for_each(|t| self.hint(t));
                 self.expr(value);
                 self.place(name);
             }
@@ -875,9 +889,9 @@ impl Resolver<'_> {
     // ───── الدوال والأصناف ─────
 
     fn func(&mut self, f: &mut FuncDecl, method: bool) {
-        for t in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(&f.ret) {
-            self.hint(t);
-        }
+        let given = f.params.iter_mut().filter_map(|p| p.ty.as_mut());
+        given.chain(&mut f.ret).for_each(|t| self.hint(t));
+        f.in_class = !self.members.is_empty();
         self.functions.push(Declared::default());
         self.method.push(method);
         let mut given: Vec<(&mut Ident, Kind)> = f
@@ -940,7 +954,7 @@ impl Resolver<'_> {
             }
             match &mut s.kind {
                 StmtKind::VarDecl { value, ty, .. } => {
-                    ty.iter().for_each(|t| self.hint(t));
+                    ty.iter_mut().for_each(|t| self.hint(t));
                     self.expr(value);
                 }
                 StmtKind::FuncDecl(f) => {
@@ -1049,7 +1063,12 @@ impl Resolver<'_> {
                 }
                 args.iter_mut().for_each(|a| self.expr(&mut a.value));
             }
-            ExprKind::Attr { obj, .. } => self.expr(obj),
+            ExprKind::Attr { obj, .. } | ExprKind::SafeAttr { obj, .. } => self.expr(obj),
+            ExprKind::Safe(e) => self.expr(e),
+            ExprKind::Coalesce { lhs, rhs } => {
+                self.expr(lhs);
+                self.expr(rhs);
+            }
             ExprKind::Index { obj, index } => {
                 self.expr(obj);
                 self.expr(index);

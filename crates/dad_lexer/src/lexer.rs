@@ -160,7 +160,7 @@ impl Lexer<'_> {
             .map(|t| &t.kind)
             .find(|k| !k.is_comment());
         let ends_statement = last.is_some_and(|k| *k != TokenKind::Newline && !k.continues_line());
-        if !in_brackets && ends_statement {
+        if !in_brackets && ends_statement && !self.pours_next() {
             let span = self.span(start);
             self.tokens.push(Token {
                 kind: TokenKind::Newline,
@@ -169,6 +169,13 @@ impl Lexer<'_> {
             });
         }
         self.at_line_start = true;
+    }
+
+    /// هل يبدأ السطر التالي بـ `|>`؟ عندها الجملة لم تنته. نتجاوز الأسطر الفارغة والتعليقات.
+    fn pours_next(&self) -> bool {
+        let lines = self.src[self.pos..].lines().map(str::trim_start);
+        let mut code = lines.skip_while(|l| l.is_empty() || l.starts_with('#'));
+        code.next().is_some_and(|l| l.starts_with("|>"))
     }
 
     /// أدنى نص مفتوح لا يجوز أن يمتد على أكثر من سطر.
@@ -761,6 +768,11 @@ impl Lexer<'_> {
             ("*=", StarEq),
             ("/=", SlashEq),
             ("%=", PercentEq),
+            ("؟؟", Coalesce),
+            ("??", Coalesce),
+            ("؟.", SafeDot),
+            ("?.", SafeDot),
+            ("|>", Pour),
             ("->", Arrow),
             ("=>", FatArrow),
             ("+", Plus),
@@ -859,7 +871,9 @@ impl Lexer<'_> {
             (None, '٫') => {
                 d.help("الفاصلة العشرية تأتي بين رقمين، مثل ٣٫١٤. ولفصل العناصر استخدم ،")
             }
-            (None, '؟' | '?') => d.help("ضع علامات الترقيم داخل نص، مثل: \"كيف حالك؟\""),
+            (None, '؟' | '?') => d
+                .help("ضع علامات الترقيم داخل نص، مثل: \"كيف حالك؟\"")
+                .help("ولقيمة قد تكون «عدم»: القيمة؟.الخاصية أو القيمة ؟؟ البديل"),
             _ => d.help("احذفه، أو ضعه داخل علامتي تنصيص إن كان جزءاً من نص"),
         };
         self.report(d);

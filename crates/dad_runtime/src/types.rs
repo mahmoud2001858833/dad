@@ -32,6 +32,8 @@ pub struct Syms {
     pub get: Symbol,
     pub set: Symbol,
     pub neg: Symbol,
+    /// متغير صنف يسمح بإضافة حقول من خارجه.
+    pub free: Symbol,
 }
 
 impl Syms {
@@ -56,6 +58,7 @@ impl Syms {
             cause: s("السبب"),
             context: s("السياق"),
             kind: s("النوع"),
+            free: s("حقول_حرة"),
             // أسماء العوامل كما يسجلها المحلل النحوي.
             eq: names.intern("عامل =="),
             ne: names.intern("عامل !="),

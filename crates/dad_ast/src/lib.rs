@@ -161,6 +161,8 @@ pub struct FuncDecl {
     pub is_async: bool,
     /// فيها «أنتج»، فاستدعاؤها يرجع مولداً. يحسبه المحلل الدلالي.
     pub generator: bool,
+    /// مكتوبة داخل صنف، ولو في دالة داخل دالته. يحسبه المحلل الدلالي.
+    pub in_class: bool,
     /// تعليقات ## التي تسبق الدالة.
     pub doc: Option<String>,
     /// من بداية التعريف إلى نهاية رأسه.
@@ -413,11 +415,57 @@ pub struct Pattern {
     pub span: Span,
 }
 
-/// تلميح نوع. لا يؤثر على التنفيذ.
+/// نوع مدمج يُكتب باسمه في التلميح.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Basic {
+    Any,
+    Int,
+    Float,
+    /// صحيح أو عشري.
+    Number,
+    Str,
+    Bytes,
+    Bool,
+    Range,
+    List,
+    Set,
+    Iter,
+    Dict,
+    Tuple,
+    /// اختياري[ن]
+    Optional,
+}
+
+impl Basic {
+    /// `plain` الاسم بشكله المطبَّع.
+    pub fn named(plain: &str) -> Option<Basic> {
+        Some(match plain {
+            "اي" => Basic::Any,
+            "صحيح" => Basic::Int,
+            "عشري" => Basic::Float,
+            "عدد" => Basic::Number,
+            "نص" => Basic::Str,
+            "بايتات" => Basic::Bytes,
+            "منطقي" => Basic::Bool,
+            "مدي" => Basic::Range,
+            "قائمة" => Basic::List,
+            "مجموعة" => Basic::Set,
+            "مكرر" => Basic::Iter,
+            "قاموس" => Basic::Dict,
+            "صف" => Basic::Tuple,
+            "اختياري" => Basic::Optional,
+            _ => return None,
+        })
+    }
+}
+
+/// نوع مكتوب. القيمة التي تُعطى للدالة أو ترجع منها تُقارن به وقت التشغيل.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypeExpr {
     /// None يعني النوع «عدم»، أو الاتحاد إن كان `union`.
     pub name: Option<Ident>,
+    /// الاسم نوع مدمج لم يحجبه اسم آخر. يحسبه المحلل الدلالي.
+    pub basic: Option<Basic>,
     /// أ | ب: كل طرف في `args`.
     pub union: bool,
     pub args: Vec<TypeExpr>,
@@ -498,6 +546,18 @@ pub enum ExprKind {
     },
     /// انتظر عملية
     Await(Box<Expr>),
+    /// أ ؟؟ ب: قيمة أ إن لم تكن عدماً، وإلا ب.
+    Coalesce {
+        lhs: Box<Expr>,
+        rhs: Box<Expr>,
+    },
+    /// أ؟.س: خاصية من قيمة قد تكون عدماً. لا تأتي إلا داخل `Safe`.
+    SafeAttr {
+        obj: Box<Expr>,
+        name: Ident,
+    },
+    /// السلسلة التي فيها `؟.` كاملة: أول عدم قبل `؟.` ينهيها، وناتجها عدم.
+    Safe(Box<Expr>),
     /// تعبير فيه خطأ نحوي سُجّل له تشخيص.
     Error,
 }

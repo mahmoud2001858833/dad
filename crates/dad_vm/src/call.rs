@@ -4,9 +4,9 @@ use crate::Vm;
 use dad_bytecode::{ArgKind, FuncKind, Op};
 use dad_runtime::{
     is_foreign, Args, Body, Class, Code, Eval, Frame, FrameKind, Func, Function, Gc, NativeFn,
-    Spans, Up, Upvalue, Value,
+    Spans, Up, Upvalue, Value, Writer,
 };
-use dad_span::Span;
+use dad_span::{Span, Symbol};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -55,25 +55,38 @@ impl Vm<'_> {
                         }
                         None => first,
                     };
-                    self.enter_function(f, base, at, kind, site.span, true, |vm, f, base| {
-                        // القيم لا تطابق المعاملات واحداً لواحد: نوزعها كما يوزعها المفسّر الشجري.
-                        let mut values = vm.values_from(first);
-                        let this = match base == first {
-                            true => Value::Unset,
-                            false => vm.take(base),
-                        };
-                        let a = Args {
-                            span: site.span,
-                            name: site.callee,
-                            this,
-                            positional: &values,
-                            spans: Spans::Site(&site.args),
-                            named: &[],
-                        };
-                        let bound = vm.fill(f, &a, base);
-                        vm.recycle(&mut values);
-                        bound
-                    })?;
+                    self.enter_function(
+                        f,
+                        base,
+                        at,
+                        kind,
+                        site.span,
+                        true,
+                        |vm, f, base| {
+                            // القيم لا تطابق المعاملات واحداً لواحد: نوزعها كما يوزعها المفسّر الشجري.
+                            let mut values = vm.values_from(first);
+                            let this = match base == first {
+                                true => Value::Unset,
+                                false => vm.take(base),
+                            };
+                            let a = Args {
+                                span: site.span,
+                                name: site.callee,
+                                this,
+                                positional: &values,
+                                spans: Spans::Site(&site.args),
+                                named: &[],
+                            };
+                            let bound = vm.fill(f, &a, base);
+                            vm.recycle(&mut values);
+                            bound
+                        },
+                        |i, _| {
+                            let i = i.checked_sub(first - base);
+                            let arg = i.and_then(|i| site.args.get(i));
+                            arg.map_or(site.span, |a| a.span)
+                        },
+                    )?;
                     return Ok(Next::Entered);
                 }
                 Value::Native(f) => {
@@ -277,9 +290,9 @@ impl Vm<'_> {
             }
             self.vm.stack.extend_from_slice(a.positional);
         }
-        let entered = self.enter_function(f, base, ret, kind, a.span, ordered, |vm, f, base| {
-            vm.fill(f, a, base)
-        });
+        let slow = |vm: &mut Self, f: &Function, base: usize| vm.fill(f, a, base);
+        let place = |i: usize, name| a.place(i, name);
+        let entered = self.enter_function(f, base, ret, kind, a.span, ordered, slow, place);
         if entered.is_err() {
             self.vm.stack.truncate(base);
         }
@@ -287,7 +300,7 @@ impl Vm<'_> {
     }
 
     /// `base` أول خانة، والقيم التي أُعطيت بعدها إلى نهاية المكدس. `slow` توزعها إن لم تكن
-    /// في أماكنها، و`ordered` أنها كلها بلا أسماء.
+    /// في أماكنها، و`ordered` أنها كلها بلا أسماء، و`place` مكان ما أُعطي لمعامل.
     #[allow(clippy::too_many_arguments)]
     fn enter_function(
         &mut self,
@@ -298,6 +311,7 @@ impl Vm<'_> {
         span: Span,
         ordered: bool,
         slow: impl FnOnce(&mut Self, &Function, usize) -> Eval<usize>,
+        place: impl Fn(usize, Symbol) -> Span,
     ) -> Eval<()> {
         if self.attention() {
             self.step(span)?;
@@ -316,6 +330,9 @@ impl Vm<'_> {
             self.vm.stack.resize(base + code.num_locals, Value::Unset);
         } else {
             ip = slow(self, &function, base)?;
+        }
+        if function.info.typed {
+            self.check_given(&function, &self.vm.stack[base..], place)?;
         }
         self.calls += 1;
         self.vm.frames.push(Frame {
@@ -358,6 +375,12 @@ impl Vm<'_> {
             return None;
         }
         Some((this, f.owner?))
+    }
+
+    /// من يُسند إلى حقل الآن؟
+    pub fn writer(&self) -> Writer {
+        let f = self.vm.frames.last().and_then(|f| f.func);
+        f.map_or(Writer::default(), |f| Writer::of(&f.get()))
     }
 
     // ───── قوائم القيم ─────

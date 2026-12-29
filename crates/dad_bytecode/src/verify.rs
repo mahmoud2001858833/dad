@@ -61,7 +61,13 @@ pub fn stack_effect(code: &CodeObject, op: Op, arg: u32) -> Effect {
         Neg | Pos | Not | CheckBool | CheckBound | SpreadList | SpreadDict | GetAttr | GetSuper
         | Show | GetIter | MakeError | MakeCause | MatchError | MakeMethod | MakeOwned
         | CheckIter | Yield | GetSource | GetAwait | GetAsyncIter | MatchLen | MatchDict
-        | MatchAttr => same(1, 0),
+        | CheckReturn | JumpIfNull | MatchAttr => same(1, 0),
+        MatchFail => same(1, -1),
+        JumpIfValueOrPop => Effect {
+            needs: 1,
+            next: -1,
+            jump: 0,
+        },
         SendNext | YieldFrom => same(2, 0),
         MatchKey | MatchClass | MatchPosition => same(2, -1),
         MatchRest => same(arg.saturating_add(1), -n),

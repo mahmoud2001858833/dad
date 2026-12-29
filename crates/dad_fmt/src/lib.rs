@@ -103,6 +103,8 @@ impl Speller<'_> {
             }
             TokenKind::Int(_) | TokenKind::Float(_) => self.number(raw),
             TokenKind::Comma => "،".to_owned(),
+            TokenKind::SafeDot => "؟.".to_owned(),
+            TokenKind::Coalesce => "؟؟".to_owned(),
             TokenKind::Comment | TokenKind::DocComment => comment(raw),
             _ => raw.to_owned(),
         }

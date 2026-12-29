@@ -1,7 +1,7 @@
 //! كائن الشيفرة: ناتج ترجمة دالة أو وحدة.
 
-use crate::{Op, Operand};
-use dad_ast::{FuncDecl, ModuleId, ParamKind};
+use crate::{Op, Operand, TypeSpec};
+use dad_ast::{Expr, ExprKind, FuncDecl, IntLit, ModuleId, ParamKind, StrPart, UnOp};
 use dad_span::{Span, Symbol};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +82,29 @@ pub struct FuncInfo {
     /// يغيّره المزخرف: ينشئ دالة أخرى بالشيفرة نفسها.
     pub kind: FuncKind,
     pub flow: Flow,
+    /// النوع المكتوب بعد `->`، إن كان يمنع شيئاً. غائب في المولدات.
+    pub ret: Option<TypeSpec>,
+    /// لأحد معاملاتها نوع مكتوب يمنع شيئاً.
+    pub typed: bool,
+    /// مكتوبة داخل صنف، ولو في دالة داخل دالته.
+    pub in_class: bool,
+}
+
+/// لا يفحص هذه الدالة شيء من رأسها، كالوحدة والتعبير الكسول.
+impl Default for FuncInfo {
+    fn default() -> FuncInfo {
+        FuncInfo {
+            name: None,
+            head: Span::new(dad_span::FileId(0), 0, 0),
+            doc: None,
+            params: vec![],
+            kind: FuncKind::Normal,
+            flow: Flow::Normal,
+            ret: None,
+            typed: false,
+            in_class: false,
+        }
+    }
 }
 
 impl FuncInfo {
@@ -90,12 +113,28 @@ impl FuncInfo {
             name: p.name.sym,
             kind: p.kind,
             default: p.default.as_ref().map(|d| d.span),
+            plain: p.default.as_ref().and_then(Plain::of),
+            ty: p
+                .ty
+                .as_ref()
+                .filter(|_| p.kind == ParamKind::Normal)
+                .map(|t| TypeSpec::of_param(t, p.default.as_ref())),
         });
+        let params: Vec<_> = params.collect();
+        let strict = |t: &TypeSpec| !t.is_open();
         FuncInfo {
             name: f.name.map(|n| n.sym),
             head: f.head,
             doc: f.doc.clone(),
-            params: params.collect(),
+            typed: params.iter().any(|p| p.ty.as_ref().is_some_and(strict)),
+            ret: f
+                .ret
+                .as_ref()
+                .filter(|_| !f.generator)
+                .map(TypeSpec::of)
+                .filter(strict),
+            in_class: f.in_class,
+            params,
             kind: FuncKind::Normal,
             flow: match (f.is_async, f.generator) {
                 (true, _) => Flow::Async,
@@ -106,12 +145,55 @@ impl FuncInfo {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ParamInfo {
     pub name: Symbol,
     pub kind: ParamKind,
     /// مكان القيمة الافتراضية إن وُجدت.
     pub default: Option<Span>,
+    /// القيمة الافتراضية نفسها، إن كانت مكتوبة كما هي بلا حساب.
+    pub plain: Option<Plain>,
+    /// النوع المكتوب. غائب عما يجمع الباقي بنجمة.
+    pub ty: Option<TypeSpec>,
+}
+
+/// قيمة افتراضية تُعرف دون تشغيل شيء.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Plain {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    EmptyList,
+    EmptyDict,
+}
+
+impl Plain {
+    pub fn of(e: &Expr) -> Option<Plain> {
+        Some(match &e.kind {
+            ExprKind::Null => Plain::Null,
+            ExprKind::Bool(b) => Plain::Bool(*b),
+            ExprKind::Int(IntLit::Small(n)) => Plain::Int(*n),
+            ExprKind::Float(n) => Plain::Float(*n),
+            ExprKind::Str(parts) => match &parts[..] {
+                [] => Plain::Str(String::new()),
+                [StrPart::Text(t)] => Plain::Str(t.to_string()),
+                _ => return None,
+            },
+            ExprKind::List(all) if all.is_empty() => Plain::EmptyList,
+            ExprKind::Dict(all) if all.is_empty() => Plain::EmptyDict,
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                expr,
+            } => match Plain::of(expr)? {
+                Plain::Int(n) => Plain::Int(n.checked_neg()?),
+                Plain::Float(n) => Plain::Float(-n),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
 }
 
 /// من أين تأتي القيمة الملتقطة عند إنشاء الدالة.
@@ -178,10 +260,17 @@ pub enum Failure {
     SuperArgs,
     /// تعبير تداخله أعمق من المسموح.
     TooDeep,
+    /// دالة كُتب أنها ترجع قيمة، ووصلت إلى آخرها بلا «أرجع».
+    NoReturn,
 }
 
 impl Failure {
-    pub const ALL: [Failure; 3] = [Failure::BareSuper, Failure::SuperArgs, Failure::TooDeep];
+    pub const ALL: [Failure; 4] = [
+        Failure::BareSuper,
+        Failure::SuperArgs,
+        Failure::TooDeep,
+        Failure::NoReturn,
+    ];
 }
 
 /// نطاق تعليمات محمي. عند خطأ داخله يُقتطع المكدس إلى `depth` ثم يُعمل بـ `action`.

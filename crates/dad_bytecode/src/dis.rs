@@ -124,6 +124,7 @@ impl Cx<'_> {
                 Failure::BareSuper => "الأصل وحدها",
                 Failure::SuperArgs => "الأصل بقيمة",
                 Failure::TooDeep => "تداخل عميق",
+                Failure::NoReturn => "انتهت بلا أرجع",
             }
             .to_owned(),
             _ => return None,

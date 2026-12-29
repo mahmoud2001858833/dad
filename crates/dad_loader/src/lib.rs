@@ -88,6 +88,7 @@ pub const STD: &[(&str, &str)] = &[
     ("تعمية", include_str!("../../../std/تعمية.dad")),
     ("ذكاء", include_str!("../../../std/ذكاء.dad")),
     ("ذكاء_محلي", include_str!("../../../std/ذكاء_محلي.dad")),
+    ("ذكي", include_str!("../../../std/ذكي.dad")),
     ("موترات", include_str!("../../../std/موترات.dad")),
     ("شبكات_عصبية", include_str!("../../../std/شبكات_عصبية.dad")),
     ("نماذج_لغة", include_str!("../../../std/نماذج_لغة.dad")),
@@ -116,6 +117,28 @@ pub const STD: &[(&str, &str)] = &[
     ("فضاء", include_str!("../../../std/فضاء.dad")),
     ("مواعيد", include_str!("../../../std/مواعيد.dad")),
     ("markdown", include_str!("../../../std/markdown.dad")),
+    ("yaml", include_str!("../../../std/yaml.dad")),
+    ("إكسل", include_str!("../../../std/إكسل.dad")),
+    ("html", include_str!("../../../std/html.dad")),
+    ("باركود", include_str!("../../../std/باركود.dad")),
+    ("جبر", include_str!("../../../std/جبر.dad")),
+    ("أحياء", include_str!("../../../std/أحياء.dad")),
+    ("توطين", include_str!("../../../std/توطين.dad")),
+    ("إنشاءات", include_str!("../../../std/إنشاءات.dad")),
+    ("محللات", include_str!("../../../std/محللات.dad")),
+    ("توصيات", include_str!("../../../std/توصيات.dad")),
+    ("وكلاء", include_str!("../../../std/وكلاء.dad")),
+    ("رؤية", include_str!("../../../std/رؤية.dad")),
+    (
+        "دوائر_كهربائية",
+        include_str!("../../../std/دوائر_كهربائية.dad"),
+    ),
+    (
+        "بريد_إلكتروني",
+        include_str!("../../../std/بريد_إلكتروني.dad"),
+    ),
+    ("تحكم", include_str!("../../../std/تحكم.dad")),
+    ("تنقيب", include_str!("../../../std/تنقيب.dad")),
 ];
 
 /// وحدة مكتوبة بـ Rust: اسمها، وأسماء ما فيها.
