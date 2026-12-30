@@ -966,6 +966,42 @@ mod module {
         done(cx, Tensor::of(shape, all))
     }
 
+    // أعمق ما نقرؤه هنا. قائمة تحوي نفسها لا قاع لها.
+    const DEEPEST: usize = 16;
+
+    // يجمع أعداد قوائم متداخلة ويرجع شكلها، أو لا شيء إن كان فيها غير ذلك.
+    fn flatten(v: &Value, out: &mut Vec<f64>, depth: usize) -> Option<Vec<usize>> {
+        match v {
+            Value::Int(n) => out.push(*n as f64),
+            Value::Float(x) => out.push(*x),
+            Value::List(all) if depth < DEEPEST => {
+                let all = all.data.borrow();
+                let mut inner = None;
+                for v in all.iter() {
+                    let shape = flatten(v, out, depth + 1)?;
+                    if *inner.get_or_insert_with(|| shape.clone()) != shape {
+                        return None;
+                    }
+                }
+                let mut shape = inner.unwrap_or_default();
+                shape.insert(0, all.len());
+                return Some(shape);
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    /// موتر من عدد أو قوائم أعداد متساوية الطول، أو عدم إن كان فيها غير ذلك فتقرؤها «_سطح» وتشرح الخطأ.
+    #[dad_function("_من_قوائم")]
+    fn of_lists(cx: &mut Cx, #[ar("القيم")] v: Value) -> Eval<Option<Value>> {
+        let mut out = Vec::new();
+        let Some(shape) = flatten(&v, &mut out, 0) else {
+            return Ok(None);
+        };
+        done(cx, Tensor::of(shape, out)).map(Some)
+    }
+
     /// موتر كل عناصره قيمة واحدة.
     #[dad_function("_املأ")]
     fn filled(
