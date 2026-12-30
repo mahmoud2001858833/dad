@@ -383,6 +383,106 @@ pub fn product(a: &Tensor, b: &Tensor, flip_a: bool, flip_b: bool) -> Made<Tenso
     Ok(Tensor::new(shape, out))
 }
 
+/// يحل `a · x = b` في مكانه بحذف غاوس، ويبقى الحل في `b`. لا حل واحداً إن رجع `false`.
+fn solve_one(a: &mut [f64], b: &mut [f64], n: usize, m: usize) -> bool {
+    // ما هو أصغر من هذا بقايا تقريب، لا عدد.
+    let most = a.iter().fold(0.0f64, |most, x| most.max(x.abs()));
+    let least = most * f64::EPSILON * n as f64;
+    for i in 0..n {
+        let mut best = i;
+        for r in i + 1..n {
+            if a[r * n + i].abs() > a[best * n + i].abs() {
+                best = r;
+            }
+        }
+        if best != i {
+            let (up, down) = a.split_at_mut(best * n);
+            up[i * n..(i + 1) * n].swap_with_slice(&mut down[..n]);
+            let (up, down) = b.split_at_mut(best * m);
+            up[i * m..(i + 1) * m].swap_with_slice(&mut down[..m]);
+        }
+        let lead = a[i * n + i];
+        // وما ليس عدداً لا يكون محوراً أيضاً.
+        if lead.is_nan() || lead.is_infinite() || lead.abs() <= least {
+            return false;
+        }
+        let (up, down) = a.split_at_mut((i + 1) * n);
+        let row = &up[i * n + i + 1..];
+        let (solved, left) = b.split_at_mut((i + 1) * m);
+        let from = &solved[i * m..];
+        for (r, line) in down.chunks_exact_mut(n).enumerate() {
+            let by = line[i] / lead;
+            if by == 0.0 {
+                continue;
+            }
+            for (x, y) in line[i + 1..].iter_mut().zip(row) {
+                *x -= by * y;
+            }
+            for (x, y) in left[r * m..(r + 1) * m].iter_mut().zip(from) {
+                *x -= by * y;
+            }
+        }
+    }
+    for i in (0..n).rev() {
+        let (up, down) = b.split_at_mut((i + 1) * m);
+        let to = &mut up[i * m..];
+        for r in i + 1..n {
+            let by = a[i * n + r];
+            for (x, y) in to.iter_mut().zip(&down[(r - i - 1) * m..(r - i) * m]) {
+                *x -= by * y;
+            }
+        }
+        for x in to {
+            *x /= a[i * n + i];
+        }
+    }
+    true
+}
+
+/// يحل جمل المعادلات `a · x = b`، وبغير `b` يعطي مقلوب `a`. ما قبل آخر محورين دفعات.
+/// ولا ناتج إن لم يكن لواحدة منها حل واحد.
+pub fn solved(a: &Tensor, b: Option<&Tensor>) -> Made<Option<Tensor>> {
+    let (outer, n) = match a.shape.as_slice() {
+        [outer @ .., n, k] if n == k => (outer, *n),
+        _ => {
+            return Err(format!("تلزم مصفوفة مربعة، لا {}", shown(&a.shape)));
+        }
+    };
+    let (shape, m) = match b {
+        None => (a.shape.clone(), n),
+        Some(b) => match b.shape.as_slice() {
+            [same @ .., k, m] if same == outer && *k == n => (b.shape.clone(), *m),
+            _ => {
+                return Err(format!(
+                    "الثوابت {} لا تناسب المعادلات {}",
+                    shown(&b.shape),
+                    shown(&a.shape)
+                ));
+            }
+        },
+    };
+    let mut left = a.data.to_vec();
+    let mut out = match b {
+        Some(b) => b.data.to_vec(),
+        None => {
+            let mut out = vec![0.0; a.data.len()];
+            for one in out.chunks_exact_mut((n * n).max(1)) {
+                one.iter_mut().step_by(n + 1).for_each(|x| *x = 1.0);
+            }
+            out
+        }
+    };
+    if n > 0 && m > 0 {
+        let systems = left.chunks_exact_mut(n * n);
+        for (a, b) in systems.zip(out.chunks_exact_mut(n * m)) {
+            if !solve_one(a, b, n, m) {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(Tensor::new(shape, out)))
+}
+
 /// يضم محوراً كاملاً: `start` ثم `f` على عناصره، ثم `end` بعددها.
 pub fn folded(
     a: &Tensor,
@@ -1008,6 +1108,7 @@ mod module {
             "إشارة" => a.map(|x| if x == 0.0 { 0.0 } else { x.signum() }),
             "جيب" => a.map(f64::sin),
             "جتا" => a.map(f64::cos),
+            "ظل_عكسي" => a.map(f64::atan),
             "ظل_زائدي" => a.map(f64::tanh),
             "سيني" => a.map(sigmoid),
             "جيلو" => a.map(super::gelu),
@@ -1030,6 +1131,15 @@ mod module {
     ) -> Eval<Value> {
         let (a, b) = (get(cx, a)?, get(cx, b)?);
         done(cx, super::product(&a, &b, flip_a, flip_b))
+    }
+
+    /// حل جملة معادلات، أو مقلوب مصفوفتها إن لم تُعطَ الثوابت. وعدم إن لم يكن لها حل واحد.
+    #[dad_function("_حل")]
+    fn solve(cx: &mut Cx, #[ar("أ")] a: H, #[ar("ب")] b: Option<H>) -> Eval<Value> {
+        let a = get(cx, a)?;
+        let b = b.map(|b| get(cx, b)).transpose()?;
+        let made = fits(cx, super::solved(&a, b.as_ref()))?;
+        Ok(made.map_or(Value::Null, |t| give(cx, t)))
     }
 
     /// يضم محوراً: "مجموع" أو "أكبر" أو "موقع".
