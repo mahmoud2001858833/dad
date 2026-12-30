@@ -374,6 +374,7 @@ macro_rules! give_tuple {
 give_tuple!(A B);
 give_tuple!(A B C);
 give_tuple!(A B C D);
+give_tuple!(A B C D E);
 give_tuple!(A B C D E F G);
 
 /// رأس الدالة وشرحها كما تعرضهما مساعدة().

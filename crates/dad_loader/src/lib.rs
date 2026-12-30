@@ -19,6 +19,49 @@ use std::rc::Rc;
 
 const STD_DIR: &str = "<المكتبة القياسية>";
 
+/// اسم وحدة قياسية كما يُستورد: «طابعات/بامبو_A1_mini» هو طابعات.بامبو_A1_mini، وملف الحزمة هو الحزمة نفسها.
+pub fn std_name(file: &str) -> String {
+    let name = file.strip_suffix(PACKAGE).unwrap_or(file);
+    name.replace('/', ".")
+}
+
+const PACKAGE: &str = "/__وحدة__";
+
+/// رقم وحدة قياسية باسمها المطبّع. `inside` مجلد حزمة قياسية، أو لا شيء لما يُستورد وحده.
+fn standard(wanted: &str, inside: Option<&Path>) -> Option<usize> {
+    let package = match inside {
+        Some(dir) => Some(dir.strip_prefix(STD_DIR).ok()?.to_str()?),
+        None => None,
+    };
+    STD.iter().position(|(file, _)| {
+        let name = file.strip_suffix(PACKAGE).unwrap_or(file);
+        let name = match package {
+            Some(p) => name.strip_prefix(p).and_then(|n| n.strip_prefix('/')),
+            None => Some(name),
+        };
+        name.is_some_and(|n| !n.contains('/') && normalize_ident(n) == wanted)
+    })
+}
+
+/// أسماء ما في حزمة قياسية.
+fn std_inside(package: &str) -> Vec<String> {
+    let package = normalize_ident(package);
+    let inner = |(file, _): &(&str, &str)| {
+        let (p, name) = file.split_once('/')?;
+        let shown = normalize_ident(p) == package && !file.ends_with(PACKAGE);
+        (shown && !name.starts_with('_')).then(|| name.to_owned())
+    };
+    STD.iter().filter_map(inner).collect()
+}
+
+/// وحدة داخل حزمة: من القرص، أو من المكتبة القياسية إن كانت الحزمة منها.
+fn within(dir: &Path, wanted: &str) -> Found {
+    match dir.starts_with(STD_DIR) {
+        true => standard(wanted, Some(dir)).map_or(Found::Nothing, Found::Std),
+        false => find::in_dir(dir, wanted),
+    }
+}
+
 /// هل هذا الملف من المكتبة القياسية؟
 pub fn is_std(name: &str) -> bool {
     name.starts_with(STD_DIR)
@@ -115,6 +158,417 @@ pub const STD: &[(&str, &str)] = &[
     ("ini", include_str!("../../../std/ini.dad")),
     ("صوت", include_str!("../../../std/صوت.dad")),
     ("فضاء", include_str!("../../../std/فضاء.dad")),
+    ("مشهد", include_str!("../../../std/مشهد.dad")),
+    ("رسم_مسطح", include_str!("../../../std/رسم_مسطح.dad")),
+    ("مجسمات", include_str!("../../../std/مجسمات.dad")),
+    ("منحنيات", include_str!("../../../std/منحنيات.dad")),
+    ("بثق", include_str!("../../../std/بثق.dad")),
+    (
+        "متعددات_وجوه",
+        include_str!("../../../std/متعددات_وجوه.dad"),
+    ),
+    ("سماحات", include_str!("../../../std/سماحات.dad")),
+    ("نقش", include_str!("../../../std/نقش.dad")),
+    ("فحص_الطباعة", include_str!("../../../std/فحص_الطباعة.dad")),
+    ("صينية", include_str!("../../../std/صينية.dad")),
+    ("تروس", include_str!("../../../std/تروس.dad")),
+    ("لوالب", include_str!("../../../std/لوالب.dad")),
+    ("نوابض", include_str!("../../../std/نوابض.dad")),
+    ("محامل", include_str!("../../../std/محامل.dad")),
+    ("مفاصل", include_str!("../../../std/مفاصل.dad")),
+    ("مشابك", include_str!("../../../std/مشابك.dad")),
+    ("سلاسل", include_str!("../../../std/سلاسل.dad")),
+    ("علب", include_str!("../../../std/علب.dad")),
+    ("منظمات", include_str!("../../../std/منظمات.dad")),
+    ("حوامل", include_str!("../../../std/حوامل.dad")),
+    (
+        "تعليم_رياضيات",
+        include_str!("../../../std/تعليم_رياضيات.dad"),
+    ),
+    ("تعليم_علوم", include_str!("../../../std/تعليم_علوم.dad")),
+    ("معالم_الأردن", include_str!("../../../std/معالم_الأردن.dad")),
+    ("تصاميم", include_str!("../../../std/تصاميم.dad")),
+    ("مصمم_ذكي", include_str!("../../../std/مصمم_ذكي.dad")),
+    (
+        "خامات_الطباعة",
+        include_str!("../../../std/خامات_الطباعة.dad"),
+    ),
+    (
+        "طابعات/__وحدة__",
+        include_str!("../../../std/طابعات/__وحدة__.dad"),
+    ),
+    (
+        "طابعات/الفهرس",
+        include_str!("../../../std/طابعات/الفهرس.dad"),
+    ),
+    (
+        "طابعات/أنكر_M5",
+        include_str!("../../../std/طابعات/أنكر_M5.dad"),
+    ),
+    (
+        "طابعات/أنكر_M5C",
+        include_str!("../../../std/طابعات/أنكر_M5C.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_4Max_Pro",
+        include_str!("../../../std/طابعات/أني_كيوبك_4Max_Pro.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_4Max_Pro_2",
+        include_str!("../../../std/طابعات/أني_كيوبك_4Max_Pro_2.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_Chiron",
+        include_str!("../../../std/طابعات/أني_كيوبك_Chiron.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_Kobra_2",
+        include_str!("../../../std/طابعات/أني_كيوبك_Kobra_2.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_Kobra_Max",
+        include_str!("../../../std/طابعات/أني_كيوبك_Kobra_Max.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_Kobra_Plus",
+        include_str!("../../../std/طابعات/أني_كيوبك_Kobra_Plus.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_Vyper",
+        include_str!("../../../std/طابعات/أني_كيوبك_Vyper.dad"),
+    ),
+    (
+        "طابعات/أني_كيوبك_i3_Mega_S",
+        include_str!("../../../std/طابعات/أني_كيوبك_i3_Mega_S.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune",
+        include_str!("../../../std/طابعات/إليغو_Neptune.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_2",
+        include_str!("../../../std/طابعات/إليغو_Neptune_2.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_2D",
+        include_str!("../../../std/طابعات/إليغو_Neptune_2D.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_2S",
+        include_str!("../../../std/طابعات/إليغو_Neptune_2S.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_3",
+        include_str!("../../../std/طابعات/إليغو_Neptune_3.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_3_Max",
+        include_str!("../../../std/طابعات/إليغو_Neptune_3_Max.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_3_Plus",
+        include_str!("../../../std/طابعات/إليغو_Neptune_3_Plus.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_3_Pro",
+        include_str!("../../../std/طابعات/إليغو_Neptune_3_Pro.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_4",
+        include_str!("../../../std/طابعات/إليغو_Neptune_4.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_4_Max",
+        include_str!("../../../std/طابعات/إليغو_Neptune_4_Max.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_4_Plus",
+        include_str!("../../../std/طابعات/إليغو_Neptune_4_Plus.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_4_Pro",
+        include_str!("../../../std/طابعات/إليغو_Neptune_4_Pro.dad"),
+    ),
+    (
+        "طابعات/إليغو_Neptune_X",
+        include_str!("../../../std/طابعات/إليغو_Neptune_X.dad"),
+    ),
+    (
+        "طابعات/بامبو_A1",
+        include_str!("../../../std/طابعات/بامبو_A1.dad"),
+    ),
+    (
+        "طابعات/بامبو_A1_mini",
+        include_str!("../../../std/طابعات/بامبو_A1_mini.dad"),
+    ),
+    (
+        "طابعات/بامبو_A2L",
+        include_str!("../../../std/طابعات/بامبو_A2L.dad"),
+    ),
+    (
+        "طابعات/بامبو_H2C",
+        include_str!("../../../std/طابعات/بامبو_H2C.dad"),
+    ),
+    (
+        "طابعات/بامبو_H2D",
+        include_str!("../../../std/طابعات/بامبو_H2D.dad"),
+    ),
+    (
+        "طابعات/بامبو_H2D_Pro",
+        include_str!("../../../std/طابعات/بامبو_H2D_Pro.dad"),
+    ),
+    (
+        "طابعات/بامبو_H2S",
+        include_str!("../../../std/طابعات/بامبو_H2S.dad"),
+    ),
+    (
+        "طابعات/بامبو_P1P",
+        include_str!("../../../std/طابعات/بامبو_P1P.dad"),
+    ),
+    (
+        "طابعات/بامبو_P1S",
+        include_str!("../../../std/طابعات/بامبو_P1S.dad"),
+    ),
+    (
+        "طابعات/بامبو_P2S",
+        include_str!("../../../std/طابعات/بامبو_P2S.dad"),
+    ),
+    (
+        "طابعات/بامبو_X1",
+        include_str!("../../../std/طابعات/بامبو_X1.dad"),
+    ),
+    (
+        "طابعات/بامبو_X1E",
+        include_str!("../../../std/طابعات/بامبو_X1E.dad"),
+    ),
+    (
+        "طابعات/بامبو_X1_Carbon",
+        include_str!("../../../std/طابعات/بامبو_X1_Carbon.dad"),
+    ),
+    (
+        "طابعات/بامبو_X2D",
+        include_str!("../../../std/طابعات/بامبو_X2D.dad"),
+    ),
+    (
+        "طابعات/بروسا_MINI",
+        include_str!("../../../std/طابعات/بروسا_MINI.dad"),
+    ),
+    (
+        "طابعات/بروسا_MK3S",
+        include_str!("../../../std/طابعات/بروسا_MK3S.dad"),
+    ),
+    (
+        "طابعات/ترونكسي_X5SA_400",
+        include_str!("../../../std/طابعات/ترونكسي_X5SA_400.dad"),
+    ),
+    (
+        "طابعات/جيتك_A10_M",
+        include_str!("../../../std/طابعات/جيتك_A10_M.dad"),
+    ),
+    (
+        "طابعات/جيتك_A10_Pro",
+        include_str!("../../../std/طابعات/جيتك_A10_Pro.dad"),
+    ),
+    (
+        "طابعات/جيتك_A10_T",
+        include_str!("../../../std/طابعات/جيتك_A10_T.dad"),
+    ),
+    (
+        "طابعات/جيتك_A20",
+        include_str!("../../../std/طابعات/جيتك_A20.dad"),
+    ),
+    (
+        "طابعات/جيتك_A20_M",
+        include_str!("../../../std/طابعات/جيتك_A20_M.dad"),
+    ),
+    (
+        "طابعات/جيتك_A20_T",
+        include_str!("../../../std/طابعات/جيتك_A20_T.dad"),
+    ),
+    (
+        "طابعات/جيتك_A30_M",
+        include_str!("../../../std/طابعات/جيتك_A30_M.dad"),
+    ),
+    (
+        "طابعات/جيتك_A30_Pro",
+        include_str!("../../../std/طابعات/جيتك_A30_Pro.dad"),
+    ),
+    (
+        "طابعات/جيتك_A30_T",
+        include_str!("../../../std/طابعات/جيتك_A30_T.dad"),
+    ),
+    (
+        "طابعات/جيتك_M1",
+        include_str!("../../../std/طابعات/جيتك_M1.dad"),
+    ),
+    (
+        "طابعات/جيتك_Mizar",
+        include_str!("../../../std/طابعات/جيتك_Mizar.dad"),
+    ),
+    (
+        "طابعات/جيتك_Mizar_M",
+        include_str!("../../../std/طابعات/جيتك_Mizar_M.dad"),
+    ),
+    (
+        "طابعات/جيتك_Mizar_Max",
+        include_str!("../../../std/طابعات/جيتك_Mizar_Max.dad"),
+    ),
+    (
+        "طابعات/جيتك_Mizar_Pro",
+        include_str!("../../../std/طابعات/جيتك_Mizar_Pro.dad"),
+    ),
+    (
+        "طابعات/جيتك_Mizar_S",
+        include_str!("../../../std/طابعات/جيتك_Mizar_S.dad"),
+    ),
+    (
+        "طابعات/جيتك_Thunder",
+        include_str!("../../../std/طابعات/جيتك_Thunder.dad"),
+    ),
+    (
+        "طابعات/فورون_0_1",
+        include_str!("../../../std/طابعات/فورون_0_1.dad"),
+    ),
+    (
+        "طابعات/فورون_2_4_250",
+        include_str!("../../../std/طابعات/فورون_2_4_250.dad"),
+    ),
+    (
+        "طابعات/فورون_2_4_300",
+        include_str!("../../../std/طابعات/فورون_2_4_300.dad"),
+    ),
+    (
+        "طابعات/فورون_2_4_350",
+        include_str!("../../../std/طابعات/فورون_2_4_350.dad"),
+    ),
+    (
+        "طابعات/فورون_Trident_250",
+        include_str!("../../../std/طابعات/فورون_Trident_250.dad"),
+    ),
+    (
+        "طابعات/فورون_Trident_300",
+        include_str!("../../../std/طابعات/فورون_Trident_300.dad"),
+    ),
+    (
+        "طابعات/فورون_Trident_350",
+        include_str!("../../../std/طابعات/فورون_Trident_350.dad"),
+    ),
+    (
+        "طابعات/فوكسلاب_Aquila_X2",
+        include_str!("../../../std/طابعات/فوكسلاب_Aquila_X2.dad"),
+    ),
+    (
+        "طابعات/فيفيدينو_Troodon_2_0_Klipper",
+        include_str!("../../../std/طابعات/فيفيدينو_Troodon_2_0_Klipper.dad"),
+    ),
+    (
+        "طابعات/فيفيدينو_Troodon_2_0_RRF",
+        include_str!("../../../std/طابعات/فيفيدينو_Troodon_2_0_RRF.dad"),
+    ),
+    (
+        "طابعات/كريلتي_CR_10_Max",
+        include_str!("../../../std/طابعات/كريلتي_CR_10_Max.dad"),
+    ),
+    (
+        "طابعات/كريلتي_CR_10_V2",
+        include_str!("../../../std/طابعات/كريلتي_CR_10_V2.dad"),
+    ),
+    (
+        "طابعات/كريلتي_CR_6_Max",
+        include_str!("../../../std/طابعات/كريلتي_CR_6_Max.dad"),
+    ),
+    (
+        "طابعات/كريلتي_CR_6_SE",
+        include_str!("../../../std/طابعات/كريلتي_CR_6_SE.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_3_S1",
+        include_str!("../../../std/طابعات/كريلتي_Ender_3_S1.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_3_S1_Pro",
+        include_str!("../../../std/طابعات/كريلتي_Ender_3_S1_Pro.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_3_V2",
+        include_str!("../../../std/طابعات/كريلتي_Ender_3_V2.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_3_V3",
+        include_str!("../../../std/طابعات/كريلتي_Ender_3_V3.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_3_V3_KE",
+        include_str!("../../../std/طابعات/كريلتي_Ender_3_V3_KE.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_3_V3_Plus",
+        include_str!("../../../std/طابعات/كريلتي_Ender_3_V3_Plus.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_5",
+        include_str!("../../../std/طابعات/كريلتي_Ender_5.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_5S",
+        include_str!("../../../std/طابعات/كريلتي_Ender_5S.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_5_Plus",
+        include_str!("../../../std/طابعات/كريلتي_Ender_5_Plus.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_5_S1",
+        include_str!("../../../std/طابعات/كريلتي_Ender_5_S1.dad"),
+    ),
+    (
+        "طابعات/كريلتي_Ender_6",
+        include_str!("../../../std/طابعات/كريلتي_Ender_6.dad"),
+    ),
+    (
+        "طابعات/كريلتي_K1",
+        include_str!("../../../std/طابعات/كريلتي_K1.dad"),
+    ),
+    (
+        "طابعات/كريلتي_K1C",
+        include_str!("../../../std/طابعات/كريلتي_K1C.dad"),
+    ),
+    (
+        "طابعات/كريلتي_K1_Max",
+        include_str!("../../../std/طابعات/كريلتي_K1_Max.dad"),
+    ),
+    (
+        "طابعات/كيدي_Q1_Pro",
+        include_str!("../../../std/طابعات/كيدي_Q1_Pro.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_CF_Pro",
+        include_str!("../../../std/طابعات/كيدي_X_CF_Pro.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_Max",
+        include_str!("../../../std/طابعات/كيدي_X_Max.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_Max_3",
+        include_str!("../../../std/طابعات/كيدي_X_Max_3.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_Plus",
+        include_str!("../../../std/طابعات/كيدي_X_Plus.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_Plus_3",
+        include_str!("../../../std/طابعات/كيدي_X_Plus_3.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_Plus_4",
+        include_str!("../../../std/طابعات/كيدي_X_Plus_4.dad"),
+    ),
+    (
+        "طابعات/كيدي_X_Smart_3",
+        include_str!("../../../std/طابعات/كيدي_X_Smart_3.dad"),
+    ),
     ("مواعيد", include_str!("../../../std/مواعيد.dad")),
     ("markdown", include_str!("../../../std/markdown.dad")),
     ("yaml", include_str!("../../../std/yaml.dad")),
@@ -325,7 +779,11 @@ impl Loader {
             deps: vec![],
             missing: false,
             broken: false,
-            package: is_package.then(|| dir.clone()),
+            package: match path {
+                // مجلد الوحدة القياسية فارغ، فلا تبحث بجانبها على القرص. وحزمتها تُعرف بمسارها.
+                Some(p) if is_package && p.starts_with(STD_DIR) => Some(find::parent(p)),
+                _ => is_package.then(|| dir.clone()),
+            },
             dir,
             loading: true,
             env,
@@ -394,9 +852,15 @@ impl Loader {
             if let (Some(env), None) = (&me.env, me.owner) {
                 out.extend(env.names().map(str::to_owned));
             }
-            let std = STD.iter().map(|(n, _)| *n);
-            let all = std.chain(self.natives.iter().map(|n| n.name));
-            out.extend(all.filter(|n| !n.starts_with('_')).map(str::to_owned));
+            let std = STD
+                .iter()
+                .map(|(n, _)| std_name(n))
+                .filter(|n| !n.contains('.'));
+            let all = std.chain(self.natives.iter().map(|n| n.name.to_owned()));
+            out.extend(all.filter(|n| !n.starts_with('_')));
+        }
+        if let (0, [package]) = (level, path) {
+            out.extend(std_inside(package));
         }
         out.sort();
         out.dedup();
@@ -694,7 +1158,7 @@ impl Loader {
     ) -> Option<ModuleId> {
         let wanted = cx.names.resolve(name.sym).to_owned();
         let found = match inside {
-            Some(dir) => find::in_dir(dir, &wanted),
+            Some(dir) => within(dir, &wanted),
             None => self.search(&wanted, me, name, cx, out),
         };
         match found {
@@ -717,8 +1181,8 @@ impl Loader {
             }
             Found::Native(i) => Some(self.native(cx, i)),
             Found::Std(i) => {
-                let (std_name, src) = STD[i];
-                let path = PathBuf::from(format!("{STD_DIR}/{std_name}.dad"));
+                let (std_file, src) = STD[i];
+                let path = PathBuf::from(format!("{STD_DIR}/{std_file}.dad"));
                 if let Some(id) = self.by_path.get(&path) {
                     return Some(*id);
                 }
@@ -726,7 +1190,7 @@ impl Loader {
                 let loaded = self.load_file(
                     cx,
                     file,
-                    std_name.to_owned(),
+                    std_name(std_file),
                     Some(&path),
                     PathBuf::new(),
                     Some(name.span),
@@ -823,7 +1287,7 @@ impl Loader {
             .natives
             .iter()
             .position(|n| normalize_ident(n.name) == wanted);
-        let std = STD.iter().position(|(n, _)| normalize_ident(n) == wanted);
+        let std = standard(wanted, None);
         let me = &self.modules[me.0 as usize];
         let is_std = cx.sm.file(name.span.file).name.starts_with('<') && me.dir == Path::new("");
         let mut local = Found::Nothing;
@@ -932,7 +1396,7 @@ impl Loader {
             None => base.map(Path::to_owned),
         };
         if let Some(dir) = &package {
-            if !matches!(find::in_dir(dir, &wanted), Found::Nothing) {
+            if !matches!(within(dir, &wanted), Found::Nothing) {
                 let full = cx.names.shown(n.name.sym).to_owned();
                 n.module = self.one(cx, Some(dir), n.name, &full, me, later, out);
                 return;
@@ -1011,13 +1475,15 @@ impl Loader {
         )
         .label(name.span, "لا يوجد ملف بهذا الاسم");
         let dir = inside.unwrap_or(&self.modules[me.0 as usize].dir);
-        let mut near = find::modules_in(dir);
+        let mut near = match dir.strip_prefix(STD_DIR) {
+            Ok(package) => std_inside(&package.display().to_string()),
+            Err(_) => find::modules_in(dir),
+        };
         if inside.is_none() {
             near.extend(
                 STD.iter()
-                    .map(|(n, _)| *n)
-                    .filter(|n| !n.starts_with('_'))
-                    .map(str::to_owned),
+                    .map(|(n, _)| std_name(n))
+                    .filter(|n| !n.starts_with('_') && !n.contains('.')),
             );
             let open = self.natives.iter().filter(|n| !n.name.starts_with('_'));
             near.extend(open.map(|n| n.name.to_owned()));

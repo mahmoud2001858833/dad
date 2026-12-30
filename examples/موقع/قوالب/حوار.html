@@ -1,0 +1,12 @@
+<div class="حوار" data-حوار>
+  <div class="رسائل" data-رسائل role="log" aria-live="polite" aria-label="المحادثة مع المرشد">
+    <div class="ترحيب" data-ترحيب>
+      <p>اسألني عن ضاد بكلامك المعتاد، أو الصق برنامجاً فيه خطأ لأصلحه معك.</p>
+      <ul>{% لكل س في مقترحات %}<li><button type="button" data-سؤال-جاهز>{{ س }}</button></li>{% انتهى %}</ul>
+    </div>
+  </div>
+  <form class="اسأل" data-اسأل>
+    <textarea name="السؤال" rows="1" maxlength="20000" placeholder="اكتب سؤالك أو الصق برنامجك" aria-label="سؤالك للمرشد"></textarea>
+    <button class="زر أول">اسأل</button>
+  </form>
+</div>

@@ -33,12 +33,14 @@ pub mod python;
 mod random;
 #[cfg(not(web))]
 mod reload;
+mod scene;
 mod secrets;
 #[cfg(not(web))]
 mod server;
 mod signature;
 #[cfg(not(web))]
 mod socket;
+mod solids;
 mod sql;
 mod system;
 mod tables;
@@ -72,6 +74,8 @@ pub static MODULES: &[&Native] = &[
     &push::MODULE,
     &templates::MODULE,
     &tensors::MODULE,
+    &scene::MODULE,
+    &solids::MODULE,
     &net::MODULE,
     &hashes::MODULE,
     &archives::MODULE,

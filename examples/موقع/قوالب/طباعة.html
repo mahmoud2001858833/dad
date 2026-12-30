@@ -1,0 +1,81 @@
+{% يمتد "أساس.html" %}
+{% كتلة رأس %}<script type="importmap">{"imports":{"three":"/ملفات/three/three.module.min.js"}}</script>
+<script type="module" src="/ملفات/طباعة.js"></script>{% انتهى %}
+{% كتلة متن %}
+<div class="صفحة-الطباعة" data-الطباعة>
+  <section class="طلب">
+    <div class="داخل-الطلب">
+      <h1>ماذا تريد أن تطبع؟</h1>
+      <form data-طلب>
+        <div class="خانة-الطلب">
+          <textarea rows="1" maxlength="300" placeholder="علبة بغطاء منزلق عرضها ٨ سم وطولها ١٢ سم" aria-label="صف القطعة التي تريدها"></textarea>
+          <button class="زر">صمّمها</button>
+        </div>
+        <div class="ما-يفعل" role="radiogroup" aria-label="ماذا نفعل بطلبك">
+          <label><input type="radio" name="الفعل" value="جديد" checked><span>قطعة جديدة</span></label>
+          <label><input type="radio" name="الفعل" value="عدل"><span>عدّل القطعة التي على اللوح</span></label>
+        </div>
+      </form>
+      <p class="خبر-الطلب" role="status" data-خبر></p>
+      <p class="أمثلة-الطلب" data-أمثلة>أو جرّب: {% لكل ط في طلبات %}<button type="button">{{ ط }}</button>{% انتهى %}</p>
+    </div>
+  </section>
+
+  <section class="طاولة" aria-label="القطعة">
+    <div class="منصة">
+      <div class="مشهد-اللوح">
+        <div class="لوح-الطابعة" data-مسرح role="img" aria-label="القطعة على لوح الطابعة"></div>
+        <div class="ألواح" data-ألواح role="group" aria-label="الألواح" hidden></div>
+        <p class="حال-البناء" data-حال role="status"></p>
+        <div class="طبقات">
+          <label for="الطبقات">الطبقة</label>
+          <input type="range" id="الطبقات" data-طبقات min="1" max="1" value="1">
+          <output data-طبقة></output>
+        </div>
+      </div>
+      <div class="ضبط">
+        <h2 data-اسم>{{ الأول["الاسم"] }}</h2>
+        <p class="شرحه" data-شرح>{{ الأول["الشرح"] }}</p>
+        <form data-قيم></form>
+        <button type="button" class="رابط" data-أصلية>أعد القيم الأصلية</button>
+        <dl class="كلفة" data-كلفة></dl>
+        <ul class="ما-وجدناه" data-ملاحظات></ul>
+        <div class="طابعتك">
+          <label for="طابعتك">الطابعة</label>
+          <select id="طابعتك" data-طابعة>
+            {% لكل الشركة، أسماء في الطابعات %}<optgroup label="{{ الشركة }}">{% لكل الرمز، الاسم في أسماء %}<option value="{{ الرمز }}"{% إذا الرمز == المعتادة %} selected{% انتهى %}>{{ الاسم }}</option>{% انتهى %}</optgroup>{% انتهى %}
+          </select>
+        </div>
+        <div class="أزرار">
+          <a class="زر أول" data-نزل="3mf" download>نزّل ملف الطباعة (3MF)</a>
+          <a class="رابط" data-نزل="stl" download>نزّل STL</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="تحت-المنصة">
+      <details>
+        <summary>إعدادات الطباعة المقترحة</summary>
+        <dl class="إعدادات" data-إعدادات></dl>
+        <p class="خافت">اختر طابعتك وخامتك في برنامج التقطيع، وقارن بهذه الأرقام. ملف 3MF يحمل القطع وأماكنها، ولا يحمل الإعدادات.</p>
+      </details>
+      <details data-قسم-الشيفرة>
+        <summary>القطعة نفسها بشيفرة ضاد</summary>
+        <pre class="شيفرة"><code data-شيفرة></code></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="كتالوج" aria-label="التصاميم الجاهزة">
+    <h2>{{ العدد }} تصميماً جاهزاً</h2>
+    <div class="أقسام-الكتالوج">
+      {% لكل ق في الكتالوج %}<div>
+        <h3>{{ ق["القسم"] }}</h3>
+        <ul>{% لكل ت في ق["التصاميم"] %}<li><button type="button" data-تصميم="{{ ت["الاسم"] }}" title="{{ ت["الشرح"] }}">{{ ت["الاسم"] }}</button></li>{% انتهى %}</ul>
+      </div>{% انتهى %}
+    </div>
+  </section>
+  <p class="عن-الكتابة">الوزن والوقت تقديران، والرقم الأخير لبرنامج التقطيع. بين القطع المتحركة فراغ ٠٫٣ مم. اطبع «بطاقة معايرة» أولاً لتعرف ما يناسب طابعتك.</p>
+  <template data-كتالوج>{{ الكتالوج_نص }}</template>
+</div>
+{% انتهى %}

@@ -42,7 +42,8 @@ test("الإزاحة في كل الأمثلة", () => {
       if ((line.match(/"""/g)?.length ?? 0) % 2) quoted = !quoted;
       if (!line.trim() || inside) continue;
       // معاً: قد تكون # داخل نص، أو " داخل تعليق.
-      const code = line.replace(/"(?:\\.|[^"\\])*"|#.*$/g, "");
+      // وقد يكون داخل النص نص آخر: "المجموع {قائمة("س")}".
+      const code = line.replace(/"(?:\\.|\{(?:[^{}"]|"[^"]*")*\}|[^"\\])*"|#.*$/g, "");
       if (open === 0) {
         if (closes.test(line)) depth--;
         expect(line.length - line.trimStart().length, `${e}:${i + 1}: ${line}`).toBe(depth * 4);

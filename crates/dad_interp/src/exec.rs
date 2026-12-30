@@ -232,8 +232,8 @@ impl Tree<'_> {
                 body,
                 ..
             } => return self.with_stmt(context, name.as_ref(), body),
-            // خارج النواة، ورفضها «run» قبل البدء.
-            StmtKind::Match { .. } => {}
+            // خارج النواة: يرفضها «run» قبل البدء، إلا في وحدات المكتبة فترفض عند الوصول إليها.
+            StmtKind::Match { .. } => return Err(crate::beyond_core(s.span, "طابق")),
             StmtKind::Raise { value, cause } => {
                 return Err(self.raise(value.as_ref(), cause.as_ref(), s.span)?)
             }

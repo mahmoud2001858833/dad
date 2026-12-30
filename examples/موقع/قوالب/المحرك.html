@@ -1,18 +1,89 @@
 {% يمتد "أساس.html" %}
+{% كتلة رأس %}<script type="module" src="/ملفات/ورشة.js"></script>{% انتهى %}
 {% كتلة متن %}
-<section class="صفحة-المحرك" data-صفحة-المحرك>
-  <header class="تمهيد"><h1>المحرك</h1><p>اكتب، وشغّل، ثم افتح برنامجك لترى كيف تفهمه ضاد قبل أن يعمل. ما تكتبه يبقى في متصفحك.</p></header>
-  {% ضمّن "ورشة.html" %}
-  <div class="أدوات">
-    <button type="button" class="رابط" data-نسق>نسّق الشيفرة</button>
-    <button type="button" class="رابط" data-انسخ-رابط>انسخ رابطاً لبرنامجك</button>
-    <a class="رابط" href="/مكتبة">ماذا أستورد؟</a>
-  </div>
-  <section class="داخل" data-داخل>
+<div class="صفحة-المحرك" data-صفحة-المحرك data-ورشة>
+  <section class="طلب">
+    <div class="داخل-الطلب">
+      <h1>ماذا تريد أن تبرمج؟</h1>
+      <form data-طلب>
+        <div class="خانة-الطلب">
+          <textarea rows="1" maxlength="400" placeholder="برنامج يحسب معدل كل طالب ويرتبهم" aria-label="صف البرنامج الذي تريده"></textarea>
+          <button class="زر">اكتبه لي</button>
+        </div>
+        <div class="ما-يفعل" role="radiogroup" aria-label="ماذا يفعل المرشد بطلبك">
+          <label><input type="radio" name="الفعل" value="اكتب" checked><span>برنامج جديد</span></label>
+          <label><input type="radio" name="الفعل" value="عدل"><span>عدّل البرنامج الذي في المحرر</span></label>
+        </div>
+      </form>
+      <div class="سير" data-سير hidden>
+        <ol><li>يكتبه</li><li>يحوّله إلى ضاد</li><li>يشغّله ليتأكد</li></ol>
+        <p role="status" data-خبر></p>
+      </div>
+      <p class="أمثلة-الطلب" data-أمثلة>أو جرّب: {% لكل ط في طلبات %}<button type="button">{{ ط }}</button>{% انتهى %}</p>
+    </div>
+  </section>
+
+  <section class="طاولة" aria-label="المحرر">
+    <div class="محرك" data-محرك>
+      <div class="يمين">
+        <div class="شريط-المكتب" role="toolbar" aria-label="أدوات البرنامج">
+          <button type="button" data-اشرح-كله>اشرحه لي</button>
+          <button type="button" data-حسنه>حسّنه</button>
+          <button type="button" data-نسق>نسّقه</button>
+          <button type="button" data-احفظ>احفظه</button>
+          <button type="button" data-نزل>نزّله</button>
+          <button type="button" data-انسخ-رابط>انسخ رابطه</button>
+        </div>
+        <form class="اسم-الحفظ" data-اسم-الحفظ hidden>
+          <label>اسم البرنامج <input maxlength="40" required autocomplete="off"></label>
+          <button class="زر">احفظ</button><button type="button" class="رابط" data-ألغ>ألغ</button>
+        </form>
+        <p class="بعد-التعديل" data-بعد-التعديل hidden><span></span> <button type="button" class="رابط" data-تراجع>أعد ما كان</button></p>
+        <div class="مكتب"><pre class="شيفرة"><code>{% خام البرنامج_الأول["ملونة"] %}</code></pre><textarea class="بداية" hidden>{{ البرنامج_الأول["الشيفرة"] }}</textarea></div>
+      </div>
+      <div class="جانب-الناتج">
+        <div class="شريط">
+          <button type="button" class="شغل" data-شغل><span class="نقطة-زر" aria-hidden="true"></span><span data-كلمة>شغّل</span></button>
+          <div class="ألسنة" role="tablist" aria-label="ما يظهر بجانب البرنامج">
+            <button type="button" role="tab" id="لسان-الناتج" aria-controls="لوح-الناتج" aria-selected="true">الناتج</button>
+            <button type="button" role="tab" id="لسان-المرشد" aria-controls="لوح-المرشد" aria-selected="false" tabindex="-1">المرشد</button>
+          </div>
+        </div>
+        <p class="حال" role="status" data-حال></p>
+        <div class="لوح" id="لوح-الناتج" role="tabpanel" aria-labelledby="لسان-الناتج">
+          <div class="ناتج" role="log" aria-live="polite" aria-label="الناتج" tabindex="0" data-ناتج></div>
+          <button type="button" class="زر اشرح" data-اشرح hidden>اسأل المرشد كيف أصلحه</button>
+          <form class="سؤال" data-سؤال hidden>
+            <input aria-label="جوابك للبرنامج" placeholder="اكتب جوابك ثم Enter" autocomplete="off">
+            <button class="زر">أرسل</button>
+          </form>
+        </div>
+        <div class="لوح جوابه" id="لوح-المرشد" role="tabpanel" aria-labelledby="لسان-المرشد" aria-live="polite" tabindex="0" data-رأي hidden>
+          <p class="تحفظ">هنا يشرح المرشد برنامجك، ويريك ما غيّره فيه.</p>
+        </div>
+        <template data-رسم>{{ رسم }}</template>
+      </div>
+    </div>
+    <div class="بدايات">
+      <div>
+        <h2>ابدأ من برنامج جاهز</h2>
+        <div class="برامج" role="tablist" aria-label="برامج جاهزة">
+          {% لكل ب في البرامج %}<button type="button" role="tab" data-برنامج="{{ ب["المعرف"] }}" aria-selected="{{ "true" إذا ب["المعرف"] == البرنامج_الأول["المعرف"] وإلا "false" }}">{{ ب["الاسم"] }}</button>{% انتهى %}
+        </div>
+        {% لكل ب في البرامج %}<template data-نص="{{ ب["المعرف"] }}"><pre class="شيفرة"><code>{% خام ب["ملونة"] %}</code></pre></template>{% انتهى %}
+      </div>
+      <div data-برامجي hidden>
+        <h2>برامجك</h2>
+        <ul class="محفوظة"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="داخل">
     <div class="تمهيد">
       <h2>داخل البرنامج</h2>
       <p>يمر كل برنامج بثلاث خطوات: يُقطّع النص إلى كلمات ورموز، ثم تُبنى منها شجرة، ثم تصير الشجرة تعليمات تنفذها آلة ضاد.</p>
-      <button type="button" class="زر أول" data-افتح>افتح برنامجي</button>
+      <button type="button" class="زر" data-افتح>افتح برنامجي</button>
     </div>
     <ol class="خطوات" hidden>
       <li><h3>القطع</h3><div class="قطع" data-قطع></div></li>
@@ -20,5 +91,6 @@
       <li><h3>التعليمات</h3><pre class="تعليمات" dir="ltr" data-تعليمات></pre></li>
     </ol>
   </section>
-</section>
+  <p class="عن-الكتابة">البرامج يكتبها نموذج صغير على جهاز الموقع، وتُشغَّل قبل أن تصلك. راجع حسابها ومعلوماتها قبل أن تعتمد عليها. وما تكتبه أنت يبقى في متصفحك، إلا ما تطلب من المرشد أن يقرأه.</p>
+</div>
 {% انتهى %}

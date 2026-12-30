@@ -328,6 +328,20 @@ fn questions_about_code() {
     });
 }
 
+/// كل ملف في مجلد وفي ما تحته.
+fn sources(dir: &Path) -> Vec<PathBuf> {
+    let mut all = vec![];
+    for e in std::fs::read_dir(dir).expect("مجلد").flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            all.extend(sources(&path));
+        } else {
+            all.push(path);
+        }
+    }
+    all
+}
+
 #[test]
 fn nothing_reaches_the_device() {
     fresh(|| {
@@ -348,15 +362,20 @@ fn nothing_reaches_the_device() {
         "password.rs",
         "reload.rs",
         "socket.rs",
+        "tests.rs",   // اختبارات الحزمة نفسها، لا تُترجم مع البرنامج
         "tensors.rs", // خيوطه للضرب الكبير، ومع web يضرب في خيط واحد
     ];
     for c in [
         "runtime", "std", "vm", "loader", "lsp", "compiler", "lexer", "parser", "resolver",
     ] {
         let dir = root().join(format!("crates/dad_{c}/src"));
-        for e in std::fs::read_dir(dir).expect("مجلد").flatten() {
-            let text = std::fs::read_to_string(e.path()).expect("ملف");
-            let name = e.file_name().to_string_lossy().into_owned();
+        for path in sources(&dir) {
+            let text = std::fs::read_to_string(&path).expect("ملف");
+            let name = path
+                .file_name()
+                .expect("اسم")
+                .to_string_lossy()
+                .into_owned();
             let clock = [
                 "Instant::now()",
                 "SystemTime::now",

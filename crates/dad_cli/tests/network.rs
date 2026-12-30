@@ -6,6 +6,7 @@ use common::{Timed, LIMIT};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{ChildStderr, ChildStdout, Command, Stdio};
+use std::time::Duration;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -25,11 +26,15 @@ impl Server {
     }
 
     fn run(command: &mut Command) -> Server {
+        Server::run_in(command, LIMIT)
+    }
+
+    fn run_in(command: &mut Command, limit: Duration) -> Server {
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (child, pipes) = Timed::spawn(command, LIMIT);
+        let (child, pipes) = Timed::spawn(command, limit);
         let mut out = BufReader::new(pipes.out.unwrap());
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
@@ -617,7 +622,7 @@ fn big_texts_cross_whole() {
         let (mut c, _) = listener.accept().unwrap();
         c.set_read_timeout(Some(LIMIT)).unwrap();
         // حتى تمتلئ ذاكرة المرسل ويضطر إلى الانتظار.
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(200));
         let mut all = vec![0; 6_000_000];
         c.read_exact(&mut all).unwrap();
         c.write_all(&all).unwrap();
@@ -903,7 +908,7 @@ fn news_reaches_open_pages() {
         // من أغلق صفحته يُنسى وحده.
         drop(b);
         while s.get("/عدد").text() != "<قناة فيها ١>" {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(50));
         }
         // ستة من ثمانية تبقى مفتوحة، والباقي لمن يطلب صفحة.
         let more: Vec<_> = (0..5).map(|_| Line::open(&s, "/أخبار", "")).collect();
@@ -1091,7 +1096,7 @@ fn pages_follow_the_files() {
     // خادم بلا مراقب لا يبقى.
     #[cfg(unix)]
     while std::net::TcpStream::connect(&at).is_ok() {
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -1307,7 +1312,8 @@ fn the_tutor_teaches_a_class() {
         .env_remove("HOST")
         .env_remove("HTTPS");
     let s = Site {
-        server: Server::run(&mut command),
+        // يقرأ الكتاب والدورة قبل أن يبدأ، وهذا وحده دقائق مع gc-stress.
+        server: Server::run_in(&mut command, LIMIT * 3),
         folder,
     };
     let html = "Accept: text/html\r\n";

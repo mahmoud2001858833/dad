@@ -1,17 +1,17 @@
 // سلوك الصفحات: المحرك، والبحث، والدورة، والأمثلة. وبلا هذا الملف تبقى كل صفحة تُقرأ.
 
-const $ = (s, from = document) => from.querySelector(s);
-const $$ = (s, from = document) => [...from.querySelectorAll(s)];
+export const $ = (s, from = document) => from.querySelector(s);
+export const $$ = (s, from = document) => [...from.querySelectorAll(s)];
 const BASE = document.body.dataset.play;
-const eastern = (n) => Number(n).toLocaleString("ar-EG", { useGrouping: false });
+export const eastern = (n) => Number(n).toLocaleString("ar-EG", { useGrouping: false });
 const asks = /(^|[^\p{L}\p{N}_])[اأ]قر[اأ]\s*\(/u;
 
-const store = {
+export const store = {
   get(k) { try { return localStorage.getItem(`ضاد.${k}`); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(`ضاد.${k}`, v); } catch {} },
 };
 
-function make(tag, cls, text) {
+export function make(tag, cls, text) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
   if (text != null) el.textContent = text;
@@ -19,7 +19,7 @@ function make(tag, cls, text) {
 }
 
 /** يرسل JSON، ويرفع خطأ رسالته ما قاله الخادم. */
-async function post(path, body) {
+export async function post(path, body) {
   let reply;
   try {
     reply = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
@@ -33,7 +33,27 @@ async function post(path, body) {
 // ───── المحرك ─────
 // يبدأ شيفرة ملونة ساكنة. وعند أول لمسة تُحمَّل ضاد (نحو ثلاثة ميجابايت) ويصير محرراً يعمل في المتصفح.
 
-class Engine {
+/** برنامج طبع رسماً SVG أو مشهداً من وحدة «مشهد»: ما يُعرض مكان نصه، أو لا شيء. */
+export function drawing(text) {
+  if (/^(<\?xml[^>]*>\s*)?<svg[^]*<\/svg>$/.test(text)) {
+    // الصورة لا تعمل فيها شيفرة.
+    const img = make("img");
+    img.alt = "الرسم الذي طبعه البرنامج";
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
+    return img;
+  }
+  if (/^<!doctype html>[^]{0,300}<meta name="generator" content="dad-scene">[^]*<\/html>$/i.test(text)) {
+    // المشهد فيه شيفرة ترسمه. الإطار معزول: لا يصل إلى هذه الصفحة، ولا إلى ما حفظه الزائر.
+    const frame = make("iframe", "مشهد");
+    frame.title = "المشهد الذي بناه البرنامج";
+    frame.sandbox = "allow-scripts";
+    frame.allow = "fullscreen";
+    frame.srcdoc = text;
+    return frame;
+  }
+}
+
+export class Engine {
   static all = new Map();
   static of(root) {
     if (!Engine.all.has(root)) Engine.all.set(root, new Engine(root));
@@ -49,9 +69,12 @@ class Engine {
     this.state = $("[data-حال]", root);
     this.button = $("[data-شغل]", root);
     this.word = $("[data-كلمة]", root);
+    this.explain = $("[data-اشرح]", root);
     this.running = false;
     this.listeners = [];
     this.button.addEventListener("click", () => this.toggle());
+    // ما كتبه الزائر لبرنامجه جواباً عن «اقرأ» يذهب معه، ليصل المرشد إلى الخطأ نفسه.
+    this.explain.addEventListener("click", () => document.dispatchEvent(new CustomEvent("ضاد:اشرح", { detail: { code: this.code, input: $$(".typed", this.out).map((t) => t.textContent.trim()) } })));
     $(".شيفرة", this.desk)?.addEventListener("click", () => this.edit());
     root.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat) {
@@ -131,16 +154,12 @@ class Engine {
     this.button.classList.toggle("يعمل", yes);
     if ("أول" in this.root.dataset) document.dispatchEvent(new CustomEvent("ضاد:تشغيل", { detail: { yes } }));
     if (!yes) this.picture();
+    this.explain.hidden = yes || !$(".error", this.out);
   }
 
-  /** برنامج طبع رسماً SVG: نعرضه صورة. الصورة لا تعمل فيها شيفرة. */
   picture() {
-    const text = this.out.textContent.trim();
-    if (!/^(<\?xml[^>]*>\s*)?<svg[\s\S]*<\/svg>$/.test(text)) return;
-    const img = make("img");
-    img.alt = "الرسم الذي طبعه البرنامج";
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
-    this.out.replaceChildren(img);
+    const shown = drawing(this.out.textContent.trim());
+    if (shown) this.out.replaceChildren(shown);
   }
 
   async toggle() {
@@ -174,7 +193,7 @@ class Engine {
 }
 
 /** خطأ من الخادم، بشكل أخطاء المحرر نفسه. */
-function fault(e, engine) {
+export function fault(e, engine) {
   const box = make("div", "error");
   box.append(make("div", "title", e["الرسالة"]));
   if (e["السطر"]) {
@@ -194,7 +213,7 @@ for (const root of $$("[data-محرك]")) Engine.of(root);
 
 const drawer = $("#الدرج");
 let opener = null;
-async function tryIt(code, from) {
+export async function tryIt(code, from) {
   opener = from;
   const engine = Engine.of($("[data-محرك]", drawer));
   drawer.hidden = false;
@@ -229,11 +248,13 @@ for (const shop of $$("[data-ورشة]")) {
     engine.picture();
   }
   const pick = (tab) => {
+    shop.dispatchEvent(new CustomEvent("ضاد:اختار"));
     for (const t of tabs) t.setAttribute("aria-selected", String(t === tab));
     const ready = $(`template[data-نص="${tab.dataset["برنامج"]}"]`, shop).content.cloneNode(true);
     engine.editor?.stop();
     engine.out.replaceChildren();
     engine.ask.hidden = true;
+    engine.explain.hidden = true;
     engine.code = $("code", ready).textContent;
     if (!engine.editor && !engine.area) {
       const old = $(".شيفرة", engine.desk);
@@ -249,104 +270,6 @@ for (const shop of $$("[data-ورشة]")) {
       if (step) tabs[(i + step + tabs.length) % tabs.length].focus();
     });
   });
-}
-
-const page = $("[data-صفحة-المحرك]");
-if (page) {
-  const engine = Engine.of($("[data-محرك]", page));
-  // ما في الرابط أولاً، ثم آخر ما كتبه الزائر، ثم المثال.
-  const pack = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  const unpack = (t) => new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(t.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)));
-  let start = null;
-  try {
-    if (location.hash.startsWith("#ش=") || location.hash.startsWith("#%D8%B4=")) start = unpack(decodeURIComponent(location.hash).slice(3));
-  } catch {
-    engine.say("الرابط ناقص. اطلب نسخه كاملاً.");
-  }
-  start ??= store.get("برنامجي");
-  if (start) {
-    engine.code = start;
-    for (const t of $$("[data-برنامج]", page)) t.setAttribute("aria-selected", "false");
-  }
-  engine.listeners.push((t) => store.set("برنامجي", t));
-  engine.ready();
-  $("[data-نسق]", page).addEventListener("click", async () => {
-    await engine.ready();
-    if ((await engine.editor?.tidy()) === false) engine.say("لم تُنسَّق: في الشيفرة خطأ، أو هي منسقة أصلاً.");
-  });
-  $("[data-انسخ-رابط]", page).addEventListener("click", async () => {
-    history.replaceState(null, "", `#ش=${pack(engine.code)}`);
-    try {
-      await navigator.clipboard.writeText(location.href);
-      engine.say("نُسخ الرابط، والبرنامج كله فيه.");
-    } catch {
-      engine.say("انسخ الرابط من شريط العنوان، فالبرنامج فيه.");
-    }
-  });
-  $("[data-افتح]", page).addEventListener("click", (e) => open(engine, e.currentTarget));
-}
-
-// ───── داخل البرنامج ─────
-
-function pieces(text, code) {
-  const bytes = new TextEncoder().encode(code);
-  const written = (from, to) => new TextDecoder().decode(bytes.slice(from, to));
-  const box = document.createDocumentFragment();
-  let line = "";
-  let row;
-  for (const l of text.split("\n")) {
-    const m = /^(\d+):(\d+)\t(\d+)\.\.(\d+)\t(\w+) ?(.*)$/s.exec(l);
-    if (!m || ["Newline", "Eof", "Indent", "Dedent", "Comment"].includes(m[5])) continue;
-    if (m[1] !== line) {
-      line = m[1];
-      box.append((row = make("p")));
-    }
-    const kind = m[5].startsWith("Kw") ? "كلمة" : m[5] === "Ident" ? "اسم" : /Int|Float|Str|Text|True|False|Null/.test(m[5]) ? "قيمة" : "";
-    const el = make("span", kind, written(m[3], m[4]) || m[5]);
-    el.title = `السطر ${eastern(m[1])}، العمود ${eastern(m[2])}`;
-    row.append(el);
-  }
-  return box;
-}
-
-function tree(text) {
-  const root = make("ul");
-  const stack = [{ depth: -1, list: root }];
-  for (const l of text.split("\n")) {
-    if (!l.trim()) continue;
-    const depth = l.search(/\S/) / 2;
-    while (stack.at(-1).depth >= depth) stack.pop();
-    const li = make("li", "", l.trim().replace(/\s*\[[\d:-]+\]$/, "").replace(/\d/g, eastern));
-    const list = make("ul");
-    li.append(list);
-    stack.at(-1).list.append(li);
-    stack.push({ depth, list });
-  }
-  for (const u of $$("ul", root)) if (!u.children.length) u.remove();
-  return root;
-}
-
-function steps(text) {
-  return text.split("\n").filter((l) => l.trim()).map((l) => {
-    const source = /^\s*(\d+) \| (.*)$/.exec(l);
-    if (source) return make("b", "", source[2].trim());
-    return document.createTextNode(`${l}\n`);
-  });
-}
-
-async function open(engine, button) {
-  button.disabled = true;
-  try {
-    const { code } = engine;
-    const r = await post("/افتح", { "الشيفرة": code });
-    $(".خطوات").hidden = false;
-    $("[data-قطع]").replaceChildren(pieces(r["القطع"], code));
-    $("[data-شجرة]").replaceChildren(r["الخطأ"] ? fault(r["الخطأ"], engine) : tree(r["الشجرة"]));
-    $("[data-تعليمات]").replaceChildren(...(r["الخطأ"] ? ["—"] : steps(r["التعليمات"])));
-  } catch (e) {
-    engine.say(e.message);
-  }
-  button.disabled = false;
 }
 
 // ───── الدورة ─────
@@ -529,4 +452,16 @@ const here = $("[data-جانب] [aria-current]");
 if (here) {
   const side = here.closest("[data-جانب]");
   side.scrollTop = here.offsetTop - side.offsetTop - side.clientHeight / 2;
+}
+
+// اسم الملف الذي يمر عليه المؤشر في خريطة «دفتر».
+const لوح_الخريطة = document.querySelector(".لوح-الخريطة");
+if (لوح_الخريطة) {
+  const اسمه = document.querySelector("[data-اسم-الملف]");
+  const الأصل = اسمه.textContent;
+  لوح_الخريطة.addEventListener("pointerover", (ح) => {
+    const رابط = ح.target.closest("a");
+    اسمه.textContent = رابط ? رابط.querySelector("title").textContent + "." : الأصل;
+  });
+  لوح_الخريطة.addEventListener("pointerleave", () => { اسمه.textContent = الأصل; });
 }

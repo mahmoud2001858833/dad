@@ -60,7 +60,8 @@ impl Editor {
             .stdout(Stdio::piped())
             .stderr(log);
         // رسالة لا تصل أبداً: يُقتل الخادم، فتفشل القراءة بدل أن تعلق.
-        let (child, pipes) = Timed::spawn(&mut command, LIMIT * 3);
+        // المهلة للمحرر كله، وبعضها يمر على ثُمن ملفات المستودع. هي لمن علق، لا لمن طال عمله.
+        let (child, pipes) = Timed::spawn(&mut command, LIMIT * 8);
         let input = pipes.input;
         let output = BufReader::new(pipes.out.expect("stdout"));
         let mut e = Editor {

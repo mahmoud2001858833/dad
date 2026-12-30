@@ -464,7 +464,9 @@ fn library_examples_are_true() {
         };
         let mut src = String::new();
         for other in modules.iter().map(|o| &o.name) {
-            if *other == m.name || mentions(other) {
+            // استيراد «أ.ب» يعرّف «أ» أيضاً.
+            let parent = m.name.starts_with(&format!("{other}."));
+            if *other == m.name || mentions(other) && !parent {
                 src += &format!("استورد {other}\n");
             }
         }

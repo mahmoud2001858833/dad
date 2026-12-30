@@ -149,6 +149,7 @@ async function library() {
     name: decode(m[1]),
     about: m[2],
   }));
+  const row = (r) => `| [${literal(r.name)}](${url(`std/${encodeURI(r.name)}`)}) | ${literal(r.about)} |`;
   const files = readdirSync(dir).filter((f) => f !== "index.html");
   if (!rows.length || rows.length !== files.length) throw new Error("تغيّر شكل صفحات dad doc");
   for (const { name, about } of rows) {
@@ -175,16 +176,20 @@ async function library() {
       .replace(/<\/?(?:section|div)[^>]*>/g, "\n\n")
       .replace(/\n{3,}/g, "\n\n")
       .replace(/@@(\d+)@@/g, (_, n) => blocks[+n]);
-    save(`std/${name}`, { title: name, description: decode(about) }, body);
+    // وحدات الحزمة في صفحة الحزمة، لا في القائمة: «طابعات» وحدها فيها عشرات.
+    const inside = rows.filter((r) => r.name.startsWith(`${name}.`)).map(row);
+    const more = inside.length ? `\n\n## وحدات ${literal(name)}\n\n| الوحدة | ما فيها |\n|---|---|\n${inside.join("\n")}` : "";
+    save(`std/${name}`, { title: name, description: decode(about) }, body + more);
   }
-  const table = rows.map((r) => `| [${literal(r.name)}](${url(`std/${encodeURI(r.name)}`)}) | ${literal(r.about)} |`);
+  const top = rows.filter((r) => !r.name.includes("."));
+  const table = top.map(row);
   save(
     "std",
     { title: "المكتبة القياسية", description: "كل وحدات ضاد ودوالها، من الشرح المكتوب فوق الشيفرة نفسها." },
     `تأتي هذه الوحدات مع ضاد. اكتب ${inline("استورد")} ثم اسم الوحدة لتستعملها. الشرح هنا من شيفرة المكتبة نفسها، وتجده أيضاً بالأمر ${inline("dad doc")}.\n\n| الوحدة | ما فيها |\n|---|---|\n${table.join("\n")}`,
   );
   rmSync(dir, { recursive: true });
-  return rows.map((r) => ({ label: r.name, slug: `std/${r.name}` }));
+  return top.map((r) => ({ label: r.name, slug: `std/${r.name}` }));
 }
 
 /** برنامج وناتجه من فصل، تحت عنوان معين. اختبارات المشروع تشغّله. */

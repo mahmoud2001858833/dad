@@ -1,0 +1,158 @@
+/* دفتر: كعب أزرق للأقسام، وورق عليه هامش مرجاني مثل دفاتر الحساب. */
+@font-face { font-family: "Alexandria"; src: url(/ملفات/خطوط/alexandria-arabic-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+200C-200F, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: "Alexandria"; src: url(/ملفات/خطوط/alexandria-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "Vazir Code"; src: url(/خطوط/Vazir-Code-Hack.woff2) format("woff2"); font-display: swap; }
+:root {
+  --ورق: #fff; --أرض: #f6fafd; --سطر: #d9e6f1; --ندى: #e6f0f8; --حبر: #10214a; --خافت: #51628a;
+  --كوبالت: #173f9e; --كعب: #0f2f7c; --فيروز: #0c7479; --مرجان: #d63b22; --مرجان-غامق: #b52d17;
+}
+* { box-sizing: border-box; margin: 0; }
+body { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); min-height: 100vh; background: var(--أرض); color: var(--حبر); font: 400 1rem/1.75 "Alexandria", "Geeza Pro", Tahoma, sans-serif; }
+a { color: var(--كوبالت); text-underline-offset: .28em; text-decoration-thickness: 1px; text-decoration-color: #173f9e55; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 3px solid var(--مرجان); outline-offset: 2px; border-radius: .25rem; }
+ul { list-style: none; padding: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.تخط { position: absolute; inset-inline-start: 1rem; top: -4rem; background: var(--ورق); padding: .5rem 1rem; z-index: 5; }
+.تخط:focus { top: 1rem; }
+
+/* ───── الكعب ───── */
+.جانب { position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 1.1rem; padding: 1.4rem 1.1rem; background: var(--كعب); color: #dbe7fb; scrollbar-width: thin; }
+.جانب :focus-visible { outline-color: #fff; }
+.علامة:not(p) { display: block; color: #fff; text-decoration: none; }
+.علامة strong { display: block; font-size: 1.9rem; line-height: 1.3; font-weight: 800; }
+.علامة span { font-size: .88rem; color: #b9cdf0; }
+.جانب input { width: 100%; border: 0; border-radius: .5rem; padding: .5rem .8rem; background: #ffffff1f; color: #fff; font-size: .9rem; }
+.جانب input::placeholder { color: #b9cdf0; }
+.جانب nav > div + div { margin-top: .9rem; }
+.جانب h2 { font-size: .82rem; font-weight: 500; color: #a3bbe6; padding-inline: .7rem; }
+.جانب nav a { display: block; padding: .22rem .7rem; border-radius: .45rem; color: #eef4ff; text-decoration: none; font-size: .97rem; }
+.جانب nav a:hover { background: #ffffff1a; }
+.جانب nav a[aria-current] { background: var(--أرض); color: var(--كعب); font-weight: 700; }
+.جانب .ذيل { margin-top: auto; display: grid; gap: .6rem; font-size: .84rem; color: #b9cdf0; }
+.جانب .ذيل a:not(.زر) { color: #dbe7fb; }
+.جانب .ذيل button { border: 0; background: none; color: #dbe7fb; text-decoration: underline; padding: 0; text-align: start; }
+.جانب .زر { background: #fff; color: var(--كعب); text-align: center; font-size: .97rem; }
+.قائمة-الجوال { display: none; }
+
+/* ───── الورقة ───── */
+main { position: relative; padding: 2.2rem clamp(1.2rem, 4vw, 3.6rem) 4rem; padding-inline-start: clamp(2.2rem, 6vw, 5rem); max-width: 82rem; width: 100%; }
+main::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: clamp(1rem, 3vw, 2.6rem); width: 5px; border-inline: 1px solid #d63b2266; }
+main > * + *, main section > * + * { margin-top: 1.2rem; }
+main > section { margin-top: 2.6rem; }
+.رأس { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 1.5rem; }
+h1 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); line-height: 1.45; font-weight: 800; overflow-wrap: anywhere; }
+main h2 { font-size: 1.25rem; font-weight: 700; line-height: 1.6; }
+.أزرار { display: flex; flex-wrap: wrap; gap: .6rem; }
+.زر, main button, .مصفاة button { display: inline-block; border: 0; border-radius: .55rem; padding: .45rem 1.05rem; background: var(--ندى); color: var(--كوبالت); font-weight: 600; text-decoration: none; line-height: 1.7; }
+.زر:hover, main button:hover { background: var(--سطر); }
+main .رئيس { background: var(--كوبالت); color: #fff; }
+main .رئيس:hover { background: var(--كعب); }
+main button.خطر { background: none; color: var(--مرجان-غامق); box-shadow: inset 0 0 0 1px #d63b2266; }
+.خلاصة { font-size: 1.08rem; color: var(--خافت); max-width: 46rem; }
+.شرح, .فهم { color: var(--خافت); font-size: .92rem; max-width: 46rem; }
+.خال { padding: 1.4rem; background: var(--ندى); border-radius: .7rem; color: var(--خافت); }
+.رسالة { padding: .8rem 1.2rem; background: #0c747916; color: #075b5f; border-radius: .7rem; font-weight: 600; }
+.خطأ-عام { padding: .8rem 1.2rem; background: #d63b2214; color: var(--مرجان-غامق); border-radius: .7rem; font-weight: 600; }
+.مصدر { margin-top: 3rem; font-size: .9rem; color: var(--خافت); }
+.الجواب { font-size: clamp(1.4rem, 3vw, 2.1rem); font-weight: 700; line-height: 1.6; }
+.تنقل { display: flex; gap: 1.4rem; }
+
+/* ───── اللوحة ───── */
+.سؤال label { font-weight: 700; }
+.سؤال > div { display: flex; gap: .6rem; margin-top: .4rem; max-width: 44rem; }
+.سؤال input { flex: 1; min-width: 0; border: 0; border-radius: .7rem; padding: .75rem 1.1rem; background: var(--ورق); box-shadow: inset 0 0 0 1.5px var(--كوبالت); font-size: 1.08rem; }
+.سؤال button { padding-inline: 1.6rem; border-radius: .7rem; }
+.مؤشرات { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--ورق); border-block: 2px solid var(--كوبالت); }
+.مؤشر { display: grid; align-content: start; gap: .15rem; padding: 1.1rem 1.3rem; color: inherit; text-decoration: none; box-shadow: 0 0 0 .5px var(--سطر); }
+.مؤشر:hover { background: #f1f7fc; }
+.مؤشر strong { font-size: 1.75rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.مؤشر .اسم, .تغير { font-size: .9rem; color: var(--خافت); }
+.مؤشر svg { max-width: 100%; height: auto; }
+.تغير.خير { color: var(--فيروز); } .تغير.شر { color: var(--مرجان-غامق); }
+.تنبيهات li { display: flex; align-items: baseline; gap: .9rem; padding: .7rem 0; border-bottom: 1px solid var(--سطر); }
+.تنبيهات li p { flex: 1; min-width: 0; }
+.شارة { flex: none; display: inline-block; padding: 0 .6rem; border-radius: .4rem; background: var(--ندى); color: var(--خافت); font-size: .84rem; font-weight: 600; }
+.شارة.خطر { background: #d63b221a; color: var(--مرجان-غامق); } .شارة.تنبيه { background: #f2b70533; color: #6d4d00; } .شارة.خير { background: #0c74791a; color: var(--فيروز); }
+.رسم { overflow-x: auto; background: var(--ورق); border-radius: .7rem; padding: 1rem; }
+.رسم svg { display: block; margin-inline: auto; max-width: 100%; height: auto; min-width: 34rem; }
+
+/* ───── الجداول ───── */
+.ورقة, .إجابة table { background: var(--ورق); }
+.ورقة { overflow-x: auto; border-block: 2px solid var(--كوبالت); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .5rem .9rem; text-align: start; font-weight: 400; vertical-align: baseline; }
+thead th { font-size: .88rem; font-weight: 600; color: var(--خافت); white-space: nowrap; border-bottom: 1px solid var(--كوبالت); }
+tbody tr + tr > * { border-top: 1px solid var(--سطر); }
+tbody tr:hover { background: #f4f9fd; }
+.رقم { font-variant-numeric: tabular-nums; }
+td.رقم, th.رقم { text-align: end; white-space: nowrap; }
+tr.عنوان th { font-weight: 700; color: var(--كوبالت); padding-top: 1rem; }
+tr.مجموع > *, tfoot > tr > * { font-weight: 700; border-top: 1.5px solid var(--حبر) !important; }
+.دائن { padding-inline-start: 2rem; }
+.بيانات { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem 1.6rem; }
+.بيانات dt { font-size: .88rem; color: var(--خافت); } .بيانات dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.أمثلة { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+
+/* ───── النماذج ───── */
+.حقول { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 1.3rem; max-width: 56rem; }
+.نموذج > * + * { margin-top: 1.2rem; }
+.نموذج.قصير { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; } .نموذج.قصير > * { margin: 0; }
+.حقل label { display: block; font-size: .92rem; font-weight: 600; }
+.حقل input:not([type=checkbox]), .حقل select, .حقل textarea, .سطور input, .سطور select { width: 100%; border: 0; border-radius: .5rem; padding: .5rem .8rem; background: var(--ورق); box-shadow: inset 0 0 0 1px #9db3d3; line-height: 1.6; }
+.حقل textarea { min-height: 9rem; resize: vertical; }
+.حقل:has(textarea) { grid-column: 1 / -1; }
+.حقل [aria-invalid] { box-shadow: inset 0 0 0 2px var(--مرجان) !important; }
+.خطأ-حقل { color: var(--مرجان-غامق); font-size: .9rem; }
+.حقل.علامة { align-self: end; } .حقل.علامة label { display: inline; } .حقل input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--كوبالت); vertical-align: -.15rem; }
+.مصفاة { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; }
+.مصفاة .حقل { min-width: 10rem; }
+.سطور td { padding: .35rem .4rem; min-width: 7rem; } .سطور td:first-child { min-width: 14rem; }
+.زر-وحده { display: inline-block; }
+
+/* ───── نقطة البيع ───── */
+.كاشير { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2rem; align-items: start; }
+.رف fieldset { border: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .6rem; }
+.رف fieldset + fieldset { margin-top: 1.3rem; }
+.رف legend { font-weight: 700; margin-bottom: .4rem; }
+main .رف button { display: grid; align-content: space-between; gap: .3rem; min-height: 5.4rem; padding: .7rem .9rem; text-align: start; background: var(--ورق); color: var(--حبر); box-shadow: inset 0 0 0 1px var(--سطر), inset 0 -4px 0 var(--ندى); font-weight: 400; }
+main .رف button:hover { box-shadow: inset 0 0 0 1.5px var(--كوبالت), inset 0 -4px 0 var(--كوبالت); }
+.رف button strong { font-weight: 600; line-height: 1.5; } .رف button span { color: var(--فيروز); font-variant-numeric: tabular-nums; }
+main .رف button:disabled { opacity: .45; cursor: not-allowed; }
+.سلة { position: sticky; top: 1.2rem; background: var(--ورق); border-block: 2px solid var(--كوبالت); padding: 1.1rem 1.3rem; scroll-margin-top: 5rem; }
+.سلة li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--سطر); }
+.سلة li button { padding: .1rem .6rem; font-size: .85rem; }
+.سلة .حقول { grid-template-columns: 1fr; }
+
+/* ───── فهرس التقارير والشيفرة ───── */
+.فهرس { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 2.2rem 3rem; }
+.فهرس section > * + * { margin-top: .3rem; }
+.فهرس li { padding: .45rem 0; border-top: 1px solid var(--سطر); }
+.فهرس li a { font-weight: 600; } .فهرس li span { display: block; font-size: .9rem; color: var(--خافت); line-height: 1.6; }
+.شيفرات li { display: grid; grid-template-columns: 1fr auto; } .شيفرات li span { grid-column: 1 / -1; } .شيفرات li b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--فيروز); }
+.ملف-شيفرة { display: grid; grid-template-columns: auto minmax(0, 1fr); background: var(--ورق); border-block: 2px solid var(--كوبالت); }
+.ملف-شيفرة pre { font: .95rem/1.95 "Vazir Code", "Geeza Pro", monospace; padding: 1rem 1.2rem; overflow-x: auto; tab-size: 4; }
+.ملف-شيفرة code { font: inherit; } .ملف-شيفرة i { font-style: normal; }
+.ملف-شيفرة .أرقام { color: #8293b5; border-inline-end: 1px solid #d63b2255; padding-inline: .9rem .7rem; user-select: none; }
+i.k { color: var(--كوبالت); font-weight: 700; } i.s { color: #2f6b2c; } i.x, i.f { color: var(--فيروز); } i.n, i.v { color: var(--مرجان-غامق); } i.c { color: #65739a; }
+
+@media (max-width: 60rem) {
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .جانب { position: static; height: auto; gap: .8rem; padding: .9rem 1.1rem; display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .علامة strong { font-size: 1.5rem; }
+  .قائمة-الجوال { display: block; border: 0; border-radius: .5rem; padding: .4rem 1rem; background: #fff; color: var(--كعب); font-weight: 700; }
+  .جانب > form, .جانب > nav, .جانب > .ذيل { grid-column: 1 / -1; }
+  .فيه-جافا .جانب:not(.مفتوح) > nav, .فيه-جافا .جانب:not(.مفتوح) > .ذيل { display: none; }
+  .جانب nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; } .جانب nav > div + div { margin-top: 0; }
+  .كاشير { grid-template-columns: minmax(0, 1fr); } .سلة { position: static; }
+  .رف fieldset { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 40rem) {
+  .مؤشرات { grid-template-columns: 1fr 1fr; } .مؤشر { padding: .9rem .8rem; } .مؤشر strong { font-size: 1.3rem; }
+  main { padding-inline: 1.9rem 1rem; } main::before { inset-inline-start: .8rem; }
+  .تنبيهات li { flex-wrap: wrap; } .تنبيهات li p { flex-basis: 100%; order: 2; }
+  .ملف-شيفرة pre { font-size: .84rem; }
+  th, td { padding: .45rem .6rem; }
+}
+@media print { .جانب, .مصدر, .أزرار { display: none; } body { display: block; } }

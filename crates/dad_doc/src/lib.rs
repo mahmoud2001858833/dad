@@ -296,7 +296,7 @@ pub fn library() -> Vec<Module> {
         .iter()
         .filter(|(name, _)| !name.starts_with('_'))
         // ملفات المكتبة تُفحص في الاختبارات، فلا أخطاء فيها.
-        .filter_map(|(name, src)| read(name, src, dad_std::MODULES).ok())
+        .filter_map(|(file, src)| read(&dad_loader::std_name(file), src, dad_std::MODULES).ok())
         .collect();
     let open = dad_std::MODULES.iter().filter(|m| !m.name.starts_with('_'));
     all.extend(open.map(|m| native(m)));

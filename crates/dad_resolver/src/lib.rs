@@ -391,9 +391,13 @@ impl Resolver<'_> {
     fn hint(&mut self, t: &mut TypeExpr) {
         if let Some(n) = &mut t.name {
             match self.find(n.sym) {
-                Some(Found::Global(g)) => n.res = Res::Global(g.slot),
+                Some(Found::Global(g)) => {
+                    n.res = Res::Global(g.slot);
+                    self.used.push(n.sym);
+                }
                 // صنف معرّف داخل دالة أو كتلة: لا نتحقق منه وقت التشغيل.
-                Some(Found::Local { .. } | Found::IsMain) => {}
+                Some(Found::Local { index, slot }) => self.scopes[index].locals[slot].used = true,
+                Some(Found::IsMain) => {}
                 Some(Found::Builtin(i)) => {
                     t.basic = Basic::named(self.cx.names.resolve(n.sym));
                     if t.basic.is_none() {

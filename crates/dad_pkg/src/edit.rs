@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 
 /// اسم من مكتبة ضاد نفسها: ملف المشروع يُستعمل بدلها، فيختلط الأمر على من يستورد.
 fn taken(name: &str) -> bool {
-    let std = dad_loader::STD.iter().map(|(n, _)| *n);
-    let native = dad_std::MODULES.iter().map(|m| m.name);
-    std.chain(native).any(|n| name_key(n) == name_key(name))
+    let mut std = dad_loader::STD.iter().map(|(n, _)| dad_loader::std_name(n));
+    let mut native = dad_std::MODULES.iter().map(|m| m.name);
+    std.any(|n| name_key(&n) == name_key(name)) || native.any(|n| name_key(n) == name_key(name))
 }
 
 fn check(name: &str) -> Res<()> {
