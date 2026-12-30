@@ -5,6 +5,7 @@
 
 mod archives;
 mod background;
+mod camera;
 #[cfg(not(web))]
 mod database;
 mod dates;
@@ -35,6 +36,7 @@ mod random;
 mod reload;
 mod scene;
 mod secrets;
+mod serial;
 #[cfg(not(web))]
 mod server;
 mod signature;
@@ -77,6 +79,8 @@ pub static MODULES: &[&Native] = &[
     &scene::MODULE,
     &solids::MODULE,
     &net::MODULE,
+    &serial::MODULE,
+    &camera::MODULE,
     &hashes::MODULE,
     &archives::MODULE,
     &events::MODULE,

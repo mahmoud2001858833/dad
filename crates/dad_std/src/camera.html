@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>كاميرا</title>
+<style>
+  :root { color-scheme: light dark; --edge: light-dark(#c9d2d6, #3a474d); --act: light-dark(#0b6b57, #4fc3a5); }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 1rem; max-width: 46rem; font: 1.05rem/1.7 system-ui, sans-serif; }
+  .view { position: relative; background: #10181b; border-radius: .5rem; overflow: hidden; aspect-ratio: 4 / 3; }
+  video, .view img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  [hidden] { display: none !important; }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem; margin: .9rem 0; }
+  button, select, .file { font: inherit; padding: .55rem 1.1rem; border-radius: .4rem; border: 1px solid var(--edge); background: transparent; color: inherit; cursor: pointer; }
+  #take { background: var(--act); border-color: var(--act); color: light-dark(#fff, #06231c); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible, .file:focus-within { outline: 3px solid var(--act); outline-offset: 2px; }
+  .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #said { white-space: pre-wrap; min-height: 1.7em; margin: 0; }
+</style>
+<main>
+  <div class="view"><video id="live" autoplay playsinline muted></video><img id="shot" alt="الصورة الملتقطة" hidden></div>
+  <div class="row">
+    <button id="take" disabled>التقط الصورة</button>
+    <select id="which" aria-label="الكاميرا" hidden></select>
+    <label class="file">اختر صورة من جهازك<input id="file" type="file" accept="image/*"></label>
+  </div>
+  <p id="said" role="status">نطلب الإذن لاستعمال الكاميرا…</p>
+</main>
+<script>
+const settings = __SETTINGS__;
+const $ = (id) => document.getElementById(id);
+const live = $("live"), take = $("take"), which = $("which"), shot = $("shot"), said = $("said");
+let busy = false, over = false, timer = 0;
+
+const REASONS = {
+  NotAllowedError: "لم يُسمح باستعمال الكاميرا. اسمح بها من رمز الكاميرا بجانب عنوان الصفحة ثم حدّث الصفحة، أو اختر صورة من جهازك.",
+  NotFoundError: "لا كاميرا موصولة. صِل واحدة ثم حدّث الصفحة، أو اختر صورة من جهازك.",
+  NotReadableError: "الكاميرا يستعملها برنامج آخر. أغلقه ثم حدّث الصفحة.",
+};
+
+async function open(id) {
+  live.srcObject?.getTracks().forEach((t) => t.stop());
+  if (!navigator.mediaDevices) {
+    said.textContent = "لا يفتح المتصفح الكاميرا في صفحة من جهاز آخر. اختر صورة أو صوّر بالزر الثاني.";
+    return;
+  }
+  const size = { width: { ideal: settings.width }, height: { ideal: settings.height } };
+  try {
+    live.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: id ? { ...size, deviceId: { exact: id } } : { ...size, facingMode: "environment" },
+    });
+    await live.play();
+    take.disabled = false;
+    said.textContent = settings.hint;
+    const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    const now = live.srcObject.getVideoTracks()[0].getSettings().deviceId;
+    which.replaceChildren(...cameras.map((d, i) => new Option(d.label || `كاميرا ${i + 1}`, d.deviceId, false, d.deviceId === now)));
+    which.hidden = cameras.length < 2;
+    clearInterval(timer);
+    if (settings.every) timer = setInterval(() => busy || over || send(live), settings.every * 1000);
+  } catch (e) {
+    said.textContent = REASONS[e.name] || `تعذر فتح الكاميرا (${e.name}). اختر صورة من جهازك.`;
+  }
+}
+
+// صورة BMP بعمق ٢٤ بتاً: لا ضغط فيها، فيقرؤها البرنامج في لحظة.
+function bmp(source, w, h) {
+  const scale = Math.min(1, settings.width / w, settings.height / h);
+  w = Math.max(1, Math.round(w * scale));
+  h = Math.max(1, Math.round(h * scale));
+  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  c.drawImage(source, 0, 0, w, h);
+  const from = c.getImageData(0, 0, w, h).data;
+  const row = (w * 3 + 3) & ~3;
+  const out = new Uint8Array(54 + row * h);
+  const v = new DataView(out.buffer);
+  out.set([66, 77]);
+  for (const [at, n] of [[2, out.length], [10, 54], [14, 40], [18, w], [22, h], [34, row * h]]) v.setUint32(at, n, true);
+  v.setUint16(26, 1, true);
+  v.setUint16(28, 24, true);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0, a = y * w * 4, b = 54 + (h - 1 - y) * row; x < w; x++, a += 4, b += 3) {
+      out[b] = from[a + 2]; out[b + 1] = from[a + 1]; out[b + 2] = from[a];
+    }
+  }
+  return { bytes: out, canvas };
+}
+
+async function send(source) {
+  const [w, h] = [source.videoWidth || source.naturalWidth, source.videoHeight || source.naturalHeight];
+  if (!w || busy || over) return;
+  busy = take.disabled = true;
+  try {
+    const { bytes, canvas } = bmp(source, w, h);
+    if (!settings.every) {
+      shot.src = canvas.toDataURL("image/jpeg", 0.9);
+      shot.hidden = false;
+      live.hidden = true;
+      said.textContent = "وصلت الصورة، والبرنامج يعمل عليها…";
+    }
+    const reply = await fetch(location.pathname, { method: "POST", headers: { "Content-Type": "image/bmp" }, body: bytes });
+    const text = await reply.text();
+    over = reply.headers.get("X-Last") === "1";
+    said.textContent = reply.ok ? text : text || "وقع خطأ في البرنامج. انظر إلى نافذته.";
+    if (over) {
+      clearInterval(timer);
+      live.srcObject?.getTracks().forEach((t) => t.stop());
+    } else if (!settings.every) {
+      take.textContent = "صورة أخرى";
+    }
+  } catch {
+    clearInterval(timer);
+    said.textContent = "توقف البرنامج الذي ينتظر الصورة. شغّله من جديد ثم حدّث الصفحة.";
+  } finally {
+    busy = false;
+    take.disabled = over || !live.srcObject;
+  }
+}
+
+take.onclick = () => {
+  if (shot.hidden) return send(live);
+  shot.hidden = true;
+  live.hidden = false;
+  take.textContent = "التقط الصورة";
+  said.textContent = settings.hint;
+};
+which.onchange = () => open(which.value);
+$("file").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const picture = new Image();
+  picture.onload = () => { send(picture); URL.revokeObjectURL(picture.src); };
+  picture.onerror = () => { said.textContent = "لم يستطع المتصفح قراءة هذا الملف. اختر صورة JPG أو PNG."; };
+  picture.src = URL.createObjectURL(file);
+  e.target.value = "";
+};
+open();
+</script>
+</html>

@@ -103,6 +103,8 @@ pub const STD: &[(&str, &str)] = &[
     ("مكررات", include_str!("../../../std/مكررات.dad")),
     ("http", include_str!("../../../std/http.dad")),
     ("شبكة", include_str!("../../../std/شبكة.dad")),
+    ("تسلسلي", include_str!("../../../std/تسلسلي.dad")),
+    ("كاميرا", include_str!("../../../std/كاميرا.dad")),
     ("تجزئة", include_str!("../../../std/تجزئة.dad")),
     (
         "قاعدة_بيانات",

@@ -108,6 +108,38 @@ fn a_reply_piece_by_piece() {
     );
 }
 
+/// البرنامج ينتظر صورة، والعميل يرسل ما ترسله صفحة الكاميرا.
+#[test]
+fn pictures_from_the_camera_page() {
+    for (mode, page, program) in [
+        (
+            "واحدة",
+            "صح صح خطأ\n٤٠٠ لم تصل الصورة كاملة. جرّب من جديد.\n٢٠٠ وصلت الصورة إلى البرنامج. تستطيع إغلاق هذه الصفحة. 1\n",
+            "<صورة ٣×٢> (١٦، ٣٢، ٤٨، ٢٥٥)\n",
+        ),
+        (
+            "مراقبة",
+            "٢٠٠ رأيت ١ -\n٢٠٠ رأيت ٢ -\n٢٠٠ انتهت المراقبة. تستطيع إغلاق هذه الصفحة. 1\n",
+            "[١، ٢، ٣]\n",
+        ),
+        (
+            "خلل",
+            "٥٠٠ وقع خطأ في البرنامج. انظر إلى نافذته. 1\n",
+            "وصل الخطأ: الإحداثي (٩، ٩) خارج حدود الصورة ٣×٢\n",
+        ),
+        ("موقع", "٢٠٠ العرض ٣ -\n", ""),
+    ] {
+        let mut s = Server::start("tests/network/برنامج_كاميرا.dad", &[mode]);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dad"));
+        let file = root().join("tests/network/عميل_كاميرا.dad");
+        let r = common::finish(command.arg(file).args([s.url.as_str(), mode]), "");
+        assert_eq!(r.out, page, "{mode}\n{}", r.err);
+        let mut rest = String::new();
+        s.out.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, program, "{mode}");
+    }
+}
+
 /// خادم وهمي يفحص الطلبات كما يفحصها خادم Anthropic. لا طلب حقيقي هنا.
 #[test]
 fn talking_to_claude() {
