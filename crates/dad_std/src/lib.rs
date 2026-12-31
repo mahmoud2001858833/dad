@@ -47,6 +47,7 @@ mod sql;
 mod system;
 mod tables;
 mod templates;
+mod tensor_math;
 mod tensors;
 mod time;
 mod web;

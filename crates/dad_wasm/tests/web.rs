@@ -366,8 +366,8 @@ fn nothing_reaches_the_device() {
         "password.rs",
         "reload.rs",
         "socket.rs",
-        "tests.rs",   // اختبارات الحزمة نفسها، لا تُترجم مع البرنامج
-        "tensors.rs", // خيوطه للضرب الكبير، ومع web يضرب في خيط واحد
+        "tests.rs",       // اختبارات الحزمة نفسها، لا تُترجم مع البرنامج
+        "tensor_math.rs", // خيوطه للعمل الكبير، ومع web يعمل في خيط واحد
     ];
     for c in [
         "runtime", "std", "vm", "loader", "lsp", "compiler", "lexer", "parser", "resolver",

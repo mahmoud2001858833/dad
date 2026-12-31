@@ -1,16 +1,112 @@
 //! حساب الموترات: مصفوفات بأي عدد من المحاور، أعدادها عشرية متتابعة في الذاكرة.
 //!
+//! الأعداد بدقة ٦٤ بت أو ٣٢ بت. والدوال هنا للنوعين، ونواة الضرب في `tensor_math.rs`.
 //! الموتر لا يتغير بعد صنعه، إلا في دوال التدريب التي تعدّل الأوزان في مكانها.
 //! تتبّع التدرج وما يراه المستخدم في `std/موترات.dad`.
 
+use crate::tensor_math::{each, hands, multiply, share, worth_packing, Grid, Num, Size};
 use dad_macros::dad_module;
 use dad_span::{eastern, to_eastern};
 use std::rc::Rc;
 
 #[derive(Clone)]
-pub struct Tensor {
+pub struct Tensor<T = f64> {
     pub shape: Vec<usize>,
-    pub data: Rc<Vec<f64>>,
+    pub data: Rc<Vec<T>>,
+}
+
+/// موتر كما يراه البرنامج: بإحدى الدقتين.
+#[derive(Clone)]
+pub enum Any {
+    Wide(Tensor<f64>),
+    Small(Tensor<f32>),
+}
+
+impl From<Tensor<f64>> for Any {
+    fn from(t: Tensor<f64>) -> Any {
+        Any::Wide(t)
+    }
+}
+
+impl From<Tensor<f32>> for Any {
+    fn from(t: Tensor<f32>) -> Any {
+        Any::Small(t)
+    }
+}
+
+/// الحساب نفسه على موتر بأي دقة: `on!(t => ...)`، وداخله `t` موتر معروف النوع.
+macro_rules! on {
+    ($t:ident => $do:expr) => {
+        match &$t {
+            Any::Wide($t) => $do,
+            Any::Small($t) => $do,
+        }
+    };
+    // موتران. إن اختلفا فبدقة ٣٢ بت: لا يختارها إلا من أراد السرعة، و٦٤ هي ما يُكتب بلا قصد.
+    ($a:ident, $b:ident => $do:expr) => {
+        match (&$a, &$b) {
+            (Any::Wide($a), Any::Wide($b)) => $do,
+            _ => {
+                let ($a, $b) = (&$a.small(), &$b.small());
+                $do
+            }
+        }
+    };
+}
+
+impl Any {
+    pub fn shape(&self) -> &[usize] {
+        match self {
+            Any::Wide(t) => &t.shape,
+            Any::Small(t) => &t.shape,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Any::Wide(t) => t.data.len(),
+            Any::Small(t) => t.data.len(),
+        }
+    }
+
+    /// كم بتاً في كل عدد.
+    pub fn bits(&self) -> usize {
+        match self {
+            Any::Wide(_) => 64,
+            Any::Small(_) => 32,
+        }
+    }
+
+    pub fn wide(&self) -> Tensor<f64> {
+        match self {
+            Any::Wide(t) => t.clone(),
+            Any::Small(t) => t.turned(),
+        }
+    }
+
+    pub fn small(&self) -> Tensor<f32> {
+        match self {
+            Any::Wide(t) => t.turned(),
+            Any::Small(t) => t.clone(),
+        }
+    }
+
+    /// بدقة يطلبها البرنامج.
+    fn turned(&self, bits: i64) -> Made<Any> {
+        match bits {
+            64 => Ok(self.wide().into()),
+            32 => Ok(self.small().into()),
+            _ => Err(format!("الدقة ٦٤ أو ٣٢ بتاً، لا {}", number(bits as f64))),
+        }
+    }
+
+    /// بدقة موتر آخر.
+    pub fn like(&self, other: &Any) -> Any {
+        match other {
+            Any::Wide(_) => self.wide().into(),
+            Any::Small(_) => self.small().into(),
+        }
+    }
 }
 
 /// ما لا يصلح، برسالة للمستخدم.
@@ -18,8 +114,6 @@ type Made<T> = Result<T, String>;
 
 /// أكبر موتر نقبله: ٢ غيغابايت.
 const MOST: usize = 1 << 28;
-/// تحت هذا العدد من عمليات الضرب لا يستحق الأمر خيوطاً.
-const WORTH_THREADS: usize = 1 << 20;
 
 pub fn shown(shape: &[usize]) -> String {
     let all: Vec<_> = shape.iter().map(|n| eastern(*n)).collect();
@@ -34,8 +128,8 @@ pub fn size(shape: &[usize]) -> Made<usize> {
         .ok_or_else(|| format!("الشكل {} أكبر من المسموح", shown(shape)))
 }
 
-impl Tensor {
-    pub fn new(shape: Vec<usize>, data: Vec<f64>) -> Tensor {
+impl<T: Num> Tensor<T> {
+    pub fn new(shape: Vec<usize>, data: Vec<T>) -> Self {
         debug_assert_eq!(shape.iter().product::<usize>(), data.len());
         Tensor {
             shape,
@@ -43,7 +137,7 @@ impl Tensor {
         }
     }
 
-    pub fn of(shape: Vec<usize>, data: Vec<f64>) -> Made<Tensor> {
+    pub fn of(shape: Vec<usize>, data: Vec<T>) -> Made<Self> {
         if size(&shape)? != data.len() {
             return Err(format!(
                 "الشكل {} يحتاج {} عنصراً، والأعداد {}",
@@ -79,14 +173,42 @@ impl Tensor {
         )
     }
 
-    pub fn map(&self, f: impl Fn(f64) -> f64) -> Tensor {
+    /// الأعداد نفسها بدقة أخرى.
+    fn turned<U: Num>(&self) -> Tensor<U> {
+        Tensor::new(
+            self.shape.clone(),
+            self.data.iter().map(|x| U::of(x.wide())).collect(),
+        )
+    }
+
+    /// دالة ثقيلة على كل عنصر، فقد تتوزع على الخيوط.
+    pub fn each(&self, f: impl Fn(T) -> T + Sync) -> Self {
+        Tensor::new(self.shape.clone(), each(&self.data, f))
+    }
+
+    /// `هذا × scale + from × by` في مكانه. و`false` إن اختلف الشكلان.
+    fn add_scaled(&mut self, from: &Self, by: f64, scale: f64) -> bool {
+        if self.shape != from.shape {
+            return false;
+        }
+        let (by, scale) = (T::of(by), T::of(scale));
+        for (a, b) in Rc::make_mut(&mut self.data)
+            .iter_mut()
+            .zip(from.data.iter())
+        {
+            *a = *a * scale + *b * by;
+        }
+        true
+    }
+
+    pub fn map(&self, f: impl Fn(T) -> T) -> Self {
         Tensor::new(
             self.shape.clone(),
             self.data.iter().map(|x| f(*x)).collect(),
         )
     }
 
-    pub fn reshaped(&self, shape: Vec<usize>) -> Made<Tensor> {
+    pub fn reshaped(&self, shape: Vec<usize>) -> Made<Self> {
         if size(&shape)? != self.data.len() {
             return Err(format!(
                 "الشكل {} لا يتسع لعناصر الشكل {}",
@@ -160,7 +282,7 @@ fn rows<const N: usize>(wide: &[usize], by: [&[usize]; N], mut f: impl FnMut([us
     }
 }
 
-pub fn zip(a: &Tensor, b: &Tensor, f: impl Fn(f64, f64) -> f64) -> Made<Tensor> {
+pub fn zip<T: Num>(a: &Tensor<T>, b: &Tensor<T>, f: impl Fn(T, T) -> T) -> Made<Tensor<T>> {
     if a.shape == b.shape {
         let data = a.data.iter().zip(b.data.iter()).map(|(x, y)| f(*x, *y));
         return Ok(Tensor::new(a.shape.clone(), data.collect()));
@@ -187,7 +309,7 @@ pub fn zip(a: &Tensor, b: &Tensor, f: impl Fn(f64, f64) -> f64) -> Made<Tensor> 
     Ok(Tensor::new(wide, out))
 }
 
-pub fn widened(a: &Tensor, shape: &[usize]) -> Made<Tensor> {
+pub fn widened<T: Num>(a: &Tensor<T>, shape: &[usize]) -> Made<Tensor<T>> {
     if together(&a.shape, shape)? != shape {
         return Err(format!(
             "الشكل {} لا يتمدد إلى {}",
@@ -195,12 +317,12 @@ pub fn widened(a: &Tensor, shape: &[usize]) -> Made<Tensor> {
             shown(shape)
         ));
     }
-    let empty = Tensor::new(shape.to_vec(), vec![0.0; size(shape)?]);
+    let empty = Tensor::new(shape.to_vec(), vec![T::ZERO; size(shape)?]);
     zip(a, &empty, |x, _| x)
 }
 
 /// عكس التمديد: يجمع ما تمدد حتى يعود الشكل. هذا تدرج التمديد.
-pub fn gathered(a: &Tensor, shape: &[usize]) -> Made<Tensor> {
+pub fn gathered<T: Num>(a: &Tensor<T>, shape: &[usize]) -> Made<Tensor<T>> {
     if a.shape == shape {
         return Ok(a.clone());
     }
@@ -211,7 +333,7 @@ pub fn gathered(a: &Tensor, shape: &[usize]) -> Made<Tensor> {
             shown(shape)
         ));
     }
-    let mut out = vec![0.0; size(shape)?];
+    let mut out = vec![T::ZERO; size(shape)?];
     let to = steps(shape, &a.shape);
     let last = a.shape.last().copied().unwrap_or(1);
     let step = to.last().copied().unwrap_or(0);
@@ -221,19 +343,19 @@ pub fn gathered(a: &Tensor, shape: &[usize]) -> Made<Tensor> {
         if step == 1 {
             add(&mut out[at..at + last], row);
         } else {
-            out[at] += row.iter().sum::<f64>();
+            out[at] += row.iter().copied().sum::<T>();
         }
     });
     Ok(Tensor::new(shape.to_vec(), out))
 }
 
-fn add(to: &mut [f64], from: &[f64]) {
+fn add<T: Num>(to: &mut [T], from: &[T]) {
     for (a, b) in to.iter_mut().zip(from) {
-        *a += b;
+        *a += *b;
     }
 }
 
-pub fn permuted(a: &Tensor, axes: &[usize]) -> Made<Tensor> {
+pub fn permuted<T: Num>(a: &Tensor<T>, axes: &[usize]) -> Made<Tensor<T>> {
     let n = a.shape.len();
     let mut seen = vec![false; n];
     let fits = axes.len() == n
@@ -263,63 +385,29 @@ pub fn permuted(a: &Tensor, axes: &[usize]) -> Made<Tensor> {
     Ok(Tensor::new(shape, out))
 }
 
-fn flipped(rows: usize, columns: usize, from: &[f64]) -> Vec<f64> {
-    let mut out = Vec::with_capacity(from.len());
-    for c in 0..columns {
-        out.extend((0..rows).map(|r| from[r * columns + c]));
+fn flipped<T: Num>(rows: usize, columns: usize, from: &[T]) -> Vec<T> {
+    // مربعات صغيرة، فلا يقفز المعالج في الذاكرة مع كل عدد.
+    const SIDE: usize = 16;
+    let mut out = vec![T::ZERO; from.len()];
+    for top in (0..rows).step_by(SIDE) {
+        for left in (0..columns).step_by(SIDE) {
+            for r in top..rows.min(top + SIDE) {
+                for c in left..columns.min(left + SIDE) {
+                    out[c * rows + r] = from[r * columns + c];
+                }
+            }
+        }
     }
     out
 }
 
-/// `out += a · b` لمصفوفات متتابعة: n×k في k×m.
-fn multiply_rows(a: &[f64], b: &[f64], out: &mut [f64], k: usize, m: usize) {
-    for (row, out) in a.chunks_exact(k).zip(out.chunks_exact_mut(m)) {
-        // أربعة صفوف معاً: قراءة وكتابة أقل للصف الناتج.
-        let (fours, left) = row.as_chunks::<4>();
-        let mut at = 0;
-        for x in fours {
-            let (b0, rest) = b[at..at + 4 * m].split_at(m);
-            let (b1, rest) = rest.split_at(m);
-            let (b2, b3) = rest.split_at(m);
-            for ((((o, b0), b1), b2), b3) in out.iter_mut().zip(b0).zip(b1).zip(b2).zip(b3) {
-                *o += x[0] * b0 + x[1] * b1 + x[2] * b2 + x[3] * b3;
-            }
-            at += 4 * m;
-        }
-        for x in left {
-            for (o, b) in out.iter_mut().zip(&b[at..at + m]) {
-                *o += x * b;
-            }
-            at += m;
-        }
-    }
-}
-
-fn multiply(a: &[f64], b: &[f64], out: &mut [f64], k: usize, m: usize) {
-    if k == 0 || m == 0 {
-        return;
-    }
-    let n = out.len() / m;
-    let work = n * k * m;
-    let hands = if cfg!(web) || work < WORTH_THREADS {
-        1
-    } else {
-        std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
-    };
-    if hands < 2 || n < 2 {
-        return multiply_rows(a, b, out, k, m);
-    }
-    // كل خيط يأخذ صفوفاً كاملة، فالناتج هو نفسه مهما كان عددها.
-    let each = n.div_ceil(hands);
-    std::thread::scope(|s| {
-        for (a, out) in a.chunks(each * k).zip(out.chunks_mut(each * m)) {
-            s.spawn(move || multiply_rows(a, b, out, k, m));
-        }
-    });
-}
-
 /// ضرب مصفوفات. ما قبل آخر محورين دفعات تتمدد. ويُضرب المنقول إن طُلب.
-pub fn product(a: &Tensor, b: &Tensor, flip_a: bool, flip_b: bool) -> Made<Tensor> {
+pub fn product<T: Num>(
+    a: &Tensor<T>,
+    b: &Tensor<T>,
+    flip_a: bool,
+    flip_b: bool,
+) -> Made<Tensor<T>> {
     if a.shape.len() < 2 || b.shape.len() < 2 {
         return Err(format!(
             "ضرب المصفوفات يحتاج محورين على الأقل، لا {} و{}",
@@ -346,8 +434,30 @@ pub fn product(a: &Tensor, b: &Tensor, flip_a: bool, flip_b: bool) -> Made<Tenso
     let outer = together(&outer_a, &outer_b)?;
     let mut shape = outer.clone();
     shape.extend([n, m]);
-    let mut out = vec![0.0; size(&shape)?];
-    let turn = |t: &Tensor, flip: bool, r: usize, c: usize| -> Rc<Vec<f64>> {
+    let mut out = vec![T::ZERO; size(&shape)?];
+    let one = Size {
+        rows: n,
+        inside: k,
+        columns: m,
+    };
+    let count = |s: &[usize]| s.iter().product::<usize>();
+    if (flip_a || flip_b) && count(&outer) == 1 && worth_packing(one) {
+        // الرص يقرأ بأي ترتيب، فلا ننقل المصفوفة قبله.
+        let hands = if n * k * m < T::WORTH_THREADS {
+            1
+        } else {
+            hands()
+        };
+        let grid = |data, flip, r, c| Grid {
+            data,
+            row: if flip { 1 } else { c },
+            column: if flip { r } else { 1 },
+        };
+        let (a, b) = (grid(&a.data, flip_a, n, k), grid(&b.data, flip_b, k, m));
+        T::multiply_packed(a, b, &mut out, one, hands);
+        return Ok(Tensor::new(shape, out));
+    }
+    let turn = |t: &Tensor<T>, flip: bool, r: usize, c: usize| -> Rc<Vec<T>> {
         if !flip {
             return t.data.clone();
         }
@@ -360,26 +470,35 @@ pub fn product(a: &Tensor, b: &Tensor, flip_a: bool, flip_b: bool) -> Made<Tenso
         )
     };
     let (da, db) = (turn(a, flip_a, n, k), turn(b, flip_b, k, m));
-    if outer_b.iter().product::<usize>() == 1 && outer_a == outer {
+    if count(&outer_b) == 1 && outer_a == outer {
         // دفعات في مصفوفة واحدة هي مصفوفة واحدة طويلة.
-        multiply(&da, &db, &mut out, k, m);
+        let all = Size {
+            rows: n * count(&outer),
+            ..one
+        };
+        multiply(&da, &db, &mut out, all, hands());
+        return Ok(Tensor::new(shape, out));
+    }
+    if out.is_empty() {
         return Ok(Tensor::new(shape, out));
     }
     let (sa, sb) = (steps(&outer_a, &outer), steps(&outer_b, &outer));
     let mut wide = outer;
     wide.push(1);
-    let mut to = out.chunks_exact_mut((n * m).max(1));
-    rows(&wide, [&sa, &sb], |[x, y]| {
-        if let Some(to) = to.next() {
-            multiply(
-                &da[x * n * k..(x + 1) * n * k],
-                &db[y * k * m..(y + 1) * k * m],
-                to,
-                k,
-                m,
-            );
-        }
-    });
+    let mut pairs = vec![];
+    rows(&wide, [&sa, &sb], |from| pairs.push(from));
+    // دفعات كثيرة صغيرة: كل خيط يأخذ دفعات كاملة. وقليلة كبيرة: كل ضرب يوزع نفسه.
+    let spread = pairs.len() >= hands() && n * k * m * pairs.len() >= T::WORTH_THREADS;
+    let (outside, within) = if spread { (hands(), 1) } else { (1, hands()) };
+    let (da, db) = (da.as_slice(), db.as_slice());
+    share(
+        pairs.iter().zip(out.chunks_exact_mut(n * m)),
+        outside,
+        |([x, y], to): (&[usize; 2], &mut [T])| {
+            let (a, b) = (&da[x * n * k..][..n * k], &db[y * k * m..][..k * m]);
+            multiply(a, b, to, one, within);
+        },
+    );
     Ok(Tensor::new(shape, out))
 }
 
@@ -483,27 +602,24 @@ pub fn solved(a: &Tensor, b: Option<&Tensor>) -> Made<Option<Tensor>> {
     Ok(Some(Tensor::new(shape, out)))
 }
 
-/// يضم محوراً كاملاً: `start` ثم `f` على عناصره، ثم `end` بعددها.
-pub fn folded(
-    a: &Tensor,
+/// يضم محوراً كاملاً: `start` ثم `f` على عناصره.
+/// والحساب بدقة ٦٤ بت دائماً، فمجموع أعداد كثيرة لا يضيع خاناته.
+pub fn folded<T: Num>(
+    a: &Tensor<T>,
     axis: usize,
     keep: bool,
     start: f64,
     f: impl Fn(f64, f64) -> f64,
-    end: impl Fn(f64, usize) -> f64,
-) -> Tensor {
+) -> Tensor<T> {
     let (before, n, after) = a.around(axis);
     let mut out = vec![start; before * after];
     for (i, block) in a.data.chunks_exact((n * after).max(1)).enumerate() {
         let to = &mut out[i * after..(i + 1) * after];
         for row in block.chunks_exact(after.max(1)) {
             for (o, x) in to.iter_mut().zip(row) {
-                *o = f(*o, *x);
+                *o = f(*o, x.wide());
             }
         }
-    }
-    for o in &mut out {
-        *o = end(*o, n);
     }
     let mut shape = a.shape.clone();
     if keep {
@@ -511,11 +627,11 @@ pub fn folded(
     } else {
         shape.remove(axis);
     }
-    Tensor::new(shape, out)
+    Tensor::new(shape, out.into_iter().map(T::of).collect())
 }
 
 /// موقع الأكبر في محور. وعند التساوي الأول.
-pub fn largest_at(a: &Tensor, axis: usize) -> Tensor {
+pub fn largest_at<T: Num>(a: &Tensor<T>, axis: usize) -> Tensor {
     let (before, n, after) = a.around(axis);
     let mut out = Vec::with_capacity(before * after);
     for b in 0..before {
@@ -530,7 +646,7 @@ pub fn largest_at(a: &Tensor, axis: usize) -> Tensor {
     Tensor::new(shape, out)
 }
 
-pub fn slice(a: &Tensor, axis: usize, from: usize, to: usize) -> Made<Tensor> {
+pub fn slice<T: Num>(a: &Tensor<T>, axis: usize, from: usize, to: usize) -> Made<Tensor<T>> {
     let (_, n, after) = a.around(axis);
     if from > to || to > n {
         return Err(format!(
@@ -550,8 +666,8 @@ pub fn slice(a: &Tensor, axis: usize, from: usize, to: usize) -> Made<Tensor> {
 }
 
 /// أصفار بالشكل `shape`، وفيها `a` من الموقع `from`. هذا تدرج الشريحة.
-pub fn placed(a: &Tensor, shape: &[usize], axis: usize, from: usize) -> Made<Tensor> {
-    let mut out = vec![0.0; size(shape)?];
+pub fn placed<T: Num>(a: &Tensor<T>, shape: &[usize], axis: usize, from: usize) -> Made<Tensor<T>> {
+    let mut out = vec![T::ZERO; size(shape)?];
     let (_, n, after) = a.around(axis);
     let whole = shape[axis] * after;
     if from + n > shape[axis] || a.data.len() * shape[axis] != out.len() * n {
@@ -566,7 +682,7 @@ pub fn placed(a: &Tensor, shape: &[usize], axis: usize, from: usize) -> Made<Ten
     Ok(Tensor::new(shape.to_vec(), out))
 }
 
-pub fn joined(all: &[Tensor], axis: usize) -> Made<Tensor> {
+pub fn joined<T: Num>(all: &[Tensor<T>], axis: usize) -> Made<Tensor<T>> {
     let first = &all[0];
     let mut shape = first.shape.clone();
     shape[axis] = 0;
@@ -595,8 +711,9 @@ pub fn joined(all: &[Tensor], axis: usize) -> Made<Tensor> {
 }
 
 /// أعداد الموتر مواقع صحيحة أصغر من `n`.
-fn places(at: &Tensor, n: usize) -> Made<Vec<usize>> {
-    at.data
+fn places(at: &Any, n: usize) -> Made<Vec<usize>> {
+    at.wide()
+        .data
         .iter()
         .map(|x| {
             if x.fract() == 0.0 && *x >= 0.0 && *x < n as f64 {
@@ -612,12 +729,12 @@ fn places(at: &Tensor, n: usize) -> Made<Vec<usize>> {
 }
 
 /// صفوف من `a` بمواقعها.
-pub fn picked(a: &Tensor, at: &Tensor) -> Made<Tensor> {
+pub fn picked<T: Num>(a: &Tensor<T>, at: &Any) -> Made<Tensor<T>> {
     let Some((n, rest)) = a.shape.split_first() else {
         return Err("موتر بلا محاور ليس فيه صفوف".to_owned());
     };
     let one: usize = rest.iter().product();
-    let mut shape = at.shape.clone();
+    let mut shape = at.shape().to_vec();
     shape.extend(rest);
     let mut out = Vec::with_capacity(size(&shape)?);
     for i in places(at, *n)? {
@@ -627,11 +744,11 @@ pub fn picked(a: &Tensor, at: &Tensor) -> Made<Tensor> {
 }
 
 /// يجمع كل صف في مكانه. هذا تدرج [`picked`].
-pub fn scattered(rows: &Tensor, at: &Tensor, shape: &[usize]) -> Made<Tensor> {
-    let mut out = vec![0.0; size(shape)?];
+pub fn scattered<T: Num>(rows: &Tensor<T>, at: &Any, shape: &[usize]) -> Made<Tensor<T>> {
+    let mut out = vec![T::ZERO; size(shape)?];
     let n = shape.first().copied().unwrap_or(0);
     let one = out.len() / n.max(1);
-    if rows.data.len() != at.data.len() * one {
+    if rows.data.len() != at.len() * one {
         return Err("عدد الصفوف غير عدد مواقعها".to_owned());
     }
     for (k, i) in places(at, n)?.into_iter().enumerate() {
@@ -644,7 +761,7 @@ pub fn scattered(rows: &Tensor, at: &Tensor, shape: &[usize]) -> Made<Tensor> {
 }
 
 /// احتمالات على آخر محور، أو لوغاريتمها.
-pub fn softmax(a: &Tensor, log: bool) -> Made<Tensor> {
+pub fn softmax<T: Num>(a: &Tensor<T>, log: bool) -> Made<Tensor<T>> {
     let n = match a.shape.last() {
         Some(n) if *n > 0 => *n,
         _ => return Err("لا فئات في الموتر".to_owned()),
@@ -652,13 +769,13 @@ pub fn softmax(a: &Tensor, log: bool) -> Made<Tensor> {
     let mut out = a.data.to_vec();
     for row in out.chunks_exact_mut(n) {
         // نطرح الأكبر، فلا يفيض الأس.
-        let top = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let top = row.iter().copied().fold(-T::ONE / T::ZERO, T::max);
         if log {
-            let all = row.iter().map(|x| (x - top).exp()).sum::<f64>().ln();
+            let all = row.iter().map(|x| (*x - top).exp()).sum::<T>().ln();
             row.iter_mut().for_each(|x| *x -= top + all);
         } else {
             row.iter_mut().for_each(|x| *x = (*x - top).exp());
-            let all: f64 = row.iter().sum();
+            let all: T = row.iter().copied().sum();
             row.iter_mut().for_each(|x| *x /= all);
         }
     }
@@ -671,23 +788,27 @@ fn number(x: f64) -> String {
 }
 
 /// تقريب GELU بالظل الزائدي، كما في GPT-2.
-fn gelu_inside(x: f64) -> (f64, f64) {
-    let k = std::f64::consts::FRAC_2_SQRT_PI * std::f64::consts::FRAC_1_SQRT_2;
-    let inside = k * (x + 0.044_715 * x * x * x);
-    (inside.tanh(), k * (1.0 + 3.0 * 0.044_715 * x * x))
+#[inline(always)]
+fn gelu_inside<T: Num>(x: T) -> (T, T) {
+    let k = T::of(std::f64::consts::FRAC_2_SQRT_PI * std::f64::consts::FRAC_1_SQRT_2);
+    let inside = k * (x + T::of(0.044_715) * x * x * x);
+    (inside.tanh(), k * (T::ONE + T::of(3.0 * 0.044_715) * x * x))
 }
 
-fn gelu(x: f64) -> f64 {
-    0.5 * x * (1.0 + gelu_inside(x).0)
+#[inline(always)]
+fn gelu<T: Num>(x: T) -> T {
+    T::of(0.5) * x * (T::ONE + gelu_inside(x).0)
 }
 
-fn gelu_slope(x: f64) -> f64 {
+#[inline(always)]
+fn gelu_slope<T: Num>(x: T) -> T {
     let (t, inside) = gelu_inside(x);
-    0.5 * (1.0 + t) + 0.5 * x * (1.0 - t * t) * inside
+    let half = T::of(0.5);
+    half * (T::ONE + t) + half * x * (T::ONE - t * t) * inside
 }
 
 /// متوسط خسارة اختيار الفئة، وتدرجه. هدف سالب يُتجاهل.
-pub fn class_loss(scores: &Tensor, wanted: &Tensor) -> Made<(f64, Tensor)> {
+pub fn class_loss<T: Num>(scores: &Tensor<T>, wanted: &Tensor) -> Made<(f64, Tensor<T>)> {
     let n = scores.shape.last().copied().unwrap_or(0);
     if n == 0 || scores.data.len() != wanted.data.len() * n {
         return Err(format!(
@@ -697,7 +818,7 @@ pub fn class_loss(scores: &Tensor, wanted: &Tensor) -> Made<(f64, Tensor)> {
         ));
     }
     let logs = softmax(scores, true)?;
-    let mut change = vec![0.0; scores.data.len()];
+    let mut change = vec![T::ZERO; scores.data.len()];
     let counted = wanted.data.iter().filter(|x| **x >= 0.0).count();
     if counted == 0 {
         return Err("لا هدف نقيس عليه".to_owned());
@@ -721,11 +842,11 @@ pub fn class_loss(scores: &Tensor, wanted: &Tensor) -> Made<(f64, Tensor)> {
             ));
         }
         let want = *want as usize;
-        loss -= row[want] * each;
+        loss -= row[want].wide() * each;
         for (to, x) in to.iter_mut().zip(row) {
-            *to = x.exp() * each;
+            *to = x.exp() * T::of(each);
         }
-        to[want] -= each;
+        to[want] -= T::of(each);
     }
     Ok((loss, Tensor::new(scores.shape.clone(), change)))
 }
@@ -743,7 +864,7 @@ struct Sizes {
     out_w: usize,
 }
 
-fn sizes(x: &Tensor, w: &Tensor, step: usize, pad: usize) -> Made<Sizes> {
+fn sizes<T>(x: &Tensor<T>, w: &Tensor<T>, step: usize, pad: usize) -> Made<Sizes> {
     let ([images, channels, high, wide], [kernels, c2, kh, kw]) =
         (x.shape.as_slice(), w.shape.as_slice())
     else {
@@ -781,9 +902,9 @@ fn sizes(x: &Tensor, w: &Tensor, step: usize, pad: usize) -> Made<Sizes> {
 }
 
 /// كل نافذة من الصورة صف: (مواقع النوافذ) × (قنوات × نواة). فالالتفاف ضرب مصفوفات.
-fn windows(x: &[f64], s: &Sizes, step: usize, pad: usize) -> Vec<f64> {
+fn windows<T: Num>(x: &[T], s: &Sizes, step: usize, pad: usize) -> Vec<T> {
     let mut out = Vec::with_capacity(s.out_h * s.out_w * s.channels * s.kh * s.kw);
-    each_place(s, step, pad, |at| out.push(at.map_or(0.0, |at| x[at])));
+    each_place(s, step, pad, |at| out.push(at.map_or(T::ZERO, |at| x[at])));
     out
 }
 
@@ -804,11 +925,11 @@ fn each_place(s: &Sizes, step: usize, pad: usize, mut f: impl FnMut(Option<usize
     }
 }
 
-pub fn convolved(x: &Tensor, w: &Tensor, step: usize, pad: usize) -> Made<Tensor> {
+pub fn convolved<T: Num>(x: &Tensor<T>, w: &Tensor<T>, step: usize, pad: usize) -> Made<Tensor<T>> {
     let s = sizes(x, w, step, pad)?;
     let (places, inside) = (s.out_h * s.out_w, s.channels * s.kh * s.kw);
     let shape = vec![s.images, s.kernels, s.out_h, s.out_w];
-    let mut out = vec![0.0; size(&shape)?];
+    let mut out = vec![T::ZERO; size(&shape)?];
     let one = s.channels * s.high * s.wide;
     for (x, out) in x
         .data
@@ -816,26 +937,31 @@ pub fn convolved(x: &Tensor, w: &Tensor, step: usize, pad: usize) -> Made<Tensor
         .zip(out.chunks_exact_mut((s.kernels * places).max(1)))
     {
         let seen = flipped(places, inside, &windows(x, &s, step, pad));
-        multiply(&w.data, &seen, out, inside, places);
+        let size = Size {
+            rows: s.kernels,
+            inside,
+            columns: places,
+        };
+        multiply(&w.data, &seen, out, size, hands());
     }
     Ok(Tensor::new(shape, out))
 }
 
 /// تدرج الصور وتدرج النوى، من تدرج الناتج.
-pub fn convolved_back(
-    x: &Tensor,
-    w: &Tensor,
-    change: &Tensor,
+pub fn convolved_back<T: Num>(
+    x: &Tensor<T>,
+    w: &Tensor<T>,
+    change: &Tensor<T>,
     step: usize,
     pad: usize,
-) -> Made<(Tensor, Tensor)> {
+) -> Made<(Tensor<T>, Tensor<T>)> {
     let s = sizes(x, w, step, pad)?;
     let (places, inside) = (s.out_h * s.out_w, s.channels * s.kh * s.kw);
     if change.shape != [s.images, s.kernels, s.out_h, s.out_w] {
         return Err("تدرج الالتفاف بغير شكل ناتجه".to_owned());
     }
     let one = s.channels * s.high * s.wide;
-    let (mut dx, mut dw) = (vec![0.0; x.data.len()], vec![0.0; w.data.len()]);
+    let (mut dx, mut dw) = (vec![T::ZERO; x.data.len()], vec![T::ZERO; w.data.len()]);
     for ((x, dx), g) in x
         .data
         .chunks_exact(one)
@@ -843,19 +969,24 @@ pub fn convolved_back(
         .zip(change.data.chunks_exact((s.kernels * places).max(1)))
     {
         let seen = windows(x, &s, step, pad);
-        multiply(g, &seen, &mut dw, places, inside);
-        let mut back = vec![0.0; places * inside];
-        multiply(
-            &flipped(s.kernels, places, g),
-            &w.data,
-            &mut back,
-            s.kernels,
-            inside,
-        );
+        let size = Size {
+            rows: s.kernels,
+            inside: places,
+            columns: inside,
+        };
+        multiply(g, &seen, &mut dw, size, hands());
+        let mut back = vec![T::ZERO; places * inside];
+        let size = Size {
+            rows: places,
+            inside: s.kernels,
+            columns: inside,
+        };
+        let turned = flipped(s.kernels, places, g);
+        multiply(&turned, &w.data, &mut back, size, hands());
         let mut from = back.iter();
         each_place(&s, step, pad, |at| {
             if let (Some(v), Some(at)) = (from.next(), at) {
-                dx[at] += v;
+                dx[at] += *v;
             }
         });
     }
@@ -866,7 +997,7 @@ pub fn convolved_back(
 }
 
 /// أكبر ما في كل نافذة مربعة، ومواقعها في الأصل. النوافذ لا تتداخل، وما بقي في الطرف يُترك.
-pub fn pooled(x: &Tensor, side: usize) -> Made<(Tensor, Tensor)> {
+pub fn pooled<T: Num>(x: &Tensor<T>, side: usize) -> Made<(Tensor<T>, Tensor)> {
     let [images, channels, high, wide] = x.shape.as_slice() else {
         return Err(format!("التجميع يحتاج أربعة محاور، لا {}", shown(&x.shape)));
     };
@@ -902,35 +1033,41 @@ pub struct Adam {
 }
 
 impl Adam {
-    pub fn step(&self, w: &mut [f64], g: &[f64], m: &mut [f64], v: &mut [f64]) {
-        let fix_m = 1.0 - self.first.powi(self.step);
-        let fix_v = 1.0 - self.second.powi(self.step);
+    pub fn step<T: Num>(&self, w: &mut [T], g: &[T], m: &mut [T], v: &mut [T]) {
+        let fix_m = T::of(1.0 - self.first.powi(self.step));
+        let fix_v = T::of(1.0 - self.second.powi(self.step));
+        let (first, second) = (T::of(self.first), T::of(self.second));
+        let (new_m, new_v) = (T::of(1.0 - self.first), T::of(1.0 - self.second));
+        let (rate, tiny) = (T::of(self.rate), T::of(self.tiny));
+        let fade = T::of(self.rate * self.decay);
         for (((w, g), m), v) in w.iter_mut().zip(g).zip(m).zip(v) {
-            *m = self.first * *m + (1.0 - self.first) * g;
-            *v = self.second * *v + (1.0 - self.second) * g * g;
-            *w -= self.rate * self.decay * *w;
-            *w -= self.rate * (*m / fix_m) / ((*v / fix_v).sqrt() + self.tiny);
+            *m = first * *m + new_m * *g;
+            *v = second * *v + new_v * *g * *g;
+            *w -= fade * *w;
+            *w -= rate * (*m / fix_m) / ((*v / fix_v).sqrt() + tiny);
         }
     }
 }
 
 #[dad_module("_موتر")]
 mod module {
-    use super::{Adam, Made, Tensor};
+    use super::{Adam, Any, Made, Tensor};
     use crate::random::Random;
+    use crate::tensor_math::Num;
     use dad_runtime::bridge::{Cx, Raw};
     use dad_runtime::{Eval, Gc, Handle, Value};
     use std::rc::Rc;
 
     type H = Gc<Handle>;
 
-    fn get(cx: &Cx, h: H) -> Eval<Tensor> {
-        cx.handle(h, "هذا ليس موتراً", |t: &mut Tensor| t.clone())
+    fn get(cx: &Cx, h: H) -> Eval<Any> {
+        cx.handle(h, "هذا ليس موتراً", |t: &mut Any| t.clone())
     }
 
-    fn give(cx: &mut Cx, t: Tensor) -> Value {
+    fn give(cx: &mut Cx, t: impl Into<Any>) -> Value {
+        let t = t.into();
         // المقبض صغير، وما يحمله كبير. بغير هذا تتراكم الموترات والجامع لا يدري.
-        cx.rt.heap.charge(t.data.len() * 8);
+        cx.rt.heap.charge(t.len() * t.bits() / 8);
         Handle::holding("موتر", t)
     }
 
@@ -938,7 +1075,7 @@ mod module {
         made.map_err(|m| cx.invalid(0, m, "شكل لا يصلح").into())
     }
 
-    fn done(cx: &mut Cx, made: Made<Tensor>) -> Eval<Value> {
+    fn done(cx: &mut Cx, made: Made<impl Into<Any>>) -> Eval<Value> {
         let t = fits(cx, made)?;
         Ok(give(cx, t))
     }
@@ -1043,46 +1180,67 @@ mod module {
     /// كل الأعداد متتابعة.
     #[dad_function("_أعداد")]
     fn numbers(cx: &mut Cx, #[ar("م")] t: H) -> Eval<Vec<f64>> {
-        Ok(get(cx, t)?.data.to_vec())
+        Ok(get(cx, t)?.wide().data.to_vec())
     }
 
     /// أطوال المحاور.
     #[dad_function("_شكل")]
     fn shape(cx: &mut Cx, #[ar("م")] t: H) -> Eval<Vec<i64>> {
-        Ok(get(cx, t)?.shape.iter().map(|n| *n as i64).collect())
+        Ok(get(cx, t)?.shape().iter().map(|n| *n as i64).collect())
     }
 
     /// العنصر الوحيد.
     #[dad_function("_عنصر")]
     fn item(cx: &mut Cx, #[ar("م")] t: H) -> Eval<f64> {
         let t = get(cx, t)?;
-        if t.data.len() != 1 {
+        if t.len() != 1 {
             return fits(
                 cx,
-                Err(format!("الشكل {} ليس عدداً واحداً", super::shown(&t.shape))),
+                Err(format!("الشكل {} ليس عدداً واحداً", super::shown(t.shape()))),
             );
         }
-        Ok(t.data[0])
+        Ok(t.wide().data[0])
+    }
+
+    /// كم بتاً في كل عدد: ٦٤ أو ٣٢.
+    #[dad_function("_دقة")]
+    fn precision(cx: &mut Cx, #[ar("م")] t: H) -> Eval<i64> {
+        Ok(get(cx, t)?.bits() as i64)
+    }
+
+    /// الأعداد نفسها بدقة ٦٤ أو ٣٢.
+    #[dad_function("_بدقة")]
+    fn with_precision(cx: &mut Cx, #[ar("م")] t: H, #[ar("الدقة")] bits: i64) -> Eval<Value> {
+        let made = get(cx, t)?.turned(bits);
+        done(cx, made)
+    }
+
+    /// يغيّر دقة موتر في مكانه.
+    #[dad_function("_غير_الدقة")]
+    fn change_precision(cx: &mut Cx, #[ar("م")] t: H, #[ar("الدقة")] bits: i64) -> Eval<()> {
+        let made = fits(cx, get(cx, t)?.turned(bits))?;
+        cx.handle(t, "هذا ليس موتراً", |t: &mut Any| *t = made)
     }
 
     /// هل كل الأعداد محدودة؟
     #[dad_function("_محدود")]
     fn finite(cx: &mut Cx, #[ar("م")] t: H) -> Eval<bool> {
-        Ok(get(cx, t)?.data.iter().all(|x| x.is_finite()))
+        let t = get(cx, t)?;
+        Ok(on!(t => t.data.iter().all(|x| x.is_finite())))
     }
 
-    fn pair(name: &str) -> Option<fn(f64, f64) -> f64> {
+    fn pair<T: Num>(name: &str) -> Option<fn(T, T) -> T> {
         Some(match name {
             "+" => |a, b| a + b,
             "-" => |a, b| a - b,
             "*" => |a, b| a * b,
             "/" => |a, b| a / b,
-            "**" => f64::powf,
-            "أكبر" => f64::max,
-            "أصغر" => f64::min,
-            ">" => |a, b| f64::from(a > b),
-            ">=" => |a, b| f64::from(a >= b),
-            "==" => |a, b| f64::from(a == b),
+            "**" => T::powf,
+            "أكبر" => T::max,
+            "أصغر" => T::min,
+            ">" => |a, b| if a > b { T::ONE } else { T::ZERO },
+            ">=" => |a, b| if a >= b { T::ONE } else { T::ZERO },
+            "==" => |a, b| if a == b { T::ONE } else { T::ZERO },
             _ => return None,
         })
     }
@@ -1099,16 +1257,18 @@ mod module {
         #[ar("أ")] a: H,
         #[ar("ب")] b: H,
     ) -> Eval<Value> {
-        let f = known(cx, pair(&name), &name)?;
         let (a, b) = (get(cx, a)?, get(cx, b)?);
         // دوال معروفة وقت البناء أسرع من مؤشر يُستدعى مع كل عنصر.
-        let made = match name.as_str() {
-            "+" => super::zip(&a, &b, |a, b| a + b),
-            "-" => super::zip(&a, &b, |a, b| a - b),
-            "*" => super::zip(&a, &b, |a, b| a * b),
-            _ => super::zip(&a, &b, f),
-        };
-        done(cx, made)
+        on!(a, b => {
+            let made = match name.as_str() {
+                "+" => super::zip(a, b, |a, b| a + b),
+                "-" => super::zip(a, b, |a, b| a - b),
+                "*" => super::zip(a, b, |a, b| a * b),
+                "/" => super::zip(a, b, |a, b| a / b),
+                _ => super::zip(a, b, known(cx, pair(&name), &name)?),
+            };
+            done(cx, made)
+        })
     }
 
     /// عملية بين موتر وعدد. و«معكوس» تضع العدد أولاً.
@@ -1120,40 +1280,58 @@ mod module {
         #[ar("العدد")] n: f64,
         #[ar("معكوس")] first: bool,
     ) -> Eval<Value> {
-        let f = known(cx, pair(&name), &name)?;
         let a = get(cx, a)?;
-        let made = match name.as_str() {
+        on!(a => {
+            let made = numbered(cx, a, &name, n, first)?;
+            done(cx, Ok(made))
+        })
+    }
+
+    fn numbered<T: Num>(
+        cx: &Cx,
+        a: &Tensor<T>,
+        name: &str,
+        n: f64,
+        first: bool,
+    ) -> Eval<Tensor<T>> {
+        let f = known(cx, pair::<T>(name), name)?;
+        let n = T::of(n);
+        Ok(match name {
             "*" => a.map(|x| x * n),
             "+" => a.map(|x| x + n),
             _ if first => a.map(|x| f(n, x)),
             _ => a.map(|x| f(x, n)),
-        };
-        done(cx, Ok(made))
+        })
     }
 
     /// دالة على كل عنصر.
     #[dad_function("_طبق")]
     fn apply(cx: &mut Cx, #[ar("العملية")] name: String, #[ar("أ")] a: H) -> Eval<Value> {
         let a = get(cx, a)?;
-        let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
-        let made = match name.as_str() {
-            "أس" => a.map(f64::exp),
-            "لو" => a.map(f64::ln),
-            "جذر" => a.map(f64::sqrt),
-            "مطلق" => a.map(f64::abs),
-            "إشارة" => a.map(|x| if x == 0.0 { 0.0 } else { x.signum() }),
-            "جيب" => a.map(f64::sin),
-            "جتا" => a.map(f64::cos),
-            "ظل_عكسي" => a.map(f64::atan),
-            "ظل_زائدي" => a.map(f64::tanh),
-            "سيني" => a.map(sigmoid),
-            "جيلو" => a.map(super::gelu),
-            "مشتقة_جيلو" => a.map(super::gelu_slope),
+        on!(a => {
+            let made = known(cx, applied(a, &name), &name)?;
+            done(cx, Ok(made))
+        })
+    }
+
+    fn applied<T: Num>(a: &Tensor<T>, name: &str) -> Option<Tensor<T>> {
+        Some(match name {
+            "أس" => a.each(|x| x.exp()),
+            "لو" => a.each(|x| x.ln()),
+            "جذر" => a.map(|x| x.sqrt()),
+            "مطلق" => a.map(|x| x.abs()),
+            "إشارة" => a.map(|x| if x == T::ZERO { T::ZERO } else { x.signum() }),
+            "جيب" => a.each(|x| x.sin()),
+            "جتا" => a.each(|x| x.cos()),
+            "ظل_عكسي" => a.each(|x| x.atan()),
+            "ظل_زائدي" => a.each(|x| x.tanh()),
+            "سيني" => a.each(|x| T::ONE / (T::ONE + (-x).exp())),
+            "جيلو" => a.each(super::gelu),
+            "مشتقة_جيلو" => a.each(super::gelu_slope),
             // لو(1 + ه^س) بلا فيضان.
-            "موجب_ناعم" => a.map(|x| x.max(0.0) + (-x.abs()).exp().ln_1p()),
-            _ => return known(cx, None, &name),
-        };
-        done(cx, Ok(made))
+            "موجب_ناعم" => a.each(|x| x.max(T::ZERO) + (-x.abs()).exp().ln_1p()),
+            _ => return None,
+        })
     }
 
     /// ضرب مصفوفات.
@@ -1166,7 +1344,7 @@ mod module {
         #[ar("منقول_ب")] flip_b: bool,
     ) -> Eval<Value> {
         let (a, b) = (get(cx, a)?, get(cx, b)?);
-        done(cx, super::product(&a, &b, flip_a, flip_b))
+        on!(a, b => done(cx, super::product(a, b, flip_a, flip_b)))
     }
 
     /// حل جملة معادلات، أو مقلوب مصفوفتها إن لم تُعطَ الثوابت. وعدم إن لم يكن لها حل واحد.
@@ -1174,8 +1352,17 @@ mod module {
     fn solve(cx: &mut Cx, #[ar("أ")] a: H, #[ar("ب")] b: Option<H>) -> Eval<Value> {
         let a = get(cx, a)?;
         let b = b.map(|b| get(cx, b)).transpose()?;
-        let made = fits(cx, super::solved(&a, b.as_ref()))?;
-        Ok(made.map_or(Value::Null, |t| give(cx, t)))
+        // الحذف يكبّر أخطاء التقريب، فنحل بدقة ٦٤ بت ثم نعود إلى دقة ما أُعطينا.
+        let wide = b.as_ref().map(Any::wide);
+        let Some(made) = fits(cx, super::solved(&a.wide(), wide.as_ref()))? else {
+            return Ok(Value::Null);
+        };
+        let small = [Some(&a), b.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|t| matches!(t, Any::Small(_)));
+        let made = Any::from(made);
+        Ok(give(cx, small.map_or(made.clone(), |t| made.like(t))))
     }
 
     /// يضم محوراً: "مجموع" أو "أكبر" أو "موقع".
@@ -1188,44 +1375,47 @@ mod module {
         #[ar("إبقاء")] keep: bool,
     ) -> Eval<Value> {
         let a = get(cx, a)?;
-        let axis = fits(cx, a.axis(axis))?;
-        if name != "مجموع" && a.shape[axis] == 0 {
-            return fits(cx, Err("لا أكبر في محور فارغ".to_owned()));
-        }
-        let made = match name.as_str() {
-            "مجموع" => super::folded(&a, axis, keep, 0.0, |a, b| a + b, |x, _| x),
-            "أكبر" => super::folded(&a, axis, keep, f64::NEG_INFINITY, f64::max, |x, _| x),
-            "موقع" => super::largest_at(&a, axis),
-            _ => return known(cx, None, &name),
-        };
-        done(cx, Ok(made))
+        on!(a => {
+            let axis = fits(cx, a.axis(axis))?;
+            if name != "مجموع" && a.shape[axis] == 0 {
+                return fits(cx, Err("لا أكبر في محور فارغ".to_owned()));
+            }
+            let made = match name.as_str() {
+                "مجموع" => super::folded(a, axis, keep, 0.0, |a, b| a + b),
+                "أكبر" => super::folded(a, axis, keep, f64::NEG_INFINITY, f64::max),
+                "موقع" => return done(cx, Ok(super::largest_at(a, axis))),
+                _ => return known(cx, None, &name),
+            };
+            done(cx, Ok(made))
+        })
     }
 
     /// مجموع كل العناصر.
     #[dad_function("_مجموع_الكل")]
     fn sum(cx: &mut Cx, #[ar("أ")] a: H) -> Eval<f64> {
-        Ok(get(cx, a)?.data.iter().sum())
+        let a = get(cx, a)?;
+        Ok(on!(a => a.data.iter().map(|x| x.wide()).sum()))
     }
 
     /// يمدد إلى شكل أكبر.
     #[dad_function("_مدد")]
     fn widen(cx: &mut Cx, #[ar("أ")] a: H, #[ar("الشكل")] shape: Vec<i64>) -> Eval<Value> {
         let (a, shape) = (get(cx, a)?, lengths(cx, shape)?);
-        done(cx, super::widened(&a, &shape))
+        on!(a => done(cx, super::widened(a, &shape)))
     }
 
     /// يجمع ما تمدد حتى يعود إلى الشكل.
     #[dad_function("_اجمع_إلى")]
     fn gather(cx: &mut Cx, #[ar("أ")] a: H, #[ar("الشكل")] shape: Vec<i64>) -> Eval<Value> {
         let (a, shape) = (get(cx, a)?, lengths(cx, shape)?);
-        done(cx, super::gathered(&a, &shape))
+        on!(a => done(cx, super::gathered(a, &shape)))
     }
 
     /// العناصر نفسها بشكل آخر.
     #[dad_function("_بشكل")]
     fn reshape(cx: &mut Cx, #[ar("أ")] a: H, #[ar("الشكل")] shape: Vec<i64>) -> Eval<Value> {
         let (a, shape) = (get(cx, a)?, lengths(cx, shape)?);
-        done(cx, a.reshaped(shape))
+        on!(a => done(cx, a.reshaped(shape)))
     }
 
     /// يبدل ترتيب المحاور.
@@ -1234,7 +1424,7 @@ mod module {
         cx: &mut Cx, #[ar("أ")] a: H, #[ar("المحاور")] axes: Vec<i64>
     ) -> Eval<Value> {
         let (a, axes) = (get(cx, a)?, lengths(cx, axes)?);
-        done(cx, super::permuted(&a, &axes))
+        on!(a => done(cx, super::permuted(a, &axes)))
     }
 
     /// جزء من محور.
@@ -1247,8 +1437,11 @@ mod module {
         #[ar("إلى_")] to: i64,
     ) -> Eval<Value> {
         let a = get(cx, a)?;
-        let (axis, from, to) = (fits(cx, a.axis(axis))?, whole(cx, from)?, whole(cx, to)?);
-        done(cx, super::slice(&a, axis, from, to))
+        let (from, to) = (whole(cx, from)?, whole(cx, to)?);
+        on!(a => {
+            let axis = fits(cx, a.axis(axis))?;
+            done(cx, super::slice(a, axis, from, to))
+        })
     }
 
     /// أصفار فيها الموتر من موقع.
@@ -1261,11 +1454,13 @@ mod module {
         #[ar("من_")] from: i64,
     ) -> Eval<Value> {
         let (a, shape, from) = (get(cx, a)?, lengths(cx, shape)?, whole(cx, from)?);
-        let axis = fits(cx, a.axis(axis))?;
-        if shape.len() != a.shape.len() {
-            return fits(cx, Err("عدد المحاور مختلف".to_owned()));
-        }
-        done(cx, super::placed(&a, &shape, axis, from))
+        on!(a => {
+            let axis = fits(cx, a.axis(axis))?;
+            if shape.len() != a.shape.len() {
+                return fits(cx, Err("عدد المحاور مختلف".to_owned()));
+            }
+            done(cx, super::placed(a, &shape, axis, from))
+        })
     }
 
     /// يلصق موترات على محور.
@@ -1277,7 +1472,12 @@ mod module {
         let Some(first) = all.first() else {
             return fits(cx, Err("لا موترات نلصقها".to_owned()));
         };
-        let axis = fits(cx, first.axis(axis))?;
+        let axis = on!(first => fits(cx, first.axis(axis))?);
+        if all.iter().all(|t| matches!(t, Any::Wide(_))) {
+            let all: Vec<_> = all.iter().map(Any::wide).collect();
+            return done(cx, super::joined(&all, axis));
+        }
+        let all: Vec<_> = all.iter().map(Any::small).collect();
         done(cx, super::joined(&all, axis))
     }
 
@@ -1285,7 +1485,7 @@ mod module {
     #[dad_function("_صفوف")]
     fn pick(cx: &mut Cx, #[ar("أ")] a: H, #[ar("المواقع")] at: H) -> Eval<Value> {
         let (a, at) = (get(cx, a)?, get(cx, at)?);
-        done(cx, super::picked(&a, &at))
+        on!(a => done(cx, super::picked(a, &at)))
     }
 
     /// يجمع كل صف في موقعه من شكل كله أصفار.
@@ -1297,14 +1497,14 @@ mod module {
         #[ar("الشكل")] shape: Vec<i64>,
     ) -> Eval<Value> {
         let (rows, at, shape) = (get(cx, rows)?, get(cx, at)?, lengths(cx, shape)?);
-        done(cx, super::scattered(&rows, &at, &shape))
+        on!(rows => done(cx, super::scattered(rows, &at, &shape)))
     }
 
     /// احتمالات على آخر محور، أو لوغاريتمها.
     #[dad_function("_احتمالات")]
     fn softmax(cx: &mut Cx, #[ar("أ")] a: H, #[ar("لوغاريتم")] log: bool) -> Eval<Value> {
         let a = get(cx, a)?;
-        done(cx, super::softmax(&a, log))
+        on!(a => done(cx, super::softmax(a, log)))
     }
 
     /// خسارة اختيار الفئة، وتدرجها.
@@ -1314,9 +1514,11 @@ mod module {
         #[ar("الدرجات")] scores: H,
         #[ar("الأهداف")] wanted: H,
     ) -> Eval<(f64, Value)> {
-        let (scores, wanted) = (get(cx, scores)?, get(cx, wanted)?);
-        let (loss, change) = fits(cx, super::class_loss(&scores, &wanted))?;
-        Ok((loss, give(cx, change)))
+        let (scores, wanted) = (get(cx, scores)?, get(cx, wanted)?.wide());
+        on!(scores => {
+            let (loss, change) = fits(cx, super::class_loss(scores, &wanted))?;
+            Ok((loss, give(cx, change)))
+        })
     }
 
     /// العنصر من «أ» حيث القناع ليس صفراً، والقيمة حيث هو صفر.
@@ -1328,10 +1530,12 @@ mod module {
         #[ar("القيمة")] other: f64,
     ) -> Eval<Value> {
         let (a, by) = (get(cx, a)?, get(cx, by)?);
-        done(
-            cx,
-            super::zip(&a, &by, |x, m| if m == 0.0 { other } else { x }),
-        )
+        on!(a, by => done(cx, masked(a, by, other)))
+    }
+
+    fn masked<T: Num>(a: &Tensor<T>, by: &Tensor<T>, other: f64) -> Made<Tensor<T>> {
+        let other = T::of(other);
+        super::zip(a, by, |x, m| if m == T::ZERO { other } else { x })
     }
 
     /// التفاف نوى على صور.
@@ -1344,7 +1548,7 @@ mod module {
         #[ar("الحشو")] pad: i64,
     ) -> Eval<Value> {
         let (x, w, step, pad) = (get(cx, x)?, get(cx, w)?, whole(cx, step)?, whole(cx, pad)?);
-        done(cx, super::convolved(&x, &w, step, pad))
+        on!(x, w => done(cx, super::convolved(x, w, step, pad)))
     }
 
     /// تدرج الالتفاف: للصور، ثم للنوى.
@@ -1359,6 +1563,11 @@ mod module {
     ) -> Eval<(Value, Value)> {
         let (x, w, g) = (get(cx, x)?, get(cx, w)?, get(cx, g)?);
         let (step, pad) = (whole(cx, step)?, whole(cx, pad)?);
+        if let (Any::Wide(x), Any::Wide(w), Any::Wide(g)) = (&x, &w, &g) {
+            let (dx, dw) = fits(cx, super::convolved_back(x, w, g, step, pad))?;
+            return Ok((give(cx, dx), give(cx, dw)));
+        }
+        let (x, w, g) = (x.small(), w.small(), g.small());
         let (dx, dw) = fits(cx, super::convolved_back(&x, &w, &g, step, pad))?;
         Ok((give(cx, dx), give(cx, dw)))
     }
@@ -1369,8 +1578,10 @@ mod module {
         cx: &mut Cx, #[ar("الصور")] x: H, #[ar("الحجم")] side: i64
     ) -> Eval<(Value, Value)> {
         let (x, side) = (get(cx, x)?, whole(cx, side)?);
-        let (out, at) = fits(cx, super::pooled(&x, side))?;
-        Ok((give(cx, out), give(cx, at)))
+        on!(x => {
+            let (out, at) = fits(cx, super::pooled(x, side))?;
+            Ok((give(cx, out), give(cx, at)))
+        })
     }
 
     /// يعدّل موتراً في مكانه: هدف × ضرب + مصدر × بقدر.
@@ -1382,15 +1593,13 @@ mod module {
         #[ar("بقدر")] by: f64,
         #[ar("الضرب")] scale: f64,
     ) -> Eval<()> {
-        let from = get(cx, from)?;
-        let same = cx.handle(to, "هذا ليس موتراً", |t: &mut Tensor| {
-            if t.shape != from.shape {
-                return false;
+        let from = get(cx, from)?.like(&get(cx, to)?);
+        let same = cx.handle(to, "هذا ليس موتراً", |t: &mut Any| {
+            match (t, &from) {
+                (Any::Wide(t), Any::Wide(from)) => t.add_scaled(from, by, scale),
+                (Any::Small(t), Any::Small(from)) => t.add_scaled(from, by, scale),
+                _ => false,
             }
-            for (a, b) in Rc::make_mut(&mut t.data).iter_mut().zip(from.data.iter()) {
-                *a = *a * scale + b * by;
-            }
-            true
         })?;
         if same {
             return Ok(());
@@ -1398,16 +1607,16 @@ mod module {
         fits(cx, Err("الهدف والمصدر بشكلين مختلفين".to_owned()))
     }
 
-    /// يضع في الموتر أعداد موتر آخر بشكله.
+    /// يضع في الموتر أعداد موتر آخر بشكله. وتبقى دقته.
     #[dad_function("_ضع_فيه")]
     fn set(cx: &mut Cx, #[ar("الهدف_")] to: H, #[ar("المصدر")] from: H) -> Eval<()> {
-        let from = get(cx, from)?;
-        let was = get(cx, to)?.shape;
-        if was != from.shape {
-            let (a, b) = (super::shown(&was), super::shown(&from.shape));
+        let (was, from) = (get(cx, to)?, get(cx, from)?);
+        if was.shape() != from.shape() {
+            let (a, b) = (super::shown(was.shape()), super::shown(from.shape()));
             return fits(cx, Err(format!("الشكل المطلوب {a}، والمعطى {b}")));
         }
-        cx.handle(to, "هذا ليس موتراً", |t: &mut Tensor| *t = from)
+        let from = from.like(&was);
+        cx.handle(to, "هذا ليس موتراً", |t: &mut Any| *t = from)
     }
 
     /// خطوة Adam على وزن، وتعديل ذاكرتيه، كلها في مكانها.
@@ -1432,37 +1641,74 @@ mod module {
             decay: *decay,
             step: i32::try_from(step).unwrap_or(i32::MAX),
         };
-        let take = |h: &H| {
-            cx.handle(*h, "هذا ليس موتراً", |t: &mut Tensor| {
-                std::mem::take(&mut t.data)
-            })
+        // الذاكرتان والتدرج بدقة الوزن، ولو تغيرت دقته بعد أن صُنعتا.
+        let like = get(cx, w)?;
+        let g = g.like(&like);
+        for h in [*m, *v] {
+            let t = get(cx, h)?;
+            if t.bits() != like.bits() {
+                cx.handle(h, "هذا ليس موتراً", |at: &mut Any| {
+                    *at = t.like(&like)
+                })?;
+            }
+        }
+        drop(like);
+        let same = match &g {
+            Any::Wide(g) => move_weight(cx, &by, [w, *m, *v], g, |t| match t {
+                Any::Wide(t) => Some(&mut t.data),
+                Any::Small(_) => None,
+            })?,
+            Any::Small(g) => move_weight(cx, &by, [w, *m, *v], g, |t| match t {
+                Any::Small(t) => Some(&mut t.data),
+                Any::Wide(_) => None,
+            })?,
         };
-        // نخرجها ثم نعيدها، فقد يكون اثنان منها مقبضاً واحداً.
-        let (mut dw, mut dm, mut dv) = (take(&w)?, take(m)?, take(v)?);
-        let same = dw.len() == g.data.len() && dm.len() == dw.len() && dv.len() == dw.len();
-        if same {
-            by.step(
-                Rc::<Vec<f64>>::make_mut(&mut dw),
-                &g.data,
-                Rc::<Vec<f64>>::make_mut(&mut dm),
-                Rc::<Vec<f64>>::make_mut(&mut dv),
-            );
-        }
-        for (h, d) in [(w, dw), (*m, dm), (*v, dv)] {
-            cx.handle(h, "هذا ليس موتراً", |t: &mut Tensor| t.data = d)?;
-        }
         if same {
             return Ok(());
         }
         fits(cx, Err("الوزن وتدرجه بشكلين مختلفين".to_owned()))
     }
 
+    fn move_weight<T: Num>(
+        cx: &Cx,
+        by: &Adam,
+        all: [H; 3],
+        g: &Tensor<T>,
+        inside: fn(&mut Any) -> Option<&mut Rc<Vec<T>>>,
+    ) -> Eval<bool> {
+        let take = |h: H| {
+            cx.handle(h, "هذا ليس موتراً", |t: &mut Any| {
+                inside(t).map(std::mem::take).unwrap_or_default()
+            })
+        };
+        // نخرجها ثم نعيدها، فقد يكون اثنان منها مقبضاً واحداً.
+        let [w, m, v] = all;
+        let (mut dw, mut dm, mut dv) = (take(w)?, take(m)?, take(v)?);
+        let same = dw.len() == g.data.len() && dm.len() == dw.len() && dv.len() == dw.len();
+        if same {
+            by.step(
+                Rc::<Vec<T>>::make_mut(&mut dw),
+                &g.data,
+                Rc::<Vec<T>>::make_mut(&mut dm),
+                Rc::<Vec<T>>::make_mut(&mut dv),
+            );
+        }
+        for (h, d) in [(w, dw), (m, dm), (v, dv)] {
+            cx.handle(h, "هذا ليس موتراً", |t: &mut Any| {
+                if let Some(to) = inside(t) {
+                    *to = d;
+                }
+            })?;
+        }
+        Ok(same)
+    }
+
     /// الأعداد بايتات، كل عدد أربعة. أصغر من JSON كثيراً، وتكفي للأوزان.
     #[dad_function("_إلى_بايتات")]
     fn pack(cx: &mut Cx, #[ar("أ")] a: H) -> Eval<Raw> {
         let a = get(cx, a)?;
-        let all = a.data.iter().flat_map(|x| (*x as f32).to_le_bytes());
-        Ok(Raw(all.collect()))
+        let a = a.small();
+        Ok(Raw(a.data.iter().flat_map(|x| x.to_le_bytes()).collect()))
     }
 
     /// عكس «_إلى_بايتات».
