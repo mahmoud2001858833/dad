@@ -440,6 +440,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dad_board"
+version = "0.1.0"
+dependencies = [
+ "dad_ast",
+ "dad_diagnostics",
+ "dad_lexer",
+ "dad_span",
+]
+
+[[package]]
 name = "dad_bytecode"
 version = "0.1.0"
 dependencies = [
@@ -455,6 +465,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "dad_ast",
+ "dad_board",
  "dad_bytecode",
  "dad_compiler",
  "dad_diagnostics",

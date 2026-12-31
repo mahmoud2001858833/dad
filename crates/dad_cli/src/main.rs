@@ -4,6 +4,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod board;
 mod bridge;
 mod debug;
 mod doc;
@@ -205,6 +206,9 @@ enum Command {
         #[arg(hide_default_value = true, help_heading = "الخيارات")]
         out: PathBuf,
     },
+    /// ترجمة برنامج إلى برنامج أردوينو يعمل على لوحة ESP32 وحدها
+    #[command(help_template = SUB_HELP, override_usage = "dad board [خيارات] <ملف>")]
+    Board(board::BoardInput),
     /// خادم اللغة للمحررات، يعمل عبر stdin وstdout
     #[command(help_template = SUB_HELP, override_usage = "dad lsp")]
     Lsp {
@@ -454,6 +458,7 @@ fn real_main() -> ExitCode {
         Command::Tokens(i) => tokens_command(i, opts),
         Command::Ast(i) => ast_command(i, opts),
         Command::Dis(i) => dis_command(i, opts),
+        Command::Board(i) => board::board_command(i, opts),
     }
 }
 

@@ -28,6 +28,7 @@ dad_fmt.workspace = true
 dad_lint.workspace = true
 dad_types.workspace = true
 dad_lsp.workspace = true
+dad_board.workspace = true
 rustyline.workspace = true
 ctrlc.workspace = true
 dad_host.workspace = true

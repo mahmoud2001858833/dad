@@ -148,6 +148,11 @@ codes! {
     HASH_MISMATCH = 807, "0807.md";
     NOT_INSTALLED = 808, "0808.md";
     PROJECT_STATE = 809, "0809.md";
+    // dad board
+    BOARD_UNSUPPORTED = 901, "0901.md";
+    BOARD_TYPE = 902, "0902.md";
+    BOARD_PIN = 903, "0903.md";
+    BOARD_ORDER = 904, "0904.md";
     // مدقق الأنواع
     WRONG_TYPE = 701, "0701.md";
     UNKNOWN_TYPE = 702, "0702.md";

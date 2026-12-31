@@ -31,6 +31,7 @@ dad_pkg = { path = "crates/dad_pkg" }
 dad_loader = { path = "crates/dad_loader" }
 dad_fmt = { path = "crates/dad_fmt" }
 dad_lint = { path = "crates/dad_lint" }
+dad_board = { path = "crates/dad_board" }
 dad_types = { path = "crates/dad_types" }
 dad_lsp = { path = "crates/dad_lsp" }
 ctrlc = "3"

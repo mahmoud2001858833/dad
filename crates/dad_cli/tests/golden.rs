@@ -644,9 +644,11 @@ fn explanations_are_true() {
             // رموز المدقق «ق» نصائح يعطيها dad lint، والمثال الصحيح يخلو منها ويعمل.
             let lint = code.starts_with('ق');
             let types = code.starts_with("ض٠٧");
+            let board = code.starts_with("ض٠٩");
             let r = match (lint, heading.contains("خاطئ")) {
                 _ if manifest => install_example(&src),
                 (_, true) if types => dad(&dir, &["typecheck", "-c", &src], ""),
+                _ if board => dad(&dir, &["board", "-c", &src], ""),
                 (true, true) => dad(&dir, &["lint", "-c", &src], ""),
                 // يقع في الوضع المعزول وحده.
                 (_, true) if code == "ض٠٥٠٩" => {

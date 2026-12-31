@@ -86,6 +86,21 @@ jobs:
       - run: npm ci --ignore-scripts && npm run build && npm run test:links && npm run test:search
         working-directory: site
 
+  # برامج اللوحة بأدوات ESP32 الحقيقية. أما ما تفعله فيختبره crates/dad_cli/tests/board.rs على لوحة وهمية.
+  esp32:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: rustup toolchain install 1.100 --profile minimal && cargo +1.100 build --locked -p dad_cli
+      - run: arduino-cli core update-index && arduino-cli core install esp32:esp32
+        env:
+          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - run: |
+          for f in tests/board/*.dad examples/stdlib/مثال_متحكم.dad; do target/debug/dad board -o sketches "$f"; done
+          for d in sketches/*/; do arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all "$d"; done
+
   # الجامع يعمل بعد كل تخصيص، وكل مقبض يُفحص عند استعماله.
   gc-stress:
     runs-on: ubuntu-latest
