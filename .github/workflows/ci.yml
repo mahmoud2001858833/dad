@@ -32,6 +32,9 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      # أمثلة المجسمات بلا أي تحسين تتجاوز مهلة البرنامج الواحد على أجهزة GitHub.
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
@@ -87,23 +90,29 @@ jobs:
   gc-stress:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # بلا أي تحسين يصير الفحص أبطأ ست مرات. وفحوص الطفح والتأكيدات تبقى كما هي.
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
     strategy:
       fail-fast: false
       matrix:
-        part: [golden, docs, rest]
+        part: [stdlib, golden, docs, rest]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
-      # الأبطأ في مهمة وحده. وكل ملف اختبار جديد يدخل في «rest» من نفسه.
+      # الأبطأ في مهمة وحده: «stdlib» اختبار واحد من golden. وكل اختبار جديد يدخل في «golden»،
+      # وكل ملف اختبار جديد في «rest»، من نفسه.
       - env: { PART: "${{ matrix.part }}" }
         run: |
-          if [ "$PART" != rest ]; then
-            cargo +1.100 test -p dad_cli --features gc-stress --locked --test "$PART"
-            exit
-          fi
+          test="cargo +1.100 test -p dad_cli --features gc-stress --locked"
+          case "$PART" in
+            stdlib) $test --test golden -- --exact stdlib; exit ;;
+            golden) $test --test golden -- --exact --skip stdlib; exit ;;
+            docs) $test --test docs; exit ;;
+          esac
           tests=$(cd crates/dad_cli/tests && ls *.rs | sed 's/\.rs$//' | grep -vxE 'golden|docs' | sed 's/^/--test /')
           cargo +1.100 test --all --exclude dad_cli --features gc-stress --locked
-          cargo +1.100 test -p dad_cli --bins --features gc-stress --locked $tests
+          $test --bins $tests
 
   # الجسر إلى بايثون. هنا غيابها فشل لا تخطٍ، بأقدم إصدار ندعمه وبإصدار حديث معه المكتبات.
   python:
