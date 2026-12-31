@@ -4,12 +4,11 @@ use dad_macros::dad_module;
 
 #[dad_module("_تسلسلي")]
 mod module {
-    use super::device;
+    use super::{device, Line};
     use dad_diagnostics::ErrorCode;
     use dad_host::time::Instant;
     use dad_runtime::bridge::{Cx, Raw, TextOrRaw};
     use dad_runtime::{Eval, Gc, Handle, Raise, Value};
-    use std::fs::File;
     use std::io::{Error, ErrorKind, Read, Write};
     use std::rc::Rc;
     use std::time::Duration;
@@ -21,7 +20,7 @@ mod module {
     const LONGEST_LINE: usize = 1 << 20;
 
     struct Port {
-        file: Rc<File>,
+        file: Rc<Line>,
         rest: Vec<u8>,
     }
 
@@ -133,7 +132,7 @@ mod module {
         Ok(Handle::holding(
             "منفذ_تسلسلي",
             Port {
-                file: Rc::new(file),
+                file: Rc::new(Line(file)),
                 rest: vec![],
             },
         ))
@@ -153,7 +152,7 @@ mod module {
         let start = Instant::now();
         let mut left = data.0.as_slice();
         while !left.is_empty() {
-            let n = until(cx, start, limit, || match (&*file).write(left)? {
+            let n = until(cx, start, limit, || match (&file.0).write(left)? {
                 0 => Err(ErrorKind::BrokenPipe.into()),
                 n => Ok(n),
             })?;
@@ -167,7 +166,7 @@ mod module {
         let file = with(cx, h, |p| p.file.clone())?;
         cx.rt.flush();
         let mut buf = [0; 4096];
-        let n = until(cx, start, limit, || match (&*file).read(&mut buf)? {
+        let n = until(cx, start, limit, || match (&file.0).read(&mut buf)? {
             0 => Err(ErrorKind::UnexpectedEof.into()),
             n => Ok(n),
         })?;
@@ -227,7 +226,7 @@ mod module {
             p.rest.clear();
             p.file.clone()
         })?;
-        device::forget(&file).map_err(|e| failed(cx, "", &e))
+        device::forget(&file.0).map_err(|e| failed(cx, "", &e))
     }
 
     /// يغلق المنفذ. مرتان لا تضران.
@@ -238,12 +237,23 @@ mod module {
     }
 }
 
+/// منفذ محجوز لنا وحدنا. ومن غير أن نفك الحجز يبقى على لينكس بعد الإغلاق ما دام
+/// برنامج آخر يفتح المنفذ، فلا يُفتح من جديد.
+struct Line(std::fs::File);
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        device::release(&self.0);
+    }
+}
+
 /// ما يخص النظام: فتح الجهاز وضبطه ليمرر البايتات كما هي.
 #[cfg(all(unix, not(web)))]
 mod device {
     use rustix::fs::{fstat, open as open_path, FileType, Mode, OFlags};
     use rustix::termios::{
-        ioctl_tiocexcl, tcflush, tcgetattr, tcsetattr, ControlModes, OptionalActions, QueueSelector,
+        ioctl_tiocexcl, ioctl_tiocnxcl, tcflush, tcgetattr, tcsetattr, ControlModes,
+        OptionalActions, QueueSelector,
     };
     use std::fs::File;
     use std::io::{Error, ErrorKind, Result};
@@ -283,13 +293,19 @@ mod device {
         how.control_modes |= ControlModes::CS8 | ControlModes::CLOCAL | ControlModes::CREAD;
         how.set_speed(speed)?;
         tcsetattr(&fd, OptionalActions::Now, &how)?;
-        ioctl_tiocexcl(&fd)?;
         tcflush(&fd, QueueSelector::IOFlush)?;
+        // آخراً، فلا يبقى محجوزاً منفذ لم ننجح في فتحه.
+        ioctl_tiocexcl(&fd)?;
         Ok(File::from(fd))
     }
 
     pub fn forget(file: &File) -> Result<()> {
         Ok(tcflush(file, QueueSelector::IFlush)?)
+    }
+
+    pub fn release(file: &File) {
+        // جهاز انفصل لا حجز عليه، فلا خطأ يهم أحداً.
+        let _ = ioctl_tiocnxcl(file);
     }
 }
 
@@ -309,6 +325,8 @@ mod device {
     pub fn forget(_: &File) -> Result<()> {
         Err(ErrorKind::Unsupported.into())
     }
+
+    pub fn release(_: &File) {}
 }
 
 pub use module::MODULE;
