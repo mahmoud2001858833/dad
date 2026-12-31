@@ -99,7 +99,8 @@ jobs:
           ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
       - run: |
           for f in tests/board/*.dad examples/stdlib/مثال_متحكم.dad; do target/debug/dad board -o sketches "$f"; done
-          for d in sketches/*/; do arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all "$d"; done
+          for d in sketches/*/; do arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all "$d" || bad=1; done
+          exit ${bad:-0}
 
   # الجامع يعمل بعد كل تخصيص، وكل مقبض يُفحص عند استعماله.
   gc-stress:

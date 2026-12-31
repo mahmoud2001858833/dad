@@ -132,7 +132,8 @@ impl Translator<'_> {
                 self.element(&list, obj.span)?;
                 let ty = list.ty.clone();
                 let mut all = vec![list];
-                for (edge, missing) in [(start, "0LL"), (end, "LLONG_MAX")] {
+                // لا LLONG_MAX: مكتبة ESP32 لا تعرّفه.
+                for (edge, missing) in [(start, "0LL"), (end, "9223372036854775807LL")] {
                     all.push(match edge {
                         None => Ex::atom(missing, Ty::Int, true),
                         Some(edge) => {
@@ -1175,7 +1176,7 @@ fn constant(code: &str) -> bool {
         && number
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-        || ["true", "false", "LLONG_MAX"].contains(&code)
+        || ["true", "false"].contains(&code)
 }
 
 /// نص C++ فيه البايتات نفسها.
